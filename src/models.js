@@ -140,11 +140,11 @@ export function makeBoard(boardMat, accentMat) {
   stripe.position.y = 0.012
   const dark = new THREE.MeshLambertMaterial({ color: 0x1d2330 })
   for (const z of [-0.3, 0.3]) { // binding: base plate, heel cup and highback
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.025, 0.2), dark)
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.025, 0.17), dark)
     plate.position.set(0, 0.026, z)
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.2, 0.025), dark)
-    back.position.set(0, 0.13, z + 0.1)
-    back.rotation.x = -0.25
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.2, 0.17), dark) // highback on the heel edge
+    back.position.set(-0.12, 0.13, z)
+    back.rotation.z = 0.25
     g.add(plate, back)
   }
   g.add(deck, stripe)
@@ -156,11 +156,10 @@ export function makeBoard(boardMat, accentMat) {
 export function makeFirstPersonRig(boardMat, accentMat) {
   const rig = new THREE.Group()
   const board = makeBoard(boardMat, accentMat)
-  board.rotation.y = 1.25
   rig.add(board)
   const boot = new THREE.MeshLambertMaterial({ color: 0x20242c })
   for (const z of [-0.3, 0.3]) { // boots sit across the board
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.32), boot)
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.2, 0.14), boot)
     b.position.set(0, 0.14, z)
     board.add(b)
   }

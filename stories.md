@@ -37,3 +37,12 @@ As a rider I want a board shaped like a real snowboard seen from a sideways stan
 
 ## 21. Planned: real resorts, lifts, glades, slide paths, side hits (not built yet)
 As a rider I want real resort layouts (pistes, chairlifts, power-line runs, glades, slide paths, couloirs, side hits). Needs real piste/lift data (candidate: OpenStreetMap, ODbL) and the user's approval to fetch it.
+
+## 22. The map is the home screen
+As a player I want to open the game on a world map with pins and presets (Japan, Alps, North America, big mountains), tune weather, snow and board colour in a side panel, and drop in, so picking a place is the first thing I do. Pause → Main menu returns there. Offline play is one click away.
+
+## 23. Real surroundings on the horizon
+As a rider on a real mountain I want the actual surrounding ridgelines (from the same elevation data) visible with atmospheric haze, so the backdrop matches the place. (`far.js`)
+
+## 24. Planned: photoreal scenery (needs approval to download CC0 assets)
+Snow textures (Poly Haven snow_01/02), photoscanned rocks, better trees. Poly Haven tree models are 487 MB+ each, too large for the web; need a lighter CC0 tree source.
