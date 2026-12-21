@@ -7,7 +7,7 @@ import { scoreLanding } from './scoring.js'
 import { World } from './world.js'
 import { Crew } from './crew.js'
 import { Sound } from './audio.js'
-import { Spray } from './particles.js'
+import { Spray, Snowfall } from './particles.js'
 import { buildSettings } from './settings.js'
 
 const cfg = loadConfig()
@@ -41,19 +41,20 @@ camera.add(board)
 const world = new World(scene)
 const crew = new Crew(scene)
 const spray = new Spray(scene)
+const snowfall = new Snowfall(scene)
+let nextMilestone = 500
 const sound = new Sound()
 
 // ---------- state ----------
 let state = 'menu' // menu | playing | paused
 let player, score, combo, best
 best = Number(localStorage.getItem('powder.best') || 0)
+const settingsEl = $('settings')
 const keys = new Set()
 let jumpPressed = false
 let pitch = 0, roll = 0, shake = 0
 
 function applyLive() {
-  camera.fov = cfg.fov
-  camera.updateProjectionMatrix()
   scene.background = new THREE.Color(cfg.skyColor)
   scene.fog.color.set(cfg.skyColor)
   boardMat.color.set(cfg.boardColor)
@@ -70,6 +71,7 @@ function newRun() {
   crew.reset(player)
   score = 0
   combo = 0
+  nextMilestone = 500
   pitch = roll = shake = 0
   applyLive()
   hud()
@@ -141,6 +143,7 @@ addEventListener('keydown', (e) => {
     toggleSettings()
     return
   }
+  if (e.code === 'KeyP' && state !== 'menu' && settingsEl.hidden) return void (state = state === 'paused' ? 'playing' : 'paused')
   if (e.code === 'KeyM') return void sound.toggleMute()
   if (e.code === 'KeyR' && state !== 'menu') return void newRun()
   if (e.code === 'Space') {
@@ -162,7 +165,6 @@ function readInput() {
 }
 
 // ---------- menu / settings ----------
-const settingsEl = $('settings')
 const panel = buildSettings(settingsEl, cfg, {
   onLive: () => applyLive(),
   onApply: () => newRun(),
@@ -224,9 +226,16 @@ function frame() {
     }
     world.update(p.x, p.z)
     if (p.y < heightAt(p.x, p.z, cfg) - 80) newRun() // safety net
+    if (-p.z > nextMilestone) {
+      score += nextMilestone
+      flash(`${nextMilestone} m  +${nextMilestone}`)
+      say(crew.shout('cheer'))
+      nextMilestone += 500
+    }
     hud()
   }
   spray.update(dt)
+  snowfall.update(dt, camera.position, cfg.snowfall)
 
   // ---------- camera ----------
   const fx = Math.sin(p.h), fz = -Math.cos(p.h)
@@ -239,6 +248,11 @@ function frame() {
   }
   pitch += (targetPitch - pitch) * Math.min(1, 5 * dt)
   const speedNow = Math.hypot(p.vx, p.vz)
+  const fovT = cfg.fov + Math.min(1, speedNow / 30) * 18 * cfg.fovKick
+  if (Math.abs(camera.fov - fovT) > 0.05) {
+    camera.fov += (fovT - camera.fov) * Math.min(1, 4 * dt)
+    camera.updateProjectionMatrix()
+  }
   roll += (-p.steerVis * 0.14 * Math.min(1, speedNow / 15) - roll) * Math.min(1, 6 * dt)
   shake = Math.max(0, shake - dt * 2)
   camera.position.set(p.x, p.y + EYE + Math.sin(t * 40) * 0.01 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)

@@ -16,6 +16,8 @@ export const DEFAULTS = {
   crewColor: '#2ec4b6',
   crewChatter: 0.5,
   fov: 80,
+  fovKick: 0.5,
+  snowfall: 0.6,
   volume: 0.5,
 }
 
@@ -41,6 +43,8 @@ export const SCHEMA = [
   { key: 'crewChatter', label: 'Crew chatter', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'View & sound' },
   { key: 'fov', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1 },
+  { key: 'fovKick', label: 'Speed FOV kick', type: 'range', min: 0, max: 1, step: 0.05 },
+  { key: 'snowfall', label: 'Snowfall', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'volume', label: 'Volume', type: 'range', min: 0, max: 1, step: 0.05 },
 ]
 
