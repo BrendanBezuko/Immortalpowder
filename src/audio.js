@@ -52,10 +52,10 @@ export class Sound {
     return this.muted
   }
 
-  update(speed, skid, grounded) {
+  update(speed, skid, grounded, wind = 0) {
     if (!this.ctx) return
     const t = this.ctx.currentTime
-    this.wind.g.gain.setTargetAtTime(Math.min(0.5, speed / 60), t, 0.1)
+    this.wind.g.gain.setTargetAtTime(Math.min(0.6, speed / 60 + wind / 70), t, 0.1)
     this.wind.f.frequency.setTargetAtTime(300 + speed * 45, t, 0.1)
     this.hiss.g.gain.setTargetAtTime(grounded ? Math.min(0.25, skid * 0.25 + speed / 200) : 0, t, 0.08)
   }
@@ -94,12 +94,16 @@ export class Sound {
 
   thump(strength = 1) {
     if (!this.ctx) return
+    // Landing while still rising (impact < 0) used to pass a non-positive gain into
+    // exponentialRamp, which throws and stops the whole frame loop.
+    const mag = Math.abs(strength)
+    if (!(mag > 0)) return
     const ctx = this.ctx, t = ctx.currentTime
     const o = ctx.createOscillator()
     o.frequency.setValueAtTime(110, t)
     o.frequency.exponentialRampToValueAtTime(40, t + 0.25)
     const g = ctx.createGain()
-    g.gain.setValueAtTime(Math.min(0.8, 0.3 * strength), t)
+    g.gain.setValueAtTime(Math.min(0.8, Math.max(0.001, 0.3 * mag)), t)
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.3)
     o.connect(g).connect(this.master)
     o.start(t); o.stop(t + 0.32)

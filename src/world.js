@@ -8,6 +8,46 @@ const RADIUS = 4
 const CAP = 2500
 const RANGE = 140
 
+// Tiling grayscale bump map: soft wind ripples + fine grain so powder doesn't look like flat plastic.
+function snowBumpTexture() {
+  const S = 256
+  const c = document.createElement('canvas')
+  c.width = c.height = S
+  const g = c.getContext('2d')
+  const img = g.createImageData(S, S)
+  const wrap = (v) => ((v % S) + S) % S
+  const val = new Float32Array(S * S)
+  const rnd = (x, y) => {
+    const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453
+    return s - Math.floor(s)
+  }
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      let v = 0
+      for (const [f, a] of [[4, 0.5], [8, 0.3], [32, 0.12], [128, 0.08]]) {
+        const fx = (x / S) * f, fy = (y / S) * f
+        const ix = Math.floor(fx), iy = Math.floor(fy)
+        const u = fx - ix, w = fy - iy
+        const sm = (t) => t * t * (3 - 2 * t)
+        const a0 = rnd(ix % f, iy % f), b0 = rnd((ix + 1) % f, iy % f), c0 = rnd(ix % f, (iy + 1) % f), d0 = rnd((ix + 1) % f, (iy + 1) % f)
+        v += a * (a0 + (b0 - a0) * sm(u) + (c0 - a0) * sm(w) + (a0 - b0 - c0 + d0) * sm(u) * sm(w))
+      }
+      // gentle diagonal ripples
+      v += 0.08 * Math.sin((x + y * 0.4) * 0.35)
+      val[y * S + x] = v
+    }
+  for (let i = 0; i < S * S; i++) {
+    const b = Math.max(0, Math.min(255, Math.round(val[i] * 255 * 0.9)))
+    img.data.set([b, b, b, 255], i * 4)
+  }
+  void wrap
+  g.putImageData(img, 0, 0)
+  const tex = new THREE.CanvasTexture(c)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.anisotropy = 4
+  return tex
+}
+
 export class World {
   constructor(scene) {
     this.group = new THREE.Group()
@@ -26,7 +66,7 @@ export class World {
     }
     this.kinds = [mk(makePineGeometry()), mk(makeSpruceGeometry()), mk(makeAspenGeometry())]
     this.rocks = mk(makeRockGeometry(), 1500)
-    this.mat = new THREE.MeshLambertMaterial({ vertexColors: true })
+    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, bumpMap: snowBumpTexture(), bumpScale: 1.6 })
     this.tmp = new THREE.Object3D()
     this.color = new THREE.Color()
   }
@@ -49,6 +89,7 @@ export class World {
     const pos = new Float32Array(n * n * 3)
     const nor = new Float32Array(n * n * 3)
     const col = new Float32Array(n * n * 3)
+    const uv = new Float32Array(n * n * 2)
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x6f747c)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
@@ -62,6 +103,7 @@ export class World {
         const { gx, gz } = gradAt(x, z, cfg)
         const il = 1 / Math.hypot(gx, 1, gz)
         pos.set([x, y, z], i)
+        uv.set([x * 0.18, z * 0.18], (i / 3) * 2)
         nor.set([-gx * il, il, -gz * il], i)
         const steep = Math.min(1, Math.max(0, (1 - il - 0.2) / 0.2))
         c.copy(snow)
@@ -84,6 +126,7 @@ export class World {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     g.setIndex(idx)
     g.computeBoundingSphere()
     const mesh = new THREE.Mesh(g, this.mat)

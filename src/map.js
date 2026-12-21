@@ -1,6 +1,6 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { PRESETS, loadDem } from './dem.js'
+import { PRESETS, loadDem, demHeight, isSeaLevel } from './dem.js'
 
 // World map picker. Leaflet is bundled, but no map tiles are requested until the player opts in,
 // so by default the game makes no network calls.
@@ -9,11 +9,24 @@ export function setupMap(root, hooks) {
   const consent = $('#map-consent'), body = $('#map-body'), canvas = $('#map-canvas')
   const status = $('#map-status'), bar = $('#map-bar'), ride = $('#map-ride')
   let map = null, marker = null, pick = null, busy = false
+  let rideGen = 0
+  let readySea = null // { key, dem } after a near-ocean pick, waiting for a second click
 
   const setStatus = (t) => (status.textContent = t)
+  const pickKey = () => pick && `${pick.lat.toFixed(5)},${pick.lon.toFixed(5)}`
+  function invalidateRide() {
+    rideGen++
+    busy = false
+    readySea = null
+    bar.hidden = true
+    bar.value = 0
+    ride.disabled = !pick
+    ride.textContent = 'Ride here'
+  }
   function setPick(lat, lon, name) {
     lon = ((((lon + 180) % 360) + 360) % 360) - 180
     pick = { lat, lon, name }
+    invalidateRide() // drop an in-flight download so it cannot start the previous spot
     if (marker) marker.setLatLng([lat, lon])
     else marker = L.circleMarker([lat, lon], { radius: 9, color: '#ff4d2e', weight: 3, fillOpacity: 0.3 }).addTo(map)
     ride.disabled = false
@@ -59,24 +72,50 @@ export function setupMap(root, hooks) {
   })
   $('#map-cancel').addEventListener('click', () => hooks.onClose())
   $('#map-cancel2').addEventListener('click', () => hooks.onClose())
-  $('#map-procedural').addEventListener('click', () => hooks.onProcedural())
+  $('#map-procedural').addEventListener('click', () => {
+    invalidateRide()
+    hooks.onProcedural()
+  })
   ride.addEventListener('click', async () => {
     if (!pick || busy) return
+    if (readySea && readySea.key === pickKey()) {
+      const dem = readySea.dem
+      readySea = null
+      ride.textContent = 'Ride here'
+      hooks.onRide(dem, pick)
+      return
+    }
+    const gen = ++rideGen
     busy = true
     ride.disabled = true
     bar.hidden = false
+    bar.value = 0
     setStatus(`Downloading elevation for ${pick.name}…`)
     try {
-      const dem = await loadDem(pick.lon, pick.lat, { onProgress: (f) => (bar.value = f) })
-      const mid = dem.data[Math.floor(dem.size / 2) * dem.size + Math.floor(dem.size / 2)]
-      if (mid < 20) setStatus('Heads up: that spot is at sea level, so it will be flat. Pick a mountain!')
+      const dem = await loadDem(pick.lon, pick.lat, {
+        onProgress: (f) => { if (gen === rideGen) bar.value = f },
+      })
+      if (gen !== rideGen) return
+      const elev = demHeight(dem, 0, 0)
+      if (!Number.isFinite(elev)) {
+        setStatus('Elevation for that spot came back empty. Try another mountain.')
+        return
+      }
+      if (isSeaLevel(dem)) {
+        readySea = { key: pickKey(), dem }
+        ride.textContent = 'Ride anyway'
+        setStatus(`Heads up: that spot is about ${Math.round(elev)} m, near sea level, so it will be flat. Ride anyway, or pick a mountain.`)
+        return
+      }
       hooks.onRide(dem, pick)
     } catch (e) {
-      setStatus('Elevation download failed: ' + e.message)
+      if (gen === rideGen) setStatus('Elevation download failed: ' + (e && e.message ? e.message : e))
     } finally {
-      busy = false
-      ride.disabled = false
-      bar.hidden = true
+      if (gen === rideGen) {
+        busy = false
+        ride.disabled = !pick
+        bar.hidden = true
+      }
     }
   })
 
@@ -90,6 +129,7 @@ export function setupMap(root, hooks) {
       }
     },
     close() {
+      invalidateRide()
       root.hidden = true
     },
   }

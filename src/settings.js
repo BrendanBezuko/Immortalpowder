@@ -21,13 +21,19 @@ export function buildSettings(root, cfg, { onLive, onApply, onClose }) {
       row.className = 'row'
       const name = document.createElement('span')
       name.textContent = item.label
-      const input = document.createElement('input')
-      input.type = item.type
-      if (item.type === 'range') Object.assign(input, { min: item.min, max: item.max, step: item.step })
+      let input
+      if (item.type === 'select') {
+        input = document.createElement('select')
+        for (const [v, label] of item.options) input.add(new Option(label, v))
+      } else {
+        input = document.createElement('input')
+        input.type = item.type
+        if (item.type === 'range') Object.assign(input, { min: item.min, max: item.max, step: item.step })
+      }
       input.value = cfg[item.key]
       const out = document.createElement('output')
       out.textContent = item.type === 'range' ? cfg[item.key] : ''
-      input.addEventListener('input', () => {
+      input.addEventListener(item.type === 'select' ? 'change' : 'input', () => {
         cfg[item.key] = item.type === 'range' ? Number(input.value) : input.value
         out.textContent = item.type === 'range' ? cfg[item.key] : ''
         saveConfig(cfg)

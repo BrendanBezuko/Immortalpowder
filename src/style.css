@@ -10,6 +10,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 #trick { position: absolute; top: 26%; width: 100%; text-align: center; font-size: 44px; font-weight: 800; letter-spacing: 1px; opacity: 0; transition: opacity .4s; }
 #trick.show { opacity: 1; transition: none; }
 #trick.bad { color: #ff6b6b; }
+#paused { position: absolute; top: 42%; left: 0; right: 0; text-align: center; font-size: 40px; font-weight: 800; letter-spacing: 0.08em; }
 #chat { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700; opacity: 0; transition: opacity .5s; }
 #chat.show { opacity: 1; transition: none; }
 #vignette { position: absolute; inset: 0; box-shadow: inset 0 0 160px 40px rgba(220,40,40,.0); transition: box-shadow .5s; }

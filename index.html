@@ -10,12 +10,13 @@
     <canvas id="game"></canvas>
 
     <div id="hud" hidden>
-      <div class="stat tl"><b id="speed">0</b> km/h<br /><span id="dist">0</span> m<br /><span id="place"></span><br /><span id="clock"></span></div>
+      <div class="stat tl"><b id="speed">0</b> km/h<br /><span id="dist">0</span> m<br /><span id="place"></span><br /><span id="clock"></span><br /><span id="weather"></span></div>
       <div class="stat tr">Score <b id="score">0</b><br /><span id="best">Best 0</span><br /><span id="combo"></span></div>
       <div id="trick"></div>
+      <div id="paused" hidden>Paused</div>
       <div id="chat"></div>
       <div id="vignette"></div>
-      <div class="hint">A/D steer · W tuck · S brake · Space jump / hold to grab · Q/E spin · P pause · C hold: look back · G map · R restart · M mute · O settings · gamepad supported</div>
+      <div class="hint">A/D steer · W tuck · S brake · Hold Space to crouch, release to pop · air: Q/E spin, W/S flip, hold Space to grab · ground: Q/E butter · P pause · C hold: look back · G map · R restart · M mute · O settings · gamepad supported</div>
     </div>
 
     <div id="menu" class="overlay">
@@ -23,7 +24,7 @@
       <p>First-person backcountry snowboarding. Dodge trees, hit the cliffs, land your spins.</p>
       <ul>
         <li><kbd>A</kbd>/<kbd>D</kbd> steer &nbsp; <kbd>W</kbd> tuck &nbsp; <kbd>S</kbd> brake</li>
-        <li><kbd>Space</kbd> jump, hold in the air to grab &nbsp; <kbd>Q</kbd>/<kbd>E</kbd> spin</li>
+        <li><kbd>Space</kbd> hold &amp; release to pop, hold in the air to grab<br /><kbd>Q</kbd>/<kbd>E</kbd> spin in air, butter on ground &nbsp; <kbd>W</kbd>/<kbd>S</kbd> flip in air</li>
         <li><kbd>C</kbd> hold: look back at your line &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>O</kbd> settings</li>
       </ul>
       <button id="start">Drop in</button>

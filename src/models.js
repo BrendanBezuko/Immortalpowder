@@ -110,7 +110,7 @@ export function makeBoard(boardMat, accentMat) {
   return g
 }
 
-// What you see in first person: board, two boots with pant legs, gloved hands.
+// What you see in first person: board, boots, and gloved hands.
 export function makeFirstPersonRig(boardMat, accentMat) {
   const rig = new THREE.Group()
   const board = makeBoard(boardMat, accentMat)
@@ -137,40 +137,125 @@ export function makeFirstPersonRig(boardMat, accentMat) {
   return { rig, board, hands }
 }
 
-// Crew member: crouched sideways stance, helmet + goggles, backpack, jacket tint exposed for live recolor.
-export function makeRider(jacketColor, boardColor) {
+// Crew member: jointed rider in a sideways snowboard stance. root.userData.pose(crouch) re-poses the legs
+// (two-link knee bend that keeps the boots planted) and leans the torso; jacket tint stays live-editable.
+export function makeRider(jacketColor, boardColor, variant = 0) {
   const root = new THREE.Group()
-  const jacket = new THREE.MeshLambertMaterial({ color: jacketColor })
-  const pants = new THREE.MeshLambertMaterial({ color: 0x23304a })
-  const skin = new THREE.MeshLambertMaterial({ color: 0xe8b894 })
-  const dark = new THREE.MeshLambertMaterial({ color: 0x1c1f26 })
-  const goggle = new THREE.MeshLambertMaterial({ color: 0xffb347, emissive: 0x442200 })
-  const bm = new THREE.MeshLambertMaterial({ color: boardColor })
-  const am = new THREE.MeshLambertMaterial({ color: 0xffffff })
-  root.add(makeBoard(bm, am).translateY(0.02))
+  const std = (color, rough = 0.85) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0 })
+  const jacket = std(jacketColor)
+  const panel = std(new THREE.Color(jacketColor).offsetHSL(0.04, -0.1, 0.22))
+  const pantsColors = [0x23304a, 0x2d3a2f, 0x3a3236, 0x1f2430]
+  const pants = std(pantsColors[variant % pantsColors.length])
+  const skin = std([0xe8b894, 0xc68c64, 0x8d5a3c, 0xf1c9a5][variant % 4], 0.7)
+  const dark = std(0x1c1f26, 0.7)
+  const glove = std(0x24262c, 0.6)
+  const lens = new THREE.MeshStandardMaterial({ color: [0xffb347, 0x6fb7ff, 0xd9d9e8][variant % 3], roughness: 0.15, metalness: 0.5 })
+  const headgear = std([0x2b3140, 0xd8d8d8, 0xb23a2a, 0x2d5a3d][variant % 4], 0.5)
+  const bm = new THREE.MeshStandardMaterial({ color: boardColor, roughness: 0.4 })
+  const am = std(0xffffff, 0.5)
+  const board = makeBoard(bm, am)
+  board.position.y = 0.02
+  root.add(board)
 
   const body = new THREE.Group()
-  body.rotation.y = Math.PI / 2 // sideways stance
-  body.position.y = 0.2
-  const add = (m, x, y, z) => {
-    m.position.set(x, y, z)
+  body.rotation.y = Math.PI / 2
+  root.add(body)
+  const cast = (m) => {
     m.castShadow = true
-    body.add(m)
     return m
   }
-  for (const s of [-1, 1]) {
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.62, 8), pants), s * 0.18, 0.5, 0.06).rotation.x = s * 0.2
-    add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.3), dark), s * 0.18, 0.07, 0.02)
-    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.45, 4, 8), jacket), s * 0.38, 1.0, 0.1).rotation.z = s * -0.5
-    add(new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), dark), s * 0.5, 0.78, 0.12)
+
+  const L = 0.42
+  const legs = []
+  for (const sx of [-0.34, 0.34]) {
+    const bootM = cast(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.34), dark))
+    bootM.position.set(sx, 0.1, -0.02)
+    body.add(bootM)
+    const shin = cast(new THREE.Mesh(new THREE.CapsuleGeometry(0.078, L - 0.12, 4, 8), pants))
+    const thigh = cast(new THREE.Mesh(new THREE.CapsuleGeometry(0.095, L - 0.14, 4, 8), pants))
+    body.add(shin, thigh)
+    legs.push({ shin, thigh, sx })
   }
-  add(new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.4, 4, 10), jacket), 0, 1.0, 0)
-  add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.42, 0.18), dark), 0, 1.05, 0.2) // backpack
-  add(new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), skin), 0, 1.58, -0.02)
-  add(new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), jacket), 0, 1.62, -0.02) // helmet
-  add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.1), goggle), 0, 1.58, -0.17)
-  root.add(body)
+  const pelvis = new THREE.Group()
+  body.add(pelvis)
+  pelvis.add(cast(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.2, 0.3), pants)))
+  const torso = new THREE.Group()
+  torso.position.y = 0.08
+  pelvis.add(torso)
+  const chest = cast(new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 6, 12), jacket))
+  chest.position.y = 0.36
+  chest.scale.set(1.15, 1, 0.82)
+  torso.add(chest)
+  const band = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.25, 0.1, 14, 1, true), panel))
+  band.position.y = 0.34
+  band.scale.set(1.15, 1, 0.82)
+  torso.add(band)
+  const pack = cast(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.46, 0.2), std(0x30343c, 0.8)))
+  pack.position.set(0, 0.4, 0.24)
+  torso.add(pack)
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 8), skin)
+  neck.position.y = 0.72
+  torso.add(neck)
+  const head = new THREE.Group()
+  head.position.y = 0.88
+  torso.add(head)
+  head.add(cast(new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 12), skin)))
+  const gear = cast(new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 10, 0, Math.PI * 2, 0, variant % 2 ? Math.PI * 0.56 : Math.PI * 0.5), headgear))
+  gear.position.y = 0.02
+  head.add(gear)
+  const goggle = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.128, 0.07, 14, 1, true, -1.15, 2.3), lens)
+  goggle.position.set(0, 0.02, 0)
+  goggle.rotation.y = Math.PI // face toward -z (forward)
+  head.add(goggle)
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.012, 6, 16), dark)
+  strap.rotation.x = Math.PI / 2
+  strap.position.y = 0.02
+  head.add(strap)
+
+  // arms: upper arm angled out, forearm forward, glove
+  const arms = []
+  for (const s of [-1, 1]) {
+    const sh = new THREE.Group()
+    sh.position.set(s * 0.29, 0.56, 0)
+    torso.add(sh)
+    const up = cast(new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.2, 4, 8), jacket))
+    up.position.y = -0.14
+    sh.add(up)
+    const el = new THREE.Group()
+    el.position.y = -0.3
+    sh.add(el)
+    const fore = cast(new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 4, 8), jacket))
+    fore.position.y = -0.14
+    el.add(fore)
+    const gl = cast(new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), glove))
+    gl.position.y = -0.3
+    gl.scale.set(0.9, 1.1, 1)
+    el.add(gl)
+    arms.push({ sh, el, s })
+  }
+
   root.userData.jacketMat = jacket
+  root.userData.panelMat = panel
+  root.userData.pose = (crouch = 0.3, t = 0, edge = 0) => {
+    const phi = 0.14 + 0.62 * Math.min(1, Math.max(0, crouch))
+    const c = Math.cos(phi), sn = Math.sin(phi)
+    for (const { shin, thigh, sx } of legs) {
+      shin.rotation.x = -phi
+      shin.position.set(sx, 0.14 + (L / 2) * c, -(L / 2) * sn)
+      thigh.rotation.x = phi
+      thigh.position.set(sx, 0.14 + L * c + (L / 2) * c, -L * sn + (L / 2) * sn)
+    }
+    pelvis.position.set(0, 0.14 + 2 * L * c + 0.02, 0)
+    torso.rotation.x = -(0.12 + 0.32 * crouch)
+    torso.rotation.z = -edge * 0.12
+    head.rotation.y = edge * 0.35 // look into the turn
+    for (const { sh, el, s } of arms) {
+      sh.rotation.z = s * (0.55 + 0.25 * crouch) + edge * 0.12 * s
+      sh.rotation.x = -0.25 + Math.sin(t * 1.3 + s) * 0.04
+      el.rotation.x = -0.9
+    }
+  }
+  root.userData.pose(0.3, 0, 0)
   return root
 }
 

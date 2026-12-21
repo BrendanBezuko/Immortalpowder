@@ -10,6 +10,16 @@ export function lonLatToTile(lon, lat, z) {
     y: ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n,
   }
 }
+
+// Tile x wraps at the date line. Tile y does not exist past the mercator poles, so clamp it.
+export function wrapTileX(x, z) {
+  const n = 2 ** z
+  return ((x % n) + n) % n
+}
+export function clampTileY(y, z) {
+  const n = 2 ** z
+  return Math.min(n - 1, Math.max(0, y))
+}
 export const metersPerPixel = (lat, z) => (156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** z
 export const decodeTerrarium = (r, g, b) => r * 256 + g + b / 256 - 32768
 
@@ -41,10 +51,16 @@ export async function loadDem(lon, lat, { z = 13, radius = 1, onProgress = () =>
   const data = new Float32Array(size * size)
   let done = 0
   const jobs = []
+  const inflight = new Map()
+  const cachedTile = (x, y) => {
+    const key = x + '/' + y
+    if (!inflight.has(key)) inflight.set(key, loadTile(z, x, y))
+    return inflight.get(key)
+  }
   for (let j = 0; j < tiles; j++)
     for (let i = 0; i < tiles; i++)
       jobs.push(
-        loadTile(z, tx - radius + i, ty - radius + j).then((px) => {
+        cachedTile(wrapTileX(tx - radius + i, z), clampTileY(ty - radius + j, z)).then((px) => {
           for (let y = 0; y < 256; y++)
             for (let x = 0; x < 256; x++) {
               const k = (y * 256 + x) * 4
@@ -60,6 +76,11 @@ export async function loadDem(lon, lat, { z = 13, radius = 1, onProgress = () =>
     pz0: (t.y - (ty - radius)) * 256,
     treeline: treelineAt(lat),
   }
+}
+
+// True when the chosen point (world origin), not the mosaic center, is near the ocean.
+export function isSeaLevel(dem, limit = 20) {
+  return demHeight(dem, 0, 0) < limit
 }
 
 export function demHeight(dem, x, z) {
