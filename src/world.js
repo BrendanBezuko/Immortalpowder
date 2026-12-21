@@ -6,48 +6,107 @@ import { PARK_RAILS } from './features.js'
 
 const CHUNK = 40
 const SEGS = 32
-const RADIUS = 4
+const FAR_SEGS = 12 // chunks past NEAR_RING are coarse: at that distance only the outline matters
+const NEAR_RING = 3
 const CAP = 2500
-const RANGE = 140
 
-// Tiling grayscale bump map: soft wind ripples + fine grain so powder doesn't look like flat plastic.
-function snowBumpTexture() {
-  const S = 256
-  const c = document.createElement('canvas')
-  c.width = c.height = S
-  const g = c.getContext('2d')
-  const img = g.createImageData(S, S)
-  const wrap = (v) => ((v % S) + S) % S
-  const val = new Float32Array(S * S)
-  const rnd = (x, y) => {
-    const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453
-    return s - Math.floor(s)
+const NOISE_GLSL = /* glsl */ `
+  float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+  float wHash3(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }
+  // value noise that also returns its slope, so bumps can tilt the normal without a texture
+  vec3 wNoiseD(vec2 p){
+    vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f), du=6.0*f*(1.0-f);
+    float a=wHash(i), b=wHash(i+vec2(1.0,0.0)), c=wHash(i+vec2(0.0,1.0)), d=wHash(i+vec2(1.0,1.0));
+    return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*vec2(b-a+(a-b-c+d)*u.y, c-a+(a-b-c+d)*u.x));
+  }`
+
+// Snow and rock in one material. Nothing is textured: wind ripples, grain, rock strata and the glitter of
+// ice crystals are computed from world position, so there is no tiling and no download.
+function snowMaterial(shared) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 })
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSparkle = shared.uSparkle
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; uniform float uSparkle; float snowM; float iceM;' + NOISE_GLSL)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        snowM = smoothstep(0.42, 0.72, min(diffuseColor.r, diffuseColor.g));
+        iceM = smoothstep(0.16, 0.3, diffuseColor.b - diffuseColor.r) * snowM;
+        float wDist = length(vViewPosition);
+        float rockN = wNoiseD(vWPos.xz * 0.8 + vWPos.y * 1.9).x * 0.55 + wNoiseD(vWPos.xz * 5.0 + vWPos.y * 9.0).x * 0.45;
+        diffuseColor.rgb *= mix(0.5 + 0.9 * rockN, 1.0, snowM);
+        // faint large-scale drifts so open snowfields are not one flat tone
+        diffuseColor.rgb *= mix(1.0, 0.94 + 0.08 * wNoiseD(vWPos.xz * 0.07).x, snowM);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.22, iceM);')
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        {
+          float nf = 1.0 - smoothstep(25.0, 110.0, wDist);
+          vec2 q = vWPos.xz;
+          // wind ripples run across the wind, grain is the soft pillowing of settled powder
+          vec2 g = wNoiseD(vec2(q.x * 0.55 + q.y * 0.25, q.y * 2.2 - q.x * 0.5)).yz * 0.05
+                 + wNoiseD(q * 1.3).yz * 0.07 + wNoiseD(q * 5.5).yz * 0.035 * nf;
+          g = mix(g * 6.0 + wNoiseD(q * 11.0).yz * 0.25 * nf, g, snowM); // rock is rough, snow is smooth
+          normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz * (0.35 + 0.65 * nf));
+        }`)
+      .replace('#include <opaque_fragment>', /* glsl */ `
+        {
+          // glitter: each tiny patch of snow has one crystal facet; it flashes when it mirrors the sun at you
+          #if NUM_DIR_LIGHTS > 0
+          vec3 vv = normalize(vViewPosition);
+          vec3 hv = normalize(directionalLights[0].direction + vv);
+          float sun = dot(reflectedLight.directDiffuse, vec3(0.33));
+          float glint = 0.0;
+          for (int i = 0; i < 2; i++) {
+            float sc = i == 0 ? 95.0 : 34.0;
+            vec2 gp = vWPos.xz * sc;
+            vec2 cell = floor(gp);
+            float pick = step(i == 0 ? 0.93 : 0.975, wHash(cell + 3.7)); // only a few grains are big clean facets
+            float dotM = smoothstep(0.32, 0.08, length(fract(gp) - 0.5 + (vec2(wHash(cell), wHash(cell + 9.1)) - 0.5) * 0.4));
+            vec3 fn = normalize(vec3(wHash(cell + 1.3), wHash(cell + 5.9) * 0.6 + 0.2, wHash(cell + 8.2)) - vec3(0.5, 0.0, 0.5));
+            float fade = 1.0 - smoothstep(i == 0 ? 5.0 : 18.0, i == 0 ? 16.0 : 55.0, wDist);
+            glint += pow(max(dot((viewMatrix * vec4(fn, 0.0)).xyz, hv), 0.0), 28.0) * pick * dotM * fade;
+          }
+          outgoingLight += directionalLights[0].color * glint * 7.0 * uSparkle * snowM * smoothstep(0.03, 0.2, sun);
+          // snow glows a little when you look across it toward the light
+          outgoingLight += reflectedLight.directDiffuse * snowM * pow(1.0 - max(dot(normal, vv), 0.0), 4.0) * 0.5;
+          #endif
+        }
+        #include <opaque_fragment>`)
   }
-  for (let y = 0; y < S; y++)
-    for (let x = 0; x < S; x++) {
-      let v = 0
-      for (const [f, a] of [[4, 0.5], [8, 0.3], [32, 0.12], [128, 0.08]]) {
-        const fx = (x / S) * f, fy = (y / S) * f
-        const ix = Math.floor(fx), iy = Math.floor(fy)
-        const u = fx - ix, w = fy - iy
-        const sm = (t) => t * t * (3 - 2 * t)
-        const a0 = rnd(ix % f, iy % f), b0 = rnd((ix + 1) % f, iy % f), c0 = rnd(ix % f, (iy + 1) % f), d0 = rnd((ix + 1) % f, (iy + 1) % f)
-        v += a * (a0 + (b0 - a0) * sm(u) + (c0 - a0) * sm(w) + (a0 - b0 - c0 + d0) * sm(u) * sm(w))
-      }
-      // gentle diagonal ripples
-      v += 0.08 * Math.sin((x + y * 0.4) * 0.35)
-      val[y * S + x] = v
-    }
-  for (let i = 0; i < S * S; i++) {
-    const b = Math.max(0, Math.min(255, Math.round(val[i] * 255 * 0.9)))
-    img.data.set([b, b, b, 255], i * 4)
+  return mat
+}
+
+// Trees and rocks: smooth shaded, dark needles on the underside of snowy boughs, and tops that move in the wind.
+function propMaterial(shared, sway) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, side: sway ? THREE.DoubleSide : THREE.FrontSide })
+  if (!sway) return mat
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = shared.uTime
+    sh.uniforms.uWind = shared.uWind
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uWind; attribute vec2 aBough; varying vec2 vBough;')
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        vBough = aBough;
+        #ifdef USE_INSTANCING
+          float ph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+          float bend = position.y * position.y * 0.0005 * uWind;
+          transformed.x += sin(uTime * 1.1 + ph) * bend + sin(uTime * 3.7 + ph * 2.0 + position.z) * bend * 0.25;
+          transformed.z += cos(uTime * 0.9 + ph * 1.3) * bend * 0.6;
+        #endif`)
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vBough;' + NOISE_GLSL)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        if (vBough.x > 0.0) {
+          // ragged needle tips instead of a clean cut edge, and streaks of twig and shadow along each bough
+          float fr = wNoiseD(vec2(vBough.y * 110.0, 1.5)).x * 0.55 + wNoiseD(vec2(vBough.y * 420.0, 7.5)).x * 0.45;
+          if (vBough.x > 0.66 + 0.34 * fr) discard;
+          diffuseColor.rgb *= 0.62 + 0.7 * wNoiseD(vec2(vBough.y * 520.0, vBough.x * 7.0)).x;
+        }
+        if (!gl_FrontFacing) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.024, 0.014), 0.9);`)
   }
-  void wrap
-  g.putImageData(img, 0, 0)
-  const tex = new THREE.CanvasTexture(c)
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.anisotropy = 4
-  return tex
+  return mat
 }
 
 export class World {
@@ -57,8 +116,11 @@ export class World {
     this.chunks = new Map()
     this.cfg = null
     this.treeCenter = null
-    const mk = (geo, cap = CAP) => {
-      const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), cap)
+    this.radius = 4 // chunks drawn around the rider
+    this.range = 140 // metres of trees and rocks around the rider
+    this.shared = { uTime: { value: 0 }, uWind: { value: 2 }, uSparkle: { value: 1 } }
+    const mk = (geo, cap = CAP, sway = true) => {
+      const m = new THREE.InstancedMesh(geo, propMaterial(this.shared, sway), cap)
       m.count = 0
       m.frustumCulled = false
       m.castShadow = true
@@ -69,10 +131,23 @@ export class World {
     this.kinds = [mk(makePineGeometry()), mk(makeSpruceGeometry()), mk(makeAspenGeometry()), mk(makeJuhyoGeometry())]
     this.park = new THREE.Group()
     this.group.add(this.park)
-    this.rocks = mk(makeRockGeometry(), 1500)
-    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, bumpMap: snowBumpTexture(), bumpScale: 1.6 })
+    this.rocks = mk(makeRockGeometry(), 1500, false)
+    this.mat = snowMaterial(this.shared)
     this.tmp = new THREE.Object3D()
     this.color = new THREE.Color()
+  }
+
+  // time drives the tree sway, wind its strength, sparkle (0..1) how much direct sun there is to glitter in
+  setAtmosphere(time, wind, sparkle) {
+    this.shared.uTime.value = time
+    this.shared.uWind.value = wind
+    this.shared.uSparkle.value = sparkle
+  }
+
+  // how far the detailed world reaches; changing it takes effect on the next rebuild
+  setView(radius, range) {
+    this.radius = radius
+    this.range = range
   }
 
   rebuild(cfg) {
@@ -128,15 +203,17 @@ export class World {
     c.geometry.dispose()
   }
 
-  buildChunk(cx, cz) {
+  // One square of terrain. Coarse chunks get a skirt (an extra rim of vertices dropped below the edge) so no
+  // gap shows where they meet a finer neighbour.
+  buildChunk(cx, cz, segs = SEGS) {
     const cfg = this.cfg
-    const n = SEGS + 1
+    const skirt = segs !== SEGS
+    const n = segs + 1 + (skirt ? 2 : 0)
     const pos = new Float32Array(n * n * 3)
     const nor = new Float32Array(n * n * 3)
     const col = new Float32Array(n * n * 3)
-    const uv = new Float32Array(n * n * 2)
     const snow = new THREE.Color(cfg.snowColor)
-    const rock = new THREE.Color(0x6f747c)
+    const rock = new THREE.Color(0x4f4f52)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
@@ -144,14 +221,15 @@ export class World {
     let i = 0
     for (let j = 0; j < n; j++)
       for (let k = 0; k < n; k++) {
-        const x = cx * CHUNK + (k / SEGS) * CHUNK
-        const z = cz * CHUNK + (j / SEGS) * CHUNK
+        const kk = skirt ? Math.min(segs, Math.max(0, k - 1)) : k, jj = skirt ? Math.min(segs, Math.max(0, j - 1)) : j
+        const rim = skirt && (k === 0 || j === 0 || k === n - 1 || j === n - 1)
+        const x = cx * CHUNK + (kk / segs) * CHUNK
+        const z = cz * CHUNK + (jj / segs) * CHUNK
         const y = heightAt(x, z, cfg)
         const { gx, gz } = gradAt(x, z, cfg)
         const il = 1 / Math.hypot(gx, 1, gz)
-        pos.set([x, y, z], i)
-        uv.set([x * 0.18, z * 0.18], (i / 3) * 2)
-        nor.set([-gx * il, il, -gz * il], i)
+        pos.set([x, rim ? y - 4 : y, z], i)
+                nor.set([-gx * il, il, -gz * il], i)
         const steep = Math.min(1, Math.max(0, (1 - il - 0.2) / 0.2))
         c.copy(snow)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
@@ -171,8 +249,8 @@ export class World {
         i += 3
       }
     const idx = []
-    for (let j = 0; j < SEGS; j++)
-      for (let k = 0; k < SEGS; k++) {
+    for (let j = 0; j < n - 1; j++)
+      for (let k = 0; k < n - 1; k++) {
         const a = j * n + k, b = a + 1, d = a + n, e = d + 1
         idx.push(a, d, b, b, d, e)
       }
@@ -180,40 +258,46 @@ export class World {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     g.setIndex(idx)
     g.computeBoundingSphere()
     const mesh = new THREE.Mesh(g, this.mat)
     mesh.receiveShadow = true
+    mesh.userData.segs = segs
     this.group.add(mesh)
     return mesh
   }
 
   update(px, pz, budget = 3) {
+    const R = this.radius
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK)
     const want = []
-    for (let dz = -RADIUS; dz <= RADIUS; dz++)
-      for (let dx = -RADIUS; dx <= RADIUS; dx++) want.push([pcx + dx, pcz + dz, dx * dx + dz * dz])
+    for (let dz = -R; dz <= R; dz++)
+      for (let dx = -R; dx <= R; dx++) want.push([pcx + dx, pcz + dz, dx * dx + dz * dz, Math.max(Math.abs(dx), Math.abs(dz))])
     want.sort((a, b) => a[2] - b[2])
     let built = 0
-    for (const [cx, cz] of want) {
+    for (const [cx, cz, , ring] of want) {
       const key = cx + ',' + cz
-      if (!this.chunks.has(key) && built < budget) {
-        this.chunks.set(key, this.buildChunk(cx, cz))
-        built++
-      }
+      const have = this.chunks.get(key)
+      // one ring of slack before a chunk swaps detail level, so riding along a boundary doesn't rebuild every frame
+      const segs = have ? (ring <= NEAR_RING ? SEGS : ring > NEAR_RING + 1 ? FAR_SEGS : have.userData.segs) : ring <= NEAR_RING ? SEGS : FAR_SEGS
+      if (have && have.userData.segs === segs) continue
+      if (built >= budget) continue
+      if (have) this.disposeChunk(have)
+      this.chunks.set(key, this.buildChunk(cx, cz, segs))
+      built += segs === SEGS ? 1 : 0.2
     }
     for (const [key, ch] of this.chunks) {
       const [cx, cz] = key.split(',').map(Number)
-      if (Math.abs(cx - pcx) > RADIUS + 1 || Math.abs(cz - pcz) > RADIUS + 1) {
+      if (Math.abs(cx - pcx) > R + 1 || Math.abs(cz - pcz) > R + 1) {
         this.disposeChunk(ch)
         this.chunks.delete(key)
       }
     }
-    if (!this.treeCenter || Math.hypot(px - this.treeCenter.x, pz - this.treeCenter.z) > 25) this.refreshProps(px, pz)
+    if (!this.treeCenter || Math.hypot(px - this.treeCenter.x, pz - this.treeCenter.z) > this.range * 0.16) this.refreshProps(px, pz)
   }
 
   refreshProps(px, pz) {
+    const RANGE = this.range
     this.treeCenter = { x: px, z: pz }
     const o = this.tmp
     const trees = treesInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)

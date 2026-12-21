@@ -29,6 +29,7 @@ export const DEFAULTS = {
   rumble: 0.7,
   snowfall: 0.6,
   volume: 0.5,
+  quality: 'high',
 }
 
 // restart:true => needs the mountain regenerated.
@@ -62,6 +63,7 @@ export const SCHEMA = [
   { key: 'weatherMode', label: 'Weather', type: 'select', options: [['dynamic', 'Dynamic (changes over time)'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Overcast'], ['lightSnow', 'Light snow'], ['snowfall', 'Snowfall'], ['heavySnow', 'Heavy snow'], ['blizzard', 'Blizzard'], ['fog', 'Fog']] },
   { key: 'weatherPace', label: 'Weather change speed', type: 'range', min: 0.25, max: 4, step: 0.25 },
   { group: 'View & sound' },
+  { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['low', 'Low (faster)']], restart: true },
   { key: 'fov', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1 },
   { key: 'fovKick', label: 'Speed FOV kick', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'tracks', label: 'Snow tracks (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1 },

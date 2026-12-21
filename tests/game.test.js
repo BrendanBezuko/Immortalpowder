@@ -475,3 +475,32 @@ describe('grabs and grinds', () => {
   })
 })
 import { scoreGrind } from '../src/scoring.js'
+
+describe('distant ranges (generated mountain backdrop)', async () => {
+  const { ridged, panoramaHeight } = await import('../src/terrain.js')
+  it('ridged noise stays in 0..1 and is deterministic', () => {
+    for (let i = 0; i < 200; i++) {
+      const v = ridged(i * 0.37, i * 0.91, 7)
+      expect(v).toBeGreaterThanOrEqual(0)
+      expect(v).toBeLessThanOrEqual(1)
+    }
+    expect(ridged(1.5, 2.5, 7)).toBe(ridged(1.5, 2.5, 7))
+  })
+  it('leaves a valley below the rider close in', () => {
+    for (let a = 0; a < 6.28; a += 0.3) expect(panoramaHeight(Math.cos(a) * 640, -Math.abs(Math.sin(a)) * 640, 7)).toBeLessThan(-200)
+  })
+  it('raises real peaks a few kilometres out, different per seed', () => {
+    let top = -Infinity, other = -Infinity
+    for (let a = 0; a < 6.28; a += 0.02)
+      for (const r of [4000, 6000, 9000]) {
+        top = Math.max(top, panoramaHeight(Math.cos(a) * r, Math.sin(a) * r, 7))
+        other = Math.max(other, panoramaHeight(Math.cos(a) * r, Math.sin(a) * r, 8))
+      }
+    expect(top).toBeGreaterThan(500)
+    expect(Number.isFinite(top)).toBe(true)
+    expect(top).not.toBe(other)
+  })
+  it('puts higher ground behind the rider (uphill) than across the valley floor', () => {
+    expect(panoramaHeight(0, 2600, 7)).toBeGreaterThan(panoramaHeight(0, 700, 7))
+  })
+})
