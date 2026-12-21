@@ -201,7 +201,7 @@ export function makeRider(jacketColor, boardColor, variant = 0) {
   root.add(board)
 
   const body = new THREE.Group()
-  body.rotation.y = Math.PI / 2
+  body.rotation.y = -Math.PI / 2 // regular stance: chest toward the rider's right, shoulders along the board
   root.add(body)
   const cast = (m) => {
     m.castShadow = true
@@ -291,7 +291,9 @@ export function makeRider(jacketColor, boardColor, variant = 0) {
     pelvis.position.set(0, 0.14 + 2 * L * c + 0.02, 0)
     torso.rotation.x = -(0.12 + 0.32 * crouch)
     torso.rotation.z = -edge * 0.12
-    head.rotation.y = edge * 0.35 // look into the turn
+    torso.rotation.y = 0.32 + edge * 0.1 // shoulders open toward the direction of travel
+    pelvis.rotation.y = 0.12
+    head.rotation.y = Math.PI / 2 - 0.32 + edge * 0.25 // eyes and goggles face downhill, not out the side
     for (const { sh, el, s } of arms) {
       sh.rotation.z = s * (0.55 + 0.25 * crouch) + edge * 0.12 * s
       sh.rotation.x = -0.25 + Math.sin(t * 1.3 + s) * 0.04
