@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
 import { makeRider } from './models.js'
 import { Tracks } from './tracks.js'
+import { snowFx, trackShape } from './snow.js'
 import { createPlayer, stepPlayer, wrapPi } from './physics.js'
 
 const SHOUTS = ['Yeeew!', 'Send it!', 'Hoooo!', 'Sick!', 'Look at that line!', 'Stomped it!', 'Pow day!']
@@ -33,7 +34,7 @@ export class Crew {
       this.riders.push({
         mesh: g,
         p: createPlayer(cfg),
-        tracks: new Tracks(this.group, { segments: 700, opacity: 0.45 }),
+        tracks: new Tracks(this.group, { segments: 700, opacity: 0.9 }),
         side: (i - (cfg.crewCount - 1) / 2) * 8 + (i % 2 ? 3 : -3),
         along: i % 2 ? -14 : 12 + i * 3,
         pitch: 1 + i * 0.12,
@@ -145,7 +146,8 @@ export class Crew {
       m.userData.pose(clamp(0.25 + p.landDip * 1.5 + (p.tuck ? 0.25 : 0) + (p.grounded ? 0 : 0.25) + Math.abs(p.edge) * 0.2, 0, 1), this.t, p.edge)
       if (p.crashT > 0) m.rotation.z += Math.sin(this.t * 14) * 0.15 * Math.min(1, p.crashT)
       r.tracks.mesh.visible = cfg.tracks > 0
-      if (p.grounded) r.tracks.add(p.x, p.z, Math.cos(p.h), Math.sin(p.h), 0.14 + p.skid * 0.2, cfg)
+      const shape = p.grounded ? trackShape(p.vx, p.vz, p.h, p.edge) : null
+      if (shape) r.tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
       else r.tracks.lift()
       this.powder?.carve('c' + r.phase, p, dt)
     }

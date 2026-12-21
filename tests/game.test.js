@@ -524,3 +524,31 @@ describe('flat spots', async () => {
     expect(Math.hypot(p.vx, p.vz)).toBeLessThanOrEqual(SKATE_MAX + 0.3)
   })
 })
+
+describe('snow types and tracks', async () => {
+  const { SNOW_FX, snowFx, trackShape, KIND_LABEL } = await import('../src/snow.js')
+  it('every kind of snow has its own track and spray', () => {
+    for (const kind of Object.keys(KIND_LABEL)) {
+      const f = SNOW_FX[kind]
+      expect(f, kind).toBeTruthy()
+      expect(f.floor).toHaveLength(3)
+      expect(f.spray.rate).toBeGreaterThan(0)
+    }
+    expect(snowFx('nonsense')).toBe(SNOW_FX.crud)
+  })
+  it('powder cuts the deepest trench, ice only a scratch', () => {
+    expect(SNOW_FX.powder.depth).toBeGreaterThan(SNOW_FX.packed.depth)
+    expect(SNOW_FX.packed.depth).toBeGreaterThan(SNOW_FX.ice.depth)
+    expect(SNOW_FX.ice.berm).toBe(0)
+  })
+  it('a carve leaves a thinner line than a flat board, and a sideways board a wide swath', () => {
+    const flat = trackShape(0, -10, 0, 0), carve = trackShape(0, -10, 0, 1), slide = trackShape(0, -10, Math.PI / 2, 0)
+    expect(carve.hw).toBeLessThan(flat.hw)
+    expect(slide.hw).toBeGreaterThan(flat.hw * 4)
+    expect(Math.hypot(flat.rx, flat.rz)).toBeCloseTo(1)
+    expect(flat.rx * 0 + flat.rz * -10).toBeCloseTo(0) // across the direction of travel
+  })
+  it('leaves no track when standing still', () => {
+    expect(trackShape(0.1, 0.1, 0, 0)).toBe(null)
+  })
+})
