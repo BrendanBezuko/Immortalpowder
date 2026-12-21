@@ -14,3 +14,4 @@
 - Models are swappable: whatever models are used later (e.g. CC0 GLB packs), the same behavior must hold: multiple tree species placed by elevation/seed, boulders above the tree line, snow caps, instanced rendering, shadows, and collision with trees and rocks.
 - Real-mountain mode must keep working with any model set: world origin = chosen point, start facing the fall line, tree line by latitude, relief slider, sea-level warning.
 - Look-and-feel references and CC0 asset candidates are listed in `docs/references.md`.
+11. As a player I leave persistent snow tracks (and so does my crew) that stay on the slope, and I can hold C (or click a gamepad stick) to look back and see my line, with gaps where I was airborne and wider marks when I skid.

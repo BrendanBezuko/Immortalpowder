@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { heightAt } from './terrain.js'
 import { makeRider } from './models.js'
+import { Tracks } from './tracks.js'
 
 const SHOUTS = ['Yeeew!', 'Send it!', 'Hoooo!', 'Sick!', 'Look at that line!', 'Stomped it!', 'Pow day!']
 const OOPS = ['Ohhh!', 'You okay?!', 'Tree!', 'Yard sale!', 'Brutal!']
@@ -16,18 +17,22 @@ export class Crew {
 
   rebuild(cfg) {
     this.cfg = cfg
-    for (const r of this.riders) this.group.remove(r.mesh)
+    for (const r of this.riders) {
+      this.group.remove(r.mesh)
+      r.tracks.dispose()
+    }
     this.riders = []
     for (let i = 0; i < cfg.crewCount; i++) {
       const g = makeRider(new THREE.Color(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0), new THREE.Color(0x222222).offsetHSL(i * 0.17, 0.7, 0.35))
       this.group.add(g)
-      this.riders.push({ mesh: g, ox: (i - (cfg.crewCount - 1) / 2) * 8 + (i % 2 ? 3 : -3), oz: i % 2 ? 14 : -12 - i * 3, phase: i * 2.1, pitch: 1 + i * 0.12 })
+      this.riders.push({ tracks: new Tracks(this.group, { segments: 700, opacity: 0.45 }), mesh: g, ox: (i - (cfg.crewCount - 1) / 2) * 8 + (i % 2 ? 3 : -3), oz: i % 2 ? 14 : -12 - i * 3, phase: i * 2.1, pitch: 1 + i * 0.12 })
     }
   }
 
   reset(p) {
     this.riders.forEach((r) => {
       r.mesh.position.set(p.x + r.ox, heightAt(p.x + r.ox, p.z + r.oz, this.cfg), p.z + r.oz)
+      r.tracks.clear()
     })
   }
 
@@ -53,6 +58,8 @@ export class Crew {
       const dx = m.position.x - px, dz = m.position.z - pz
       if (dx * dx + dz * dz > 1e-6) m.rotation.y = Math.atan2(-dx, -dz)
       m.rotation.z = Math.sin(this.t * 1.7 + r.phase) * 0.12
+      r.tracks.mesh.visible = this.cfg.tracks > 0
+      r.tracks.add(m.position.x, m.position.z, Math.cos(m.rotation.y), -Math.sin(m.rotation.y), 0.14, this.cfg)
     }
   }
 

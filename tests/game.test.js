@@ -133,3 +133,21 @@ describe('rocks', () => {
     expect(a.filter((r) => Math.hypot(r.x, r.z) < 16)).toHaveLength(0)
   })
 })
+
+import { Tracks } from '../src/tracks.js'
+import { Group } from 'three'
+
+describe('tracks', () => {
+  it('writes quads along a path, leaves a gap after lift(), and clears', () => {
+    const t = new Tracks(new Group(), { segments: 10 })
+    for (let i = 0; i < 6; i++) t.add(0, -i, 1, 0, 0.2, cfg)
+    expect(t.written).toBe(5)
+    t.lift()
+    t.add(0, -50, 1, 0, 0.2, cfg)
+    expect(t.written).toBe(5) // first point after a lift only starts a new line
+    for (let i = 0; i < 30; i++) t.add(0, -60 - i, 1, 0, 0.2, cfg)
+    expect(t.written).toBe(10) // ring buffer caps at n
+    t.clear()
+    expect(t.written).toBe(0)
+  })
+})

@@ -1,5 +1,5 @@
 // Standard-mapping gamepad. Left stick steers (analog), RT tuck, LT/B brake, A jump/grab,
-// LB/RB or right stick spin, Start pause, Y restart, Back = settings.
+// LB/RB or right stick spin, hold R3/L3 to look back, Start pause, Y restart, Back = settings.
 const dz = (v, d = 0.15) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d))
 let prev = {}
 let lastPad = null
@@ -22,6 +22,7 @@ export function readPad() {
     jumpPressed: edge('jump'),
     spinL: b(4) || rx < -0.4,
     spinR: b(5) || rx > 0.4,
+    look: b(11) || b(10),
     pause: edge('start'),
     restart: edge('restart'),
     settings: edge('back'),

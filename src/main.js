@@ -14,6 +14,7 @@ import { Sky } from './sky.js'
 import { skyAt, lightDir, clock } from './daynight.js'
 import { readPad, rumble } from './gamepad.js'
 import { setupMap } from './map.js'
+import { Tracks } from './tracks.js'
 
 const cfg = loadConfig()
 cfg.dem = null // set when a real mountain is chosen
@@ -58,6 +59,8 @@ const spray = new Spray(scene)
 const snowfall = new Snowfall(scene)
 const skyDome = new Sky(scene)
 const sound = new Sound()
+const tracks = new Tracks(scene)
+let lookBack = 0
 
 // ---------- state ----------
 let state = 'menu' // menu | playing | paused | map
@@ -83,6 +86,7 @@ function newRun() {
   world.update(player.x, player.z, Infinity)
   crew.rebuild(cfg)
   crew.reset(player)
+  tracks.clear()
   score = 0
   combo = 0
   nextMilestone = 500
@@ -158,6 +162,7 @@ function handle(ev) {
 
 // ---------- input ----------
 const MAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', Space: 'jump', KeyQ: 'spinL', KeyE: 'spinR' }
+// C (hold) = look back at your line
 const settingsEl = $('settings')
 addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
@@ -283,6 +288,7 @@ function frame() {
   t += dt
   const p = player
   const pad = readPad()
+  const lookHeld = state !== 'menu' && state !== 'map' && (keys.has('KeyC') || !!pad?.look)
 
   if (pad) {
     if (state === 'menu' && pad.jumpPressed) startGame()
@@ -307,6 +313,9 @@ function frame() {
       for (let i = 0; i < n; i++)
         spray.emit(p.x, p.y + 0.2, p.z, -p.vx * 0.15 + side * rx * (2 + Math.random() * 3 * p.skid) + (Math.random() - 0.5), 1.5 + Math.random() * 2.5, -p.vz * 0.15 + side * rz * (2 + Math.random() * 3 * p.skid) + (Math.random() - 0.5))
     }
+    tracks.mesh.visible = cfg.tracks > 0
+    if (p.grounded) tracks.add(p.x, p.z, Math.cos(p.h), Math.sin(p.h), 0.16 + p.skid * 0.25, cfg)
+    else tracks.lift()
     world.update(p.x, p.z)
     if (p.y < heightAt(p.x, p.z, cfg) - 80) newRun() // safety net
     if (Math.hypot(p.x, p.z) > nextMilestone) {
@@ -351,15 +360,17 @@ function frame() {
     camera.fov += (fovT - camera.fov) * Math.min(1, 4 * dt)
     camera.updateProjectionMatrix()
   }
+  lookBack += ((lookHeld ? 1 : 0) - lookBack) * Math.min(1, 9 * dt)
   roll += (-p.steerVis * 0.14 * Math.min(1, speedNow / 15) - roll) * Math.min(1, 6 * dt)
   shake = Math.max(0, shake - dt * 2)
   camera.position.set(p.x, p.y + EYE + Math.sin(t * 40) * 0.01 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
-    pitch + Math.sin(t * 50) * 0.02 * shake,
-    -(p.h + (p.grounded ? p.yawOff : p.spin + p.yawOff)),
+    pitch * (1 - 2 * lookBack) + Math.sin(t * 50) * 0.02 * shake,
+    -(p.h + (p.grounded ? p.yawOff : p.spin + p.yawOff)) + Math.PI * lookBack,
     roll + Math.sin(t * 35) * 0.04 * shake + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0),
     'YXZ'
   )
+  rig.visible = hands.visible = lookBack < 0.35
   rig.rotation.y = p.grounded ? -p.steerVis * 0.25 : 0
   hands.rotation.z = p.steerVis * 0.08
   renderer.render(scene, camera)
