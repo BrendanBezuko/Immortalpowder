@@ -3,6 +3,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 // All models are generated in code: no external assets, no licensing questions, fully editable.
 
+// mergeGeometries returns null unless every part is indexed (or none is), which would crash the render loop.
+function merge(parts) {
+  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))
+  if (!g) throw new Error('model geometry merge failed (attribute mismatch)')
+  return g
+}
+
 function paint(geo, fn) {
   const pos = geo.attributes.position
   const arr = new Float32Array(pos.count * 3)
@@ -51,7 +58,7 @@ export function makePineGeometry() {
       })
     )
   }
-  return mergeGeometries(parts)
+  return merge(parts)
 }
 
 // Lumpy boulder with a snow cap.
@@ -193,7 +200,7 @@ export function makeSpruceGeometry() {
       })
     )
   }
-  return mergeGeometries(parts)
+  return merge(parts)
 }
 
 // Leafless aspen/larch: pale trunk, a few angled branches, snow clumps.
@@ -213,5 +220,5 @@ export function makeAspenGeometry() {
     clump.translate(Math.cos(i * 2.4) * -1.1 * (0.7 + (i % 2) * 0.3) * -1, 3.7 + i * 0.6, Math.sin(i * 2.4) * 1.1)
     parts.push(paint(clump, (c) => c.set(0xf6faff)))
   }
-  return mergeGeometries(parts)
+  return merge(parts)
 }

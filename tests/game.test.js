@@ -151,3 +151,17 @@ describe('tracks', () => {
     expect(t.written).toBe(0)
   })
 })
+
+import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry } from '../src/models.js'
+
+describe('models', () => {
+  it('every generated geometry is valid (a null geometry crashes the renderer)', () => {
+    for (const make of [makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry]) {
+      const g = make()
+      expect(g, make.name).toBeTruthy()
+      expect(g.attributes.position.count, make.name).toBeGreaterThan(30)
+      expect(g.attributes.color, make.name).toBeTruthy()
+      expect(g.attributes.normal, make.name).toBeTruthy()
+    }
+  })
+})
