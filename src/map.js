@@ -1,12 +1,14 @@
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 import { PRESETS, loadDem } from './dem.js'
 
-// World map picker. Leaflet and its tiles are loaded only after the player opts in,
+// World map picker. Leaflet is bundled, but no map tiles are requested until the player opts in,
 // so by default the game makes no network calls.
 export function setupMap(root, hooks) {
   const $ = (s) => root.querySelector(s)
   const consent = $('#map-consent'), body = $('#map-body'), canvas = $('#map-canvas')
   const status = $('#map-status'), bar = $('#map-bar'), ride = $('#map-ride')
-  let L = null, map = null, marker = null, pick = null, busy = false
+  let map = null, marker = null, pick = null, busy = false
 
   const setStatus = (t) => (status.textContent = t)
   function setPick(lat, lon, name) {
@@ -20,8 +22,6 @@ export function setupMap(root, hooks) {
 
   async function ensureMap() {
     if (map) return
-    const [mod] = await Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')])
-    L = mod.default || mod
     map = L.map(canvas, { worldCopyJump: true, minZoom: 2 }).setView([46.5, 8], 5)
     L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
       maxZoom: 15,
@@ -47,8 +47,9 @@ export function setupMap(root, hooks) {
     try {
       await ensureMap()
       setTimeout(() => map.invalidateSize(), 50)
-    } catch {
-      setStatus('Could not load the map library or tiles. Check your connection.')
+    } catch (e) {
+      console.error(e)
+      setStatus('Could not start the map: ' + (e && e.message ? e.message : e))
     }
   }
 
