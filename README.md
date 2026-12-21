@@ -1,5 +1,7 @@
 # Immortalpowder
 
+> **FREE and open source (MIT).** Anyone can fork it, modify it, remix it and build their own version, so you don't have to generate a game like this from scratch. **Contributions are very welcome!** See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Original first-person backcountry snowboard game (Three.js + Vite). Inspired by the genre; no third-party code or assets.
 
 - `npm install && npm run dev` (localhost only), `npm test`, `npm run build`
@@ -9,3 +11,8 @@ Original first-person backcountry snowboard game (Three.js + Vite). Inspired by 
 - Extras: snowfall, speed FOV kick, 500 m milestones, pause (P), gamepad, day/night cycle, real-mountain map (G, opt-in network), shadows, tree species and boulders
 - Docs: `stories.md`, `docs/references.md`
 - Privacy: no analytics or accounts. The only network use is the opt-in world map (tiles from opentopomap.org, elevation from AWS Open Data). Settings + best score stay in localStorage.
+
+## License and credits
+- Game code: [MIT](LICENSE) (c) 2026 Brendan Bezuko. Use it, change it, sell it, just keep the license notice.
+- Dependencies: [three.js](https://threejs.org) (MIT), [Leaflet](https://leafletjs.com) (BSD-2-Clause).
+- Map data (only if you open the map): (c) OpenStreetMap contributors, SRTM, OpenTopoMap (CC-BY-SA); elevation from AWS Open Data Terrain Tiles.
