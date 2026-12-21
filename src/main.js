@@ -53,8 +53,15 @@ lamp.target = lampTarget
 const boardMat = new THREE.MeshLambertMaterial()
 const accentMat = new THREE.MeshLambertMaterial()
 const { rig, hands } = makeFirstPersonRig(boardMat, accentMat)
-rig.position.set(0.05, -EYE + 0.03, -2.0)
+rig.position.set(0, -EYE + 0.2, -2.1)
 camera.add(rig, hands)
+// first-person rig always draws over the snow (never clipped by bumps ahead of you)
+for (const g of [rig, hands]) g.traverse((o) => {
+  if (!o.isMesh) return
+  o.renderOrder = 20
+  o.castShadow = false
+  for (const m of [].concat(o.material)) m.depthTest = false
+})
 
 const world = new World(scene)
 const crew = new Crew(scene)
@@ -208,6 +215,15 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Escape') closeMap()
     return
   }
+  if (e.code === 'Escape') {
+    if (!settingsEl.hidden) return void toggleSettings(false)
+    if (state === 'playing' || state === 'paused') {
+      state = state === 'paused' ? 'playing' : 'paused'
+      jumpPressed = false
+      keys.clear()
+    }
+    return
+  }
   if (e.code === 'KeyO' || e.code === 'Tab') {
     e.preventDefault()
     toggleSettings()
@@ -289,6 +305,20 @@ function toggleSettings(force) {
   }
 }
 $('close-settings').addEventListener('click', () => toggleSettings(false))
+
+function goToMenu() {
+  state = 'menu'
+  jumpPressed = false
+  keys.clear()
+  $('menu').hidden = false
+  $('hud').hidden = true
+  toggleSettings(false)
+  refreshMenu()
+}
+$('to-menu').addEventListener('click', goToMenu)
+$('resume').addEventListener('click', () => {
+  if (state === 'paused') state = 'playing'
+})
 
 function startGame() {
   sound.start()
@@ -548,7 +578,7 @@ function frame(now) {
   if (p.grabName) grabSide = { Melon: -1, Mute: 1, Japan: -1, Method: 1, Stalefish: -1, 'Roast Beef': 1 }[p.grabName] || 0
   grabAmt += (wantGrab - grabAmt) * Math.min(1, 10 * dt)
   hands.position.set(grabSide * 0.18 * grabAmt, -0.5 * grabAmt, -0.45 * grabAmt)
-  rig.position.y = -EYE + 0.03 + grabAmt * 0.25
+  rig.position.y = -EYE + 0.2 + grabAmt * 0.25
   rig.rotation.x = grabAmt * 0.2
   rig.visible = hands.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   rig.rotation.y = p.grounded ? -p.steerVis * 0.25 : 0
