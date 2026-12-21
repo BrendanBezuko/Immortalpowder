@@ -22,3 +22,39 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# === workspace-hygiene: secret-blocking rules (do not remove) ===
+# Never commit credentials or secret-bearing files.
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.pfx
+*.p12
+*.keystore
+*.jks
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+*.ppk
+credentials
+credentials.*
+*credentials*.json
+*secret*.json
+*secrets*.yml
+*secrets*.yaml
+.netrc
+.pgpass
+.htpasswd
+service-account*.json
+gcloud-*.json
+aws-credentials
+.aws/credentials
+.bw-session
+bw-session*
+# OS / tooling noise
+.DS_Store
+Thumbs.db
+# === end workspace-hygiene ===
