@@ -1,0 +1,54 @@
+# Decision Log
+
+> One entry per significant decision. Never store secrets here.
+
+## Format
+Each entry: date, decision, rationale, alternatives considered, who decided.
+
+---
+
+<!-- Example
+### 2026-07-09 — Use read-on-demand for Bitwarden
+**Decision:** Read secrets from Bitwarden at runtime; never auto-capture to the vault.
+**Rationale:** Auto-harvesting credentials is risky and rarely intended.
+**Alternatives:** Auto-capture all session credentials (rejected — security risk).
+**Decided by:** Michel
+-->
+
+### 2026-12-21 — Realism comes from shaders and generated geometry, not downloaded assets
+**Decision:** Snow detail (ripples, grain, glitter, rock strata), conifers, boulders, sky, clouds and the distant
+ranges are all computed in code. No textures, HDRIs or models are fetched or bundled.
+**Rationale:** Stories 15 and 24 need the owner's approval before any asset download, and the only CC0 trees found
+were 487 MB each. Procedural keeps the game offline, small (one JS bundle) and free of licensing questions, and it
+never tiles or repeats. The standing requirement for stories 8 and 9 still holds: several species by elevation and
+seed, snow caps, instancing, shadows, unchanged collision.
+**Alternatives:** Poly Haven snow/rock textures and photoscanned models (still open, needs approval and a lighter
+tree source); baked sky HDRIs (rejected: fixed time of day, and the game has a day/night cycle and weather).
+**Decided by:** Claude, under the owner's standing "keep improving" instruction.
+
+### 2026-12-21 — HDR rendering with filmic tone mapping, sun much stronger than sky
+**Decision:** Render to a half-float target, bloom only what is brighter than white (sun, glitter), then ACES tone
+map. Sun intensity is about 5x the sky light in clear weather; under cloud the ratio flips.
+**Rationale:** Before, sky light was stronger than the sun, so nothing had form and shadows were grey. Snow in
+real sun has deep blue shadows, and under cloud it has none (flat light). Tone mapping stops sunlit snow clipping
+to pure white.
+**Alternatives:** Keep LDR and just retune the lights (rejected: snow clips); AgX tone mapping (kept as an easy
+swap if ACES looks too contrasty).
+**Decided by:** Claude.
+
+### 2026-12-21 — Generated mountains get a ring of procedural ranges that travels with the rider
+**Decision:** The cone-ring backdrop is replaced by a ridged-noise mountain range (`panoramaHeight`, pure and
+tested) drawn with the same haze shader as the real-terrain horizon. It is fixed relative to the rider.
+**Rationale:** A generated run is an endless slope, so there is no real "other side of the valley" to draw. A
+range that keeps its distance reads as far-away mountains and costs one static mesh.
+**Alternatives:** World-fixed ranges (rejected: an endless descent would sink below them); keep the cones
+(rejected: they were the least convincing thing on screen).
+**Decided by:** Claude.
+
+### 2026-12-21 — Longer view on "High", short view kept as "Low"
+**Decision:** High quality draws terrain to 280 m (coarse chunks with skirts past 120 m), trees to 235 m, and
+scales weather fog distances by 1.7. Low keeps the previous 160 m / 140 m and renders without the bloom pass.
+**Rationale:** 150 m visibility on a clear day was the biggest giveaway. Weather types stay as data in
+`weather.js`; only the scale changes, so storms are still storms.
+**Alternatives:** Tree impostors for a much longer range (later, if needed).
+**Decided by:** Claude.

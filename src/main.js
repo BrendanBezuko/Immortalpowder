@@ -19,6 +19,7 @@ import { skyAt, lightDir, clock } from './daynight.js'
 import { readPad, rumble } from './gamepad.js'
 import { setupMap } from './map.js'
 import { Tracks } from './tracks.js'
+import { Post } from './post.js'
 
 const cfg = loadConfig()
 cfg.dem = null // set when a real mountain is chosen
@@ -28,9 +29,9 @@ const EYE = 1.3
 // ---------- renderer / scene ----------
 const canvas = $('game')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
-renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
+renderer.toneMapping = THREE.ACESFilmicToneMapping // filmic roll-off: bright snow keeps its shape instead of clipping to white
 const scene = new THREE.Scene()
 scene.fog = new THREE.Fog(0xbcd8f2, 40, 135)
 const camera = new THREE.PerspectiveCamera(cfg.fov, 1, 0.1, 600)
@@ -40,8 +41,8 @@ const hemi = new THREE.HemisphereLight(0xdfeeff, 0x8aa0bf, 1.5)
 scene.add(hemi)
 const sun = new THREE.DirectionalLight(0xfff3e0, 2.2)
 sun.castShadow = true
-sun.shadow.mapSize.set(2048, 2048)
-Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 320 })
+sun.shadow.mapSize.set(4096, 4096)
+Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 360 })
 sun.shadow.bias = -0.0004
 sun.shadow.normalBias = 0.5
 scene.add(sun, sun.target)
@@ -51,19 +52,25 @@ lampTarget.position.set(0, -0.4, -10)
 camera.add(lamp, lampTarget)
 lamp.target = lampTarget
 
-const boardMat = new THREE.MeshLambertMaterial()
-const accentMat = new THREE.MeshLambertMaterial()
+const boardMat = new THREE.MeshStandardMaterial({ roughness: 0.32 }) // glossy topsheet
+const accentMat = new THREE.MeshStandardMaterial({ roughness: 0.4 })
 const { rig, hands } = makeFirstPersonRig(boardMat, accentMat)
 rig.position.set(0, -EYE + 0.2, -2.1)
 camera.add(rig, hands)
-// first-person rig always draws over the snow (never clipped by bumps ahead of you)
+// The first-person rig always draws over the snow (never clipped by bumps ahead of you): its depth is squeezed
+// into the front sliver of the depth range, so it still sorts correctly against itself.
+const inFront = (sh) => {
+  sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = gl_Position.z * 0.01 - 0.99 * gl_Position.w;')
+}
 for (const g of [rig, hands]) g.traverse((o) => {
   if (!o.isMesh) return
-  o.renderOrder = 20
   o.castShadow = false
-  for (const m of [].concat(o.material)) m.depthTest = false
+  o.frustumCulled = false
+  for (const m of [].concat(o.material)) m.onBeforeCompile = inFront
 })
 
+const post = new Post(renderer, scene, camera)
+let glare = 1
 const world = new World(scene)
 const far = new FarTerrain(scene)
 const crew = new Crew(scene)
@@ -92,6 +99,7 @@ let jumpPressed = false
 let pitch = 0, roll = 0, shake = 0
 
 function applyLive() {
+  if (post.quality !== cfg.quality) post.setQuality(cfg.quality)
   camera.fov = cfg.fov
   camera.updateProjectionMatrix()
   boardMat.color.set(cfg.boardColor)
@@ -101,13 +109,15 @@ function applyLive() {
   crew.riders.forEach((r, i) => r.mesh.userData.jacketMat.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
 }
 
+// How far you can see. Low quality keeps the old short range; high draws 1.7x further (more terrain and trees).
+const viewScale = () => (cfg.quality === 'low' ? 1 : 1.7)
 function newRun() {
+  world.setView(cfg.quality === 'low' ? 4 : 7, cfg.quality === 'low' ? 140 : 235)
   world.rebuild(cfg)
   far.rebuild(cfg)
-  camera.near = cfg.dem ? 0.3 : 0.1
-  camera.far = cfg.dem ? 24000 : 600
+  camera.near = 0.3
+  camera.far = cfg.dem ? 24000 : 16000
   camera.updateProjectionMatrix()
-  skyDome.peaks.visible = !cfg.dem // real ridgelines replace the fake peak ring
   player = createPlayer(cfg)
   world.update(player.x, player.z, Infinity)
   crew.rebuild(cfg)
@@ -501,11 +511,12 @@ openMap() // the map is the home screen
 
 // ---------- main loop ----------
 function resize() {
-  renderer.setSize(innerWidth, innerHeight, false)
+  post.resize(innerWidth, innerHeight)
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
 }
 addEventListener('resize', resize)
+post.setQuality(cfg.quality)
 resize()
 newRun()
 
@@ -513,6 +524,7 @@ const clockT = new THREE.Timer()
 clockT.connect(document)
 let t = 0
 const tmpC = new THREE.Color()
+const tmpC2 = new THREE.Color()
 const tmpV = new THREE.Vector3()
 function frame(now) {
   requestAnimationFrame(frame)
@@ -585,22 +597,33 @@ function frame(now) {
     const l = rgb[0] * 0.3 + rgb[1] * 0.55 + rgb[2] * 0.15
     return rgb.map((c) => c + (l * 0.9 - c) * g)
   }
-  const skyW = { ...sky, top: grayMix(sky.top, wx.gray), hor: grayMix(sky.hor, wx.gray) }
-  scene.fog.color.setRGB(skyW.hor[0], skyW.hor[1], skyW.hor[2], THREE.SRGBColorSpace)
-  scene.fog.near = wx.fogNear
-  scene.fog.far = wx.fogFar
+  const SKY_GAIN = 1.3 // the palette is authored for display; lift it so it lands there after tone mapping
+  const skyW = { ...sky, top: grayMix(sky.top, wx.gray), hor: grayMix(sky.hor, wx.gray), gain: SKY_GAIN }
+  scene.fog.color.setRGB(skyW.hor[0], skyW.hor[1], skyW.hor[2], THREE.SRGBColorSpace).multiplyScalar(SKY_GAIN)
+  scene.fog.near = wx.fogNear * viewScale()
+  scene.fog.far = wx.fogFar * viewScale()
   scene.background = scene.fog.color
-  hemi.color.setRGB(...skyW.top, THREE.SRGBColorSpace).lerp(tmpC.set(0xffffff), 0.45)
-  hemi.groundColor.setRGB(...skyW.hor, THREE.SRGBColorSpace).multiplyScalar(0.7)
-  hemi.intensity = sky.hi * (1 + (1 - wx.light) * 0.2)
+  // Real snow light: a strong warm sun and a much weaker blue sky, so shadows fall cool and deep.
+  // Under cloud the sun goes and the sky takes over: flat light, the kind that hides every bump.
+  const direct = wx.light * wx.light
+  hemi.color.setRGB(...skyW.top, THREE.SRGBColorSpace).lerp(tmpC.set(0xffffff), 0.25 + 0.5 * wx.gray)
+  hemi.groundColor.setRGB(...skyW.hor, THREE.SRGBColorSpace).lerp(tmpC.set(0xffffff), 0.5).multiplyScalar(0.85)
+  hemi.intensity = sky.hi * (0.62 + (1 - direct) * 1.25 * wx.light + (1 - wx.light) * 0.35)
   sun.color.setRGB(...sky.sun, THREE.SRGBColorSpace)
-  sun.intensity = sky.si * wx.light
-  if (far.active) far.update(scene.fog.color, wx.fogFar, tmpV.set(light.dir[0], light.dir[1], light.dir[2]), Math.min(1.3, 0.25 + sky.si * wx.light * 0.55))
+  sun.intensity = sky.si * 2.3 * direct
+  renderer.toneMappingExposure = 0.84 + 0.3 * sky.stars
+  tmpV.set(light.dir[0], light.dir[1], light.dir[2])
+  far.update(camera.position, scene.fog.color, wx.fogFar, tmpV, tmpC.copy(sun.color).multiplyScalar(sun.intensity / Math.PI), tmpC2.copy(hemi.color).multiplyScalar(hemi.intensity / Math.PI))
+  glare = Math.min(1, direct) * Math.min(1, sky.si / 2)
+  world.setAtmosphere(wxTime, wx.wind, Math.min(1, direct * 1.2) * (light.moon ? 0.5 : 1))
+  // spray and powder clouds take the light that is actually falling on the slope (white at noon, orange at dusk, dim at night)
   const bright = Math.min(1, sky.hi / 1.5) * (0.55 + 0.45 * wx.light)
-  powder.setTint(0.55 + 0.45 * bright, 0.58 + 0.42 * bright, 0.64 + 0.36 * bright)
+  tmpC.copy(sun.color).multiplyScalar((sun.intensity / Math.PI) * 0.45).add(tmpC2.copy(hemi.color).multiplyScalar((hemi.intensity / Math.PI) * 1.05))
+  powder.setTint(Math.min(1, tmpC.r), Math.min(1, tmpC.g), Math.min(1, tmpC.b))
+  snowfall.mat.color.setRGB(Math.min(1, tmpC.r * 1.15), Math.min(1, tmpC.g * 1.15), Math.min(1, tmpC.b * 1.15))
   sun.target.position.set(p.x, p.y, p.z)
   sun.position.set(p.x + light.dir[0] * 120, p.y + light.dir[1] * 120, p.z + light.dir[2] * 120)
-  lamp.intensity = cfg.headlamp * sky.stars * 700
+  lamp.intensity = cfg.headlamp * Math.max(0, (sky.stars - 0.25) / 0.75) * 130
   skyDome.update(camera.position, skyW, light, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir })
 
   if (state === 'menu' || state === 'map') {
@@ -610,7 +633,7 @@ function frame(now) {
     camera.position.set(p.x + Math.sin(a) * 15, p.y + 5.2 + Math.sin(t * 0.2) * 0.8, p.z + Math.cos(a) * 15)
     camera.lookAt(p.x, p.y + 1.3, p.z)
     rig.visible = hands.visible = false
-    renderer.render(scene, camera)
+    post.render(glare)
     return
   }
 
@@ -651,7 +674,7 @@ function frame(now) {
   rig.visible = hands.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   rig.rotation.y = p.grounded ? -p.steerVis * 0.25 : 0
   hands.rotation.z = p.steerVis * 0.08
-  renderer.render(scene, camera)
+  post.render(glare)
 }
 frame()
 

@@ -18,6 +18,7 @@ void main(){
   float a = smoothstep(1.0, 0.0, d); a *= a * vA;
   if (a < 0.003) discard;
   gl_FragColor = vec4(uTint, a);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`
 

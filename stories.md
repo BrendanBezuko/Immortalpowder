@@ -46,3 +46,14 @@ As a rider on a real mountain I want the actual surrounding ridgelines (from the
 
 ## 24. Planned: photoreal scenery (needs approval to download CC0 assets)
 Snow textures (Poly Haven snow_01/02), photoscanned rocks, better trees. Poly Haven tree models are 487 MB+ each, too large for the web; need a lighter CC0 tree source.
+
+## 25. Realistic light, snow and scenery without any downloads
+As a rider I want the mountain to look like a real winter day: a strong low sun with cool blue shadows, flat light
+under cloud, snow that glitters and shows wind ripples, conifers with drooping snow-loaded boughs, real-looking
+boulders, a sky with a sun, halo and sun-lit clouds, and proper mountain ranges across the valley, all generated
+in code so nothing is fetched. (`sky.js`, `far.js`, `world.js`, `models.js`, `post.js`)
+
+## 26. See further, and choose how hard the game works the GPU
+As a player I want a long view down the slope (about 1.7x further than before) with glare from the sun and
+sparkling snow, and a "Graphics: Low" setting that brings back the short view and skips the glare on slower
+machines.

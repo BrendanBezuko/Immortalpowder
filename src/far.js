@@ -1,43 +1,110 @@
 import * as THREE from 'three'
 import { demHeight } from './dem.js'
+import { panoramaHeight } from './terrain.js'
 
-// Distant terrain for real-mountain mode: a coarse mesh of the whole downloaded elevation area, so the real
-// ridgelines around the pick are on the horizon. Own haze shader (scene fog would hide it at normal fog distances).
+// Distant terrain. On a real mountain: a coarse mesh of the whole downloaded elevation area, so the real
+// ridgelines around the pick are on the horizon. On a generated mountain: a ring of procedural ranges around the
+// rider. Own haze shader (scene fog would hide it at normal fog distances).
 const VERT = /* glsl */ `
-  varying vec3 vN; varying vec3 vW; varying float vH; varying float vSlope;
+  varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vSlope;
   void main() {
     vec4 w = modelMatrix * vec4(position, 1.0);
-    vW = w.xyz; vN = normalize(normalMatrix * normal); vH = position.y; vSlope = 1.0 - normal.y;
+    vW = w.xyz; vL = position; vN = normal; vSlope = 1.0 - normal.y;
     gl_Position = projectionMatrix * viewMatrix * w;
   }`
 const FRAG = /* glsl */ `
-  uniform vec3 uHaze; uniform vec3 uSun; uniform float uLight; uniform float uDensity; uniform float uTree; uniform float uSnowLine;
-  varying vec3 vN; varying vec3 vW; varying float vH; varying float vSlope;
+  uniform vec3 uHaze; uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSkyCol;
+  uniform float uDensity; uniform float uTree; uniform float uSnowLine; uniform float uValley;
+  varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vSlope;
+  float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+  float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+    return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }
   void main() {
     vec3 n = normalize(vN);
-    float snow = smoothstep(uSnowLine - 120.0, uSnowLine + 120.0, vH) * (1.0 - smoothstep(0.35, 0.75, vSlope));
-    vec3 forest = vec3(0.13, 0.19, 0.14);
-    vec3 rock = vec3(0.36, 0.34, 0.33);
-    vec3 ground = mix(forest, rock, smoothstep(uTree - 200.0, uTree + 150.0, vH));
-    ground = mix(ground, rock, smoothstep(0.3, 0.7, vSlope));
-    vec3 albedo = mix(ground, vec3(0.93, 0.96, 1.0), snow);
+    float n1 = noise(vL.xz * 0.0045) * 0.6 + noise(vL.xz * 0.019) * 0.4;
+    float n2 = noise(vL.xz * 0.05 + 40.0);
+    float slope = vSlope + (n1 - 0.5) * 0.22;
+    float h = vL.y + (n1 - 0.5) * 260.0;
+    // snow holds on everything but steep faces; gullies and ledges keep streaks of it
+    float snow = smoothstep(uSnowLine - 160.0, uSnowLine + 160.0, h) * (1.0 - smoothstep(0.38, 0.72, slope - n2 * 0.12));
+    vec3 rock = mix(vec3(0.105, 0.1, 0.1), vec3(0.2, 0.185, 0.17), n2) * (0.75 + 0.5 * n1);
+    vec3 albedo = mix(rock, vec3(0.9, 0.93, 0.97), snow);
+    // snow-dusted forest on the lower, gentler slopes
+    float forest = (1.0 - smoothstep(uTree - 220.0, uTree + 80.0, h)) * (1.0 - smoothstep(0.3, 0.62, slope)) * smoothstep(0.25, 0.5, n1 * 0.6 + n2 * 0.5);
+    albedo = mix(albedo, mix(vec3(0.03, 0.05, 0.04), vec3(0.75, 0.8, 0.86), 0.22 + 0.3 * n2 * snow), forest * 0.9);
     float diff = max(dot(n, normalize(uSun)), 0.0);
-    vec3 lit = albedo * (0.35 + 0.85 * diff) * uLight;
+    vec3 lit = albedo * (uSkyCol * (0.55 + 0.45 * n.y) + uSunCol * diff);
     float d = distance(vW, cameraPosition);
     float haze = 1.0 - exp(-d * uDensity);
-    gl_FragColor = vec4(mix(lit, uHaze, clamp(haze, 0.0, 0.97)), 1.0);
+    // haze pools in the valleys below the rider
+    haze = max(haze, smoothstep(0.0, -uValley, vW.y - cameraPosition.y) * 0.97);
+    gl_FragColor = vec4(mix(lit, uHaze, clamp(haze, 0.0, 0.985)), 1.0);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`
+
+// Ring of procedural ranges, in polar rows that get coarser with distance.
+function panoramaGeometry(seed) {
+  const A = 384, R = 80, r0 = 620, r1 = 13000
+  const pos = new Float32Array(A * (R + 1) * 3)
+  for (let k = 0; k <= R; k++) {
+    const r = r0 * Math.pow(r1 / r0, k / R)
+    for (let i = 0; i < A; i++) {
+      const a = (i / A) * Math.PI * 2
+      const x = Math.cos(a) * r, z = Math.sin(a) * r
+      pos.set([x, panoramaHeight(x, z, seed), z], (k * A + i) * 3)
+    }
+  }
+  const idx = []
+  for (let k = 0; k < R; k++)
+    for (let i = 0; i < A; i++) {
+      const a = k * A + i, b = k * A + ((i + 1) % A)
+      idx.push(a, b, a + A, b, b + A, a + A)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+function demGeometry(cfg) {
+  const dem = cfg.dem
+  const N = 256, span = dem.size - 2 // pixels
+  const pos = new Float32Array((N + 1) * (N + 1) * 3)
+  const idx = []
+  for (let j = 0; j <= N; j++)
+    for (let i = 0; i <= N; i++) {
+      const px = 1 + (i / N) * span, pz = 1 + (j / N) * span
+      const x = (px - dem.px0) * dem.res, z = (pz - dem.pz0) * dem.res
+      const o = (j * (N + 1) + i) * 3
+      pos[o] = x
+      pos[o + 1] = demHeight(dem, x, z) * (cfg.relief ?? 1) - 6 // sits under the detailed chunks near you
+      pos[o + 2] = z
+    }
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const a = j * (N + 1) + i
+      idx.push(a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
 
 export class FarTerrain {
   constructor(scene) {
     this.scene = scene
     this.mesh = null
+    this.follow = false
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, fog: false,
       uniforms: {
         uHaze: { value: new THREE.Color(0xbcd8f2) }, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
-        uLight: { value: 1 }, uDensity: { value: 1 / 9000 }, uTree: { value: 1800 }, uSnowLine: { value: 2400 },
+        uSunCol: { value: new THREE.Color(1, 1, 1) }, uSkyCol: { value: new THREE.Color(0.3, 0.4, 0.5) },
+        uDensity: { value: 1 / 9000 }, uTree: { value: 1800 }, uSnowLine: { value: 2400 }, uValley: { value: 4000 },
       },
     })
   }
@@ -48,43 +115,34 @@ export class FarTerrain {
       this.mesh.geometry.dispose()
       this.mesh = null
     }
-    const dem = cfg.dem
-    if (!dem) return
-    const N = 192, span = (dem.size - 2) // pixels
-    const pos = new Float32Array((N + 1) * (N + 1) * 3)
-    const idx = []
-    for (let j = 0; j <= N; j++)
-      for (let i = 0; i <= N; i++) {
-        const px = 1 + (i / N) * span, pz = 1 + (j / N) * span
-        const x = (px - dem.px0) * dem.res, z = (pz - dem.pz0) * dem.res
-        const o = (j * (N + 1) + i) * 3
-        pos[o] = x
-        pos[o + 1] = demHeight(dem, x, z) * (cfg.relief ?? 1) - 6 // sits under the detailed chunks near you
-        pos[o + 2] = z
-      }
-    for (let j = 0; j < N; j++)
-      for (let i = 0; i < N; i++) {
-        const a = j * (N + 1) + i
-        idx.push(a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2)
-      }
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    g.setIndex(idx)
-    g.computeVertexNormals()
-    this.mat.uniforms.uTree.value = dem.treeline
-    this.mat.uniforms.uSnowLine.value = dem.treeline + 450
-    this.mesh = new THREE.Mesh(g, this.mat)
+    const u = this.mat.uniforms
+    this.follow = !cfg.dem
+    if (cfg.dem) {
+      u.uTree.value = cfg.dem.treeline
+      u.uSnowLine.value = cfg.dem.treeline - 700 // winter: snow reaches well below the tree line
+      u.uValley.value = 5000
+    } else {
+      // heights are relative to the rider: forested valley sides below, white alpine above
+      u.uTree.value = 240
+      u.uSnowLine.value = -900
+      u.uValley.value = 330
+    }
+    this.mesh = new THREE.Mesh(cfg.dem ? demGeometry(cfg) : panoramaGeometry(cfg.seed), this.mat)
     this.mesh.frustumCulled = false
     this.scene.add(this.mesh)
   }
 
-  // haze: horizon colour, vis: visibility distance (from weather fog far), sun: direction, light: 0..1.4
-  update(hazeColor, fogFar, sunDir, light) {
+  // haze: horizon colour, fogFar: weather visibility, sun: direction, sunCol/skyCol: light reaching the slopes
+  update(camPos, hazeColor, fogFar, sunDir, sunCol, skyCol) {
+    if (!this.mesh) return
     const u = this.mat.uniforms
+    // the ring travels with the rider, like the far side of a valley that never gets closer
+    if (this.follow) this.mesh.position.set(camPos.x, camPos.y, camPos.z)
     u.uHaze.value.copy(hazeColor)
-    u.uDensity.value = 1 / Math.min(14000, Math.max(1800, fogFar * 28))
+    u.uDensity.value = 1 / Math.min(15000, Math.max(350, fogFar * fogFar * 0.55))
     u.uSun.value.copy(sunDir)
-    u.uLight.value = light
+    u.uSunCol.value.copy(sunCol)
+    u.uSkyCol.value.copy(skyCol)
   }
 
   get active() {

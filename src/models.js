@@ -1,10 +1,15 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 // All models are generated in code: no external assets, no licensing questions, fully editable.
 
 // mergeGeometries returns null unless every part is indexed (or none is), which would crash the render loop.
 function merge(parts) {
+  const bough = parts.some((p) => p.attributes.aBough)
+  for (const p of parts) {
+    p.deleteAttribute('uv') // nothing is textured; built-in shapes carry uvs, lofted ones don't
+    if (bough && !p.attributes.aBough) p.setAttribute('aBough', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count * 2), 2))
+  }
   const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))
   if (!g) throw new Error('model geometry merge failed (attribute mismatch)')
   return g
@@ -26,53 +31,106 @@ const hash = (a, b) => {
   return s - Math.floor(s)
 }
 
-// Layered snowy pine. Snow is heaviest toward each tier's top and fades to green at the skirt.
-export function makePineGeometry() {
-  const parts = []
-  const trunk = new THREE.CylinderGeometry(0.2, 0.42, 2.4, 7)
-  trunk.translate(0, 1.2, 0)
-  parts.push(paint(trunk, (c) => c.set(0x5a4030)))
-  const tiers = 5
-  for (let i = 0; i < tiers; i++) {
-    const r = 2.7 - i * 0.48
-    const h = 2.7 - i * 0.18
-    const y0 = 1.5 + i * 1.45
-    const cone = new THREE.ConeGeometry(r, h, 10, 1, true)
-    cone.translate(0, y0 + h / 2, 0)
-    // irregular skirt
-    const p = cone.attributes.position
-    for (let v = 0; v < p.count; v++) {
-      const rad = Math.hypot(p.getX(v), p.getZ(v))
-      if (rad > 0.01) {
-        const k = 1 + (hash(v, i) - 0.5) * 0.18
-        p.setX(v, p.getX(v) * k)
-        p.setZ(v, p.getZ(v) * k)
-      }
-    }
-    cone.computeVertexNormals()
-    parts.push(
-      paint(cone, (c, x, y, z) => {
-        const t = 1 - Math.min(1, Math.hypot(x, z) / r) // 0 at skirt, 1 at tip
-        c.setRGB(0.12 + hash(i, 1) * 0.05, 0.3 + hash(i, 2) * 0.06, 0.22)
-        c.lerp(new THREE.Color(0xf6faff), 0.15 + 0.8 * t * t)
-      })
-    )
-  }
-  return merge(parts)
+// Weld duplicate vertices and recompute normals, so a displaced shape shades as one rounded surface.
+function smoothed(geo) {
+  geo.deleteAttribute('uv')
+  geo.deleteAttribute('normal')
+  const g = mergeVertices(geo, 1e-4)
+  g.computeVertexNormals()
+  return g
 }
 
-// Lumpy boulder with a snow cap.
+const SNOW = new THREE.Color(0.86, 0.9, 0.96)
+
+// Conifer built the way the real tree grows: whorls of boughs around the trunk, each whorl a star of drooping
+// lobes, short at the top and long at the bottom. Snow loads the outer, upper side of each bough; the inside
+// stays dark. The underside is darkened in the tree shader, so from below you see needles, not snow.
+function conifer({ height, radius, tiers, lobes, droop, trunkR, trunkH, taper, inner, tip, snow, seed }) {
+  const parts = []
+  const trunk = new THREE.CylinderGeometry(trunkR * 0.3, trunkR, height * 0.94, 8, 5)
+  trunk.translate(0, height * 0.47, 0)
+  parts.push(paint(trunk, (c, x, y) => c.setRGB(0.085, 0.06, 0.045).multiplyScalar(0.65 + 0.7 * hash(Math.round(y * 6), seed))))
+  const SEG = lobes * 3, RINGS = 3
+  const cIn = new THREE.Color(...inner), cTip = new THREE.Color(...tip), c = new THREE.Color()
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1) // 0 lowest whorl, 1 top
+    const R = radius * Math.pow(1 - t * 0.94, taper) * (0.86 + 0.28 * hash(i, seed + 3))
+    const yc = trunkH + (height - trunkH) * Math.pow(t, 0.9) * 0.97
+    const twist = hash(i, seed + 5) * Math.PI * 2
+    const pos = [], col = [], idx = [], bough = []
+    for (let j = 0; j <= RINGS; j++) {
+      const q = j / RINGS
+      for (let k = 0; k < SEG; k++) {
+        const ph = (k / SEG) * lobes
+        const li = Math.round(ph) % lobes
+        const lobe = Math.pow(Math.abs(Math.cos(ph * Math.PI)), 0.7) // 1 along a bough, 0 in the gap between two
+        const len = 0.7 + 0.3 * hash(li + i * 13, seed + 7)
+        const r = R * (0.04 + 0.96 * q * (0.4 + 0.6 * lobe) * len)
+        const a = (k / SEG) * Math.PI * 2 + twist
+        // boughs leave the trunk angled slightly up, then sag under their own weight and the snow
+        const y = yc + R * 0.2 * q * (1 - q) * 2 - droop * R * Math.pow(q, 1.35) * (0.6 + 0.4 * lobe) - (1 - lobe) * 0.12 * R * q
+        pos.push(Math.cos(a) * r, y, Math.sin(a) * r)
+        const loaded = hash(li + i * 13, seed + 9) < snow ? 1 : 0.12
+        const s = smoothstep(0.38, 0.8, q * (0.3 + 0.7 * lobe)) * loaded
+        c.copy(cIn).lerp(cTip, q).multiplyScalar(0.8 + 0.4 * hash(li, i + seed)).lerp(SNOW, s * 0.94)
+        col.push(c.r, c.g, c.b)
+        bough.push(Math.max(q, 0.001), k / SEG + i * 7.13) // how far out along the bough, and where around the trunk
+      }
+    }
+    for (let j = 0; j < RINGS; j++)
+      for (let k = 0; k < SEG; k++) {
+        const a0 = j * SEG + k, b0 = j * SEG + ((k + 1) % SEG)
+        idx.push(a0, b0, a0 + SEG, b0, b0 + SEG, a0 + SEG)
+      }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    g.setAttribute('aBough', new THREE.Float32BufferAttribute(bough, 2))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    parts.push(g)
+  }
+  const top = new THREE.ConeGeometry(radius * 0.07, height * 0.09, 6)
+  top.translate(0, height * 0.985, 0)
+  parts.push(paint(top, (cc) => cc.copy(cTip).lerp(SNOW, 0.5)))
+  return merge(parts)
+}
+const smoothstep = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+
+// Broad fir/pine: long lower boughs, heavy snow load.
+export function makePineGeometry() {
+  return conifer({ height: 9.6, radius: 2.9, tiers: 14, lobes: 7, droop: 0.58, trunkR: 0.4, trunkH: 1.3, taper: 1.05, inner: [0.012, 0.03, 0.016], tip: [0.04, 0.085, 0.04], snow: 0.62, seed: 11 })
+}
+
+// Boulder: rounded, lumpy, with fracture planes, and snow resting on whatever faces up.
 export function makeRockGeometry() {
-  const g = new THREE.IcosahedronGeometry(1, 1)
+  let g = new THREE.IcosahedronGeometry(1, 4)
   const p = g.attributes.position
   for (let i = 0; i < p.count; i++) {
-    const k = 0.78 + hash(Math.round(p.getX(i) * 9), Math.round(p.getZ(i) * 9 + p.getY(i) * 5)) * 0.4
-    p.setXYZ(i, p.getX(i) * k * 1.15, p.getY(i) * k * 0.8, p.getZ(i) * k)
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    let k = 1 + 0.2 * Math.sin(x * 2.9 + 1.3) * Math.sin(y * 2.5 + 0.4) * Math.sin(z * 3.2 + 2.1) + 0.07 * Math.sin(x * 7.1 + y * 5.3) * Math.sin(z * 6.4 - y * 4.2)
+    for (const [nx, ny, nz, d] of [[0.7, 0.5, 0.5, 0.78], [-0.6, 0.3, 0.74, 0.8], [0.2, 0.2, -0.96, 0.74], [-0.8, 0.55, -0.2, 0.83]]) {
+      const along = x * nx + y * ny + z * nz // slice a flat face where the sphere pokes through a plane
+      if (along * k > d) k = d / along
+    }
+    p.setXYZ(i, x * k * 1.2, y * k * 0.82, z * k)
   }
-  g.computeVertexNormals()
-  paint(g, (c, x, y) => {
-    c.set(0x70757e).lerp(new THREE.Color(0xf6faff), Math.min(1, Math.max(0, y * 1.6 + 0.2)))
-  })
+  g = smoothed(g)
+  const pos = g.attributes.position, nor = g.attributes.normal
+  const col = new Float32Array(pos.count * 3)
+  const c = new THREE.Color()
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
+    const grain = 0.75 + 0.5 * hash(Math.round(x * 5 + z * 3), Math.round(y * 9)) // faint strata
+    const lichen = Math.sin(x * 4.1 + z * 2.2) * Math.sin(y * 5.3 + x) > 0.55 ? 0.82 : 1
+    c.setRGB(0.15, 0.145, 0.14).multiplyScalar(grain * lichen)
+    c.lerp(SNOW, smoothstep(0.35, 0.68, nor.getY(i) + 0.12 * Math.sin(x * 6 + z * 5)) * smoothstep(-0.25, 0.15, y))
+    col.set([c.r, c.g, c.b], i * 3)
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
   g.translate(0, 0.35, 0)
   return g
 }
@@ -138,7 +196,7 @@ export function makeBoard(boardMat, accentMat) {
   const deck = new THREE.Mesh(BOARD_GEO, boardMat)
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.004, 1.1), accentMat)
   stripe.position.y = 0.012
-  const dark = new THREE.MeshLambertMaterial({ color: 0x1d2330 })
+  const dark = new THREE.MeshStandardMaterial({ color: 0x232936, roughness: 0.55 })
   for (const z of [-0.3, 0.3]) { // binding: base plate, heel cup and highback
     const plate = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.025, 0.17), dark)
     plate.position.set(0, 0.026, z)
@@ -152,26 +210,47 @@ export function makeBoard(boardMat, accentMat) {
   return g
 }
 
-// What you see in first person: board, boots, and gloved hands.
+// What you see in first person: board, boots in their bindings, and gloved hands.
 export function makeFirstPersonRig(boardMat, accentMat) {
   const rig = new THREE.Group()
   const board = makeBoard(boardMat, accentMat)
   rig.add(board)
-  const boot = new THREE.MeshLambertMaterial({ color: 0x20242c })
-  for (const z of [-0.3, 0.3]) { // boots sit across the board
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.2, 0.14), boot)
-    b.position.set(0, 0.14, z)
-    board.add(b)
+  const std = (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 })
+  const boot = std(0x2c3038, 0.65), sole = std(0x121418, 0.9), strap = std(0x8d939c, 0.45)
+  for (const z of [-0.3, 0.3]) { // boots sit across the board, toes to the toe edge
+    const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.17, 6, 12), boot)
+    foot.rotation.z = Math.PI / 2
+    foot.scale.set(1, 1, 1.05)
+    foot.position.set(0.02, 0.105, z)
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.035, 0.125), sole)
+    base.position.set(0.02, 0.05, z)
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.075, 0.2, 14), boot)
+    cuff.position.set(-0.075, 0.23, z)
+    cuff.rotation.z = -0.22
+    board.add(foot, base, cuff)
+    for (const [x, y, rz] of [[0.08, 0.15, 0.15], [-0.02, 0.185, -0.35]]) { // toe and ankle straps
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.014, 0.165), strap)
+      st.position.set(x, y, z)
+      st.rotation.z = rz
+      board.add(st)
+    }
   }
-  const glove = new THREE.MeshLambertMaterial({ color: 0x1b1b1f })
-  const sleeve = new THREE.MeshLambertMaterial({ color: 0xd9412a })
+  const glove = std(0x24262c, 0.7), palm = std(0x3a3d45, 0.85), sleeve = std(0xc93a26, 0.9)
   const hands = new THREE.Group()
   for (const s of [-1, 1]) {
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), glove)
-    hand.scale.set(0.8, 0.65, 1.1)
+    const hand = new THREE.Group()
     hand.position.set(s * 0.5, -0.62, -0.85)
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.8, 8), sleeve)
-    arm.position.set(s * 0.55, -0.7, -0.42)
+    const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), glove)
+    mitt.scale.set(0.78, 0.6, 1.15)
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.06, 4, 8), palm)
+    thumb.position.set(-s * 0.075, 0.01, -0.03)
+    thumb.rotation.set(0.5, 0, s * 0.9)
+    const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.082, 0.13, 14), glove)
+    gauntlet.position.set(s * 0.012, -0.02, 0.13)
+    gauntlet.rotation.x = Math.PI / 2 - 0.2
+    hand.add(mitt, thumb, gauntlet)
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.66, 6, 12), sleeve)
+    arm.position.set(s * 0.55, -0.7, -0.4)
     arm.rotation.set(Math.PI / 2 - 0.25, 0, s * -0.12)
     hands.add(hand, arm)
   }
@@ -303,46 +382,49 @@ export function makeRider(jacketColor, boardColor, variant = 0) {
   return root
 }
 
-// Tall, narrow spruce: many small drooping tiers.
+// Tall, narrow subalpine spruce: many short whorls that droop hard, shaped to shed snow.
 export function makeSpruceGeometry() {
-  const parts = []
-  const trunk = new THREE.CylinderGeometry(0.15, 0.3, 2, 6)
-  trunk.translate(0, 1, 0)
-  parts.push(paint(trunk, (c) => c.set(0x4a3a2c)))
-  const tiers = 8
-  for (let i = 0; i < tiers; i++) {
-    const r = 1.75 - i * 0.19
-    const h = 1.8
-    const y0 = 1.3 + i * 0.95
-    const cone = new THREE.ConeGeometry(r, h, 8, 1, true)
-    cone.translate(0, y0 + h / 2, 0)
-    parts.push(
-      paint(cone, (c, x, y, z) => {
-        const t = 1 - Math.min(1, Math.hypot(x, z) / r)
-        c.setRGB(0.07, 0.2 + hash(i, 7) * 0.05, 0.17)
-        c.lerp(new THREE.Color(0xf2f7ff), 0.1 + 0.7 * t * t)
-      })
-    )
-  }
-  return merge(parts)
+  return conifer({ height: 10.4, radius: 1.75, tiers: 18, lobes: 6, droop: 0.95, trunkR: 0.28, trunkH: 0.9, taper: 0.9, inner: [0.008, 0.024, 0.02], tip: [0.025, 0.07, 0.05], snow: 0.5, seed: 29 })
 }
 
-// Leafless aspen/larch: pale trunk, a few angled branches, snow clumps.
+// Leafless birch/aspen: pale bark with dark scars, branches that fork and reach upward, snow along the big limbs.
 export function makeAspenGeometry() {
   const parts = []
-  const trunk = new THREE.CylinderGeometry(0.1, 0.2, 7, 6)
-  trunk.translate(0, 3.5, 0)
-  parts.push(paint(trunk, (c, x, y) => c.set(hash(Math.round(y * 3), 1) > 0.8 ? 0x3a3a38 : 0xe6e2d6)))
-  for (let i = 0; i < 7; i++) {
-    const br = new THREE.CylinderGeometry(0.03, 0.07, 1.8, 4)
-    br.translate(0, 0.9, 0)
-    br.rotateZ(0.7 + (i % 2) * 0.3)
-    br.rotateY(i * 2.4)
-    br.translate(0, 2.6 + i * 0.6, 0)
-    parts.push(paint(br, (c) => c.set(0xcfc9b8)))
-    const clump = new THREE.IcosahedronGeometry(0.28, 0)
-    clump.translate(Math.cos(i * 2.4) * -1.1 * (0.7 + (i % 2) * 0.3) * -1, 3.7 + i * 0.6, Math.sin(i * 2.4) * 1.1)
-    parts.push(paint(clump, (c) => c.set(0xf6faff)))
+  const bark = (c, x, y, z) => {
+    const scar = hash(Math.round(y * 5), Math.round(Math.atan2(z, x) * 2)) > 0.86
+    c.setRGB(0.62, 0.6, 0.54).multiplyScalar(scar ? 0.12 : 0.8 + 0.3 * hash(Math.round(y * 9), 3))
+  }
+  const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), q = new THREE.Quaternion()
+  // a tapered limb from a point, along a direction
+  const limb = (x, y, z, dx, dy, dz, len, r0, r1, paintFn, sides = 5) => {
+    const g = new THREE.CylinderGeometry(r1, r0, len, sides, 1)
+    g.translate(0, len / 2, 0)
+    g.applyQuaternion(q.setFromUnitVectors(up, dir.set(dx, dy, dz).normalize()))
+    g.translate(x, y, z)
+    parts.push(paint(g, paintFn))
+    return [x + dir.x * len, y + dir.y * len, z + dir.z * len]
+  }
+  const twig = (c) => c.setRGB(0.2, 0.17, 0.15)
+  limb(0, 0, 0, 0.02, 1, 0.01, 8.2, 0.2, 0.05, bark, 8)
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4 + hash(i, 1) * 0.8
+    const y = 2.6 + i * 0.6
+    const len = 2.3 - i * 0.15
+    const rise = 0.9 + hash(i, 2) * 0.5
+    const [ex, ey, ez] = limb(0, y, 0, Math.cos(a), rise, Math.sin(a), len, 0.07 - i * 0.004, 0.025, i < 5 ? bark : twig)
+    for (let j = 0; j < 3; j++) { // each limb forks into finer twigs
+      const b = a + (j - 1) * 0.9 + hash(i, j + 4) * 0.4
+      const t = 0.45 + j * 0.27
+      limb(ex * t, y + (ey - y) * t, ez * t, Math.cos(b), rise + 0.5, Math.sin(b), 0.9 + hash(i, j) * 0.6, 0.022, 0.006, twig, 4)
+    }
+    if (i % 2 === 0) { // snow sits along the top of the thicker limbs
+      const clump = new THREE.IcosahedronGeometry(0.12, 1)
+      clump.scale(2.4, 0.5, 1)
+      clump.rotateZ(Math.atan(rise) * 0.8)
+      clump.rotateY(-a)
+      clump.translate(ex * 0.42, y + (ey - y) * 0.42 + 0.07, ez * 0.42)
+      parts.push(paint(clump, (c) => c.copy(SNOW)))
+    }
   }
   return merge(parts)
 }
@@ -352,15 +434,14 @@ export function makeJuhyoGeometry() {
   const parts = []
   const rimeStops = [[0, 0, 2.3, 1.7], [0.1, 1.9, 1.9, 1.4], [-0.1, 3.5, 1.5, 1.2], [0.1, 4.8, 1.1, 1.0], [0, 5.8, 0.65, 0.8]]
   rimeStops.forEach(([ox, y, r, h], i) => {
-    const g = new THREE.IcosahedronGeometry(r, 2)
+    let g = new THREE.IcosahedronGeometry(r, 3)
     const p = g.attributes.position
     for (let v = 0; v < p.count; v++) {
       const k = 0.85 + hash(Math.round(p.getX(v) * 6) + i, Math.round(p.getY(v) * 6 + p.getZ(v) * 4)) * 0.3
       p.setXYZ(v, p.getX(v) * k, p.getY(v) * k * (h / r) * 0.85, p.getZ(v) * k)
     }
     g.translate(ox, y + 0.9, 0)
-    g.computeVertexNormals()
-    parts.push(paint(g, (c, x, yy) => c.set(0xf3f8ff).lerp(new THREE.Color(0xb9d0ea), Math.max(0, 0.5 - (yy - y) * 0.4) * 0.5)))
+    parts.push(paint(smoothed(g), (c, x, yy) => c.set(0xf3f8ff).lerp(new THREE.Color(0xb9d0ea), Math.max(0, 0.5 - (yy - y) * 0.4) * 0.5)))
   })
   return merge(parts)
 }

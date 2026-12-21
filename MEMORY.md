@@ -1,0 +1,20 @@
+# Working Memory
+
+> Maintained automatically during Cowork sessions. Never store secrets here —
+> credentials belong in Bitwarden.
+
+## Current goal
+Make the game look like a real winter day (story 25, 26) without downloading assets; keep CI and Pages green.
+
+## Key facts
+- Rendering is HDR + ACES; lights are balanced in `main.js` (sun ~5x sky when clear). Custom shaders must include `<tonemapping_fragment>`.
+- All scenery is procedural (`models.js`, `world.js` shaders, `far.js`, `sky.js`). Asset downloads need the owner's approval (stories 15, 24).
+- `quality` setting: high = long view + bloom, low = short view, no post.
+- Real-mountain mode needs network consent in the map; it was not exercised in the 2026-12-21 session.
+
+## Open questions
+- Approve CC0 texture/model downloads (story 24)?
+- Approve OSM piste/lift data for real resorts (story 21)?
+
+## Progress log
+- 2026-12-21 — Realism pass: lighting, sky, snow shader, conifers, boulders, procedural ranges, bloom, longer view, first-person rig.

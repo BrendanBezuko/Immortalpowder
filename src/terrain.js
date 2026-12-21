@@ -33,6 +33,33 @@ export function fbm(x, z, seed, oct = 4) {
   return s / n
 }
 
+// Ridged multifractal noise (0..1): sharp crests and smooth valleys, the shape of eroded mountain ranges.
+export function ridged(x, z, seed, oct = 5) {
+  let s = 0, a = 1, f = 1, n = 0, w = 1
+  for (let i = 0; i < oct; i++) {
+    let v = 1 - Math.abs(2 * vnoise(x * f, z * f, seed + i * 31) - 1)
+    v *= v
+    s += a * v * w
+    n += a
+    w = Math.min(1, v * 1.6 + 0.25) // detail gathers on the ridges, valleys stay smooth
+    a *= 0.5
+    f *= 2.1
+  }
+  return s / n
+}
+
+// The mountain range around a generated run: metres above the rider, x/z relative to the rider. A valley floor
+// close in, ranges rising a few km out, and higher ground behind you (uphill is +Z), where your own peak is.
+export function panoramaHeight(x, z, seed) {
+  const r = Math.hypot(x, z)
+  const rise = smoothstep(500, 3600, r)
+  const range = 0.3 + 1.15 * fbm(x * 0.00011 + 3, z * 0.00011, seed + 302, 2)
+  const peaks = ridged(x * 0.00042, z * 0.00042, seed + 301, 5)
+  const detail = (fbm(x * 0.004, z * 0.004, seed + 303, 3) - 0.5) * 110 * rise
+  const home = smoothstep(-300, 2600, z) * smoothstep(300, 1600, r) * 520
+  return -380 + rise * peaks * range * 1800 + detail + home
+}
+
 const LEDGE_SPACING = 85 // metres between cliff bands
 
 // Downhill is -Z. Cliffs are always drops (never walls) so every ledge is a jump.
