@@ -52,12 +52,13 @@ export class Sound {
     return this.muted
   }
 
-  update(speed, skid, grounded, wind = 0) {
+  update(speed, skid, grounded, wind = 0, hard = 0.3, scrape = 0) {
     if (!this.ctx) return
     const t = this.ctx.currentTime
     this.wind.g.gain.setTargetAtTime(Math.min(0.6, speed / 60 + wind / 70), t, 0.1)
     this.wind.f.frequency.setTargetAtTime(300 + speed * 45, t, 0.1)
-    this.hiss.g.gain.setTargetAtTime(grounded ? Math.min(0.25, skid * 0.25 + speed / 200) : 0, t, 0.08)
+    this.hiss.f.frequency.setTargetAtTime(2200 + hard * 4200, t, 0.1)
+    this.hiss.g.gain.setTargetAtTime(grounded ? Math.min(0.35, skid * 0.25 + speed / 200 + scrape * 0.3 + hard * 0.06) : 0, t, 0.08)
   }
 
   // synthesized "yeeew": a sawtooth through two vowel-ish formant filters with vibrato

@@ -283,3 +283,177 @@ describe('models', () => {
     }
   })
 })
+
+import { surfaceAt, surfaceParams, CONDITIONS, REGIONS } from '../src/snow.js'
+import { PARK, PARK_JUMPS, PARK_RAILS, railAt, featureAdd, parkRelief, naturalInCell, NCELL } from '../src/features.js'
+import { grabName, GRAB_POINTS } from '../src/tricks.js'
+
+const surf = (c, x = 40, z = -120) => {
+  const { gx, gz } = gradAt(x, z, c)
+  return surfaceAt(x, z, gx, gz, c, 0, 0)
+}
+import { gradAt } from '../src/terrain.js'
+
+describe('snow surfaces', () => {
+  const base = { ...cfg, park: 0, features: 0 }
+  it('conditions bias the surface the way their names say', () => {
+    const powder = surf({ ...base, conditions: 'powder' })
+    const icy = surf({ ...base, conditions: 'icy' })
+    const thin = surf({ ...base, conditions: 'thin' })
+    expect(powder.hard).toBeLessThan(icy.hard)
+    expect(powder.depth).toBeGreaterThan(thin.depth)
+    expect(['ice', 'crud', 'packed', 'crust']).toContain(icy.kind)
+  })
+  it('ice grips far less than packed snow, powder drags more than packed at low speed', () => {
+    const ice = surfaceParams({ depth: 0.6, hard: 0.9, crust: 0, wet: 0, kind: 'ice' }, 10)
+    const packed = surfaceParams({ depth: 0.8, hard: 0.55, crust: 0, wet: 0, kind: 'packed' }, 10)
+    const powder = surfaceParams({ depth: 1, hard: 0.05, crust: 0, wet: 0, kind: 'powder' }, 4)
+    expect(ice.grip).toBeLessThan(packed.grip * 0.5)
+    expect(powder.drag).toBeGreaterThan(packed.drag)
+    expect(powder.landSoft).toBeGreaterThan(packed.landSoft)
+    expect(powder.sprayMul).toBeGreaterThan(ice.sprayMul * 3)
+  })
+  it('powder planes up: less drag at speed than when slow', () => {
+    const s = { depth: 1, hard: 0.05, crust: 0, wet: 0, kind: 'powder' }
+    expect(surfaceParams(s, 20).drag).toBeLessThan(surfaceParams(s, 3).drag)
+  })
+  it('wind crust chatters and catches; thin cover scrapes', () => {
+    const crust = surfaceParams({ depth: 0.7, hard: 0.4, crust: 1, wet: 0, kind: 'crust' }, 15)
+    const thin = surfaceParams({ depth: 0.1, hard: 0.5, crust: 0, wet: 0, kind: 'thin' }, 15)
+    expect(crust.chatter).toBeGreaterThan(0.5)
+    expect(crust.catchRate).toBeGreaterThan(0)
+    expect(thin.scrape).toBeGreaterThan(0.5)
+  })
+  it('fresh snowfall softens and deepens the surface', () => {
+    const c = { ...base, conditions: 'packed' }
+    const { gx, gz } = gradAt(40, -120, c)
+    const a = surfaceAt(40, -120, gx, gz, c, 0, 0), b = surfaceAt(40, -120, gx, gz, c, 1, 0)
+    expect(b.hard).toBeLessThan(a.hard)
+    expect(b.depth).toBeGreaterThanOrEqual(a.depth)
+  })
+  it('Japan is deeper and softer than the Alps by default', () => {
+    expect(REGIONS.japan.depth).toBeGreaterThan(REGIONS.alps.depth)
+    expect(REGIONS.japan.hard).toBeLessThan(REGIONS.alps.hard)
+    expect(Object.keys(CONDITIONS)).toContain('icy')
+  })
+  it('the park is groomed', () => {
+    const c = { ...cfg, park: 1 }
+    expect(surf(c, 0, -(PARK.s0 + 100)).kind).toBe('groomed')
+  })
+  it('a hard edge on ice slides more than the same edge on packed snow', () => {
+    const run = (conditions) => {
+      const c = { ...cfg, treeDensity: 0, cliffs: 0, park: 0, features: 0, conditions }
+      const p = createPlayer(c)
+      p.vx = 0; p.vz = -16
+      let skid = 0
+      for (let i = 0; i < 90; i++) { stepPlayer(p, { steer: 1 }, c, 1 / 60); skid += p.skid }
+      return skid
+    }
+    expect(run('icy')).toBeGreaterThan(run('packed'))
+  })
+})
+
+describe('terrain features', () => {
+  const c = { ...cfg, park: 1, features: 0.8, treeDensity: 0 }
+  it('park relief only flattens inside the park and is continuous', () => {
+    expect(parkRelief(-100, c)).toBe(0)
+    expect(parkRelief(-(PARK.s0 + 300), c)).toBeGreaterThan(0)
+    const a = parkRelief(-(PARK.s1 + 50), c), b = parkRelief(-(PARK.s1 + 500), c)
+    expect(a).toBeCloseTo(b, 5)
+    for (let s = 400; s < 1500; s += 25) expect(Math.abs(parkRelief(-(s + 1), c) - parkRelief(-s, c))).toBeLessThan(0.5)
+  })
+  it('kickers add height up to the lip then drop away', () => {
+    const j = PARK_JUMPS.find((x) => x.t === 'kicker')
+    const noPark = { ...c, park: 0, features: 0 }
+    const rise = (a) => heightAt(j.x, -a, c) - heightAt(j.x, -a, noPark) + parkRelief(-a, noPark)
+    const base = (a) => heightAt(j.x, -a, c) - parkRelief(-a, c) - (heightAt(j.x, -a, noPark))
+    expect(base(j.a - 1)).toBeGreaterThan(j.H * 0.6)
+    expect(base(j.a + 2)).toBeLessThan(0.3)
+    void rise
+  })
+  it('the halfpipe is a trench with walls', () => {
+    const p = PARK_JUMPS.find((x) => x.t === 'pipe')
+    const a = p.a + p.L / 2
+    const floor = featureAdd(p.x, -a, c), wall = featureAdd(p.x + p.fw + p.R + 0.5, -a, c)
+    expect(floor).toBeCloseTo(-p.R, 1)
+    expect(wall).toBeCloseTo(0, 1)
+  })
+  it('natural features are deterministic, keep the start clear, and thin out with the slider', () => {
+    let a = 0, b = 0
+    for (let ix = -6; ix < 6; ix++) for (let iz = -14; iz < 2; iz++) {
+      const f = naturalInCell(ix, iz, { ...cfg, features: 1 })
+      expect(f).toEqual(naturalInCell(ix, iz, { ...cfg, features: 1 }))
+      if (f) { a++; expect(Math.hypot(f.cx, f.cz)).toBeGreaterThan(44) }
+      if (naturalInCell(ix, iz, { ...cfg, features: 0.2 })) b++
+    }
+    expect(a).toBeGreaterThan(b)
+    expect(naturalInCell(3, -5, { ...cfg, features: 0 })).toBeNull()
+    void NCELL
+  })
+  it('rails exist and are found by position', () => {
+    const r = PARK_RAILS[1]
+    const mx = (r.x0 + r.x1) / 2, mz = (r.z0 + r.z1) / 2
+    expect(railAt(mx, mz, c)?.rail.kind).toBe('rail')
+    expect(railAt(mx + 6, mz, c)).toBeNull()
+  })
+})
+
+describe('grabs and grinds', () => {
+  it('direction picks the grab', () => {
+    expect(grabName(0, 0)).toBe('Indy')
+    expect(grabName(-1, 1)).toBe('Japan')
+    expect(grabName(1, 1)).toBe('Method')
+    expect(grabName(0, -1)).toBe('Tail')
+    expect(Object.keys(GRAB_POINTS)).toContain('Japan')
+  })
+  it('landing a named grab scores it and puts the name in the trick', () => {
+    const b = { clean: true, airTime: 1, spin: 0, flip: 0, drop: 2, grab: true }
+    const japan = scoreLanding({ ...b, grabName: 'Japan' }, 0)
+    expect(japan.name).toBe('Japan')
+    expect(scoreLanding({ ...b, grabName: 'Method' }, 0).points).toBeGreaterThan(scoreLanding({ ...b, grabName: 'Indy' }, 0).points)
+  })
+  it('holding grab in the air records which grab, and flips are disabled while grabbing', () => {
+    const c = { ...cfg, treeDensity: 0, cliffs: 0, park: 0, features: 0 }
+    const p = createPlayer(c)
+    p.grounded = false; p.vy = 12; p.airTime = 0
+    for (let i = 0; i < 20; i++) stepPlayer(p, { jumpHeld: true, grabX: -1, grabY: 1, tuck: true }, c, 1 / 60)
+    expect(p.grabName).toBe('Japan')
+    expect(p.flip).toBe(0)
+  })
+  it('landing on a rail aligned starts a 50-50 and finishes with a grind event', () => {
+    const c = { ...cfg, treeDensity: 0, cliffs: 0, park: 1, features: 0, bumpiness: 0 }
+    const r = PARK_RAILS[1]
+    const p = createPlayer(c)
+    const ground = (x, z) => heightAt(x, z, c)
+    p.x = r.x0 + r.dx * 1.5
+    p.z = r.z0 + r.dz * 1.5
+    p.grounded = false
+    p.y = ground(p.x, p.z) + r.off + 0.1
+    p.vy = -1
+    p.h = Math.atan2(r.dx, -r.dz)
+    p.vx = r.dx * 8
+    p.vz = r.dz * 8
+    const events = []
+    for (let i = 0; i < 240 && !events.some((e) => e.type === 'grind'); i++) events.push(...stepPlayer(p, none, c, 1 / 60))
+    const g = events.find((e) => e.type === 'grind')
+    expect(g).toBeTruthy()
+    expect(g.name).toBe('50-50')
+    expect(g.time).toBeGreaterThan(0.3)
+    expect(scoreGrind(g, 0).points).toBeGreaterThan(40)
+  })
+  it('landing on a rail at a bad angle bails', () => {
+    const c = { ...cfg, treeDensity: 0, cliffs: 0, park: 1, features: 0, bumpiness: 0 }
+    const r = PARK_RAILS[1]
+    const p = createPlayer(c)
+    p.x = r.x0 + r.dx * 1.5; p.z = r.z0 + r.dz * 1.5
+    p.grounded = false
+    p.y = heightAt(p.x, p.z, c) + r.off + 0.1
+    p.vy = -1
+    p.h = Math.atan2(r.dx, -r.dz) + 0.9 // ~50 degrees off, neither aligned nor across
+    p.vx = r.dx * 8; p.vz = r.dz * 8
+    const ev = stepPlayer(p, none, c, 1 / 60)
+    expect(ev.some((e) => e.what === 'BAIL!')).toBe(true)
+    expect(p.grind).toBeNull()
+  })
+})
+import { scoreGrind } from '../src/scoring.js'

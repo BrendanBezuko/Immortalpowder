@@ -69,3 +69,40 @@ export function buildSettings(root, cfg, { onLive, onApply, onClose }) {
   })
   return { apply }
 }
+
+
+// Compact controls for the main menu: same schema entries, picked by key, applied live.
+export function buildQuick(container, keys, cfg, onChange) {
+  container.innerHTML = ''
+  for (const key of keys) {
+    const item = SCHEMA.find((i) => i.key === key)
+    if (!item) continue
+    const row = document.createElement('label')
+    row.className = 'qrow'
+    const name = document.createElement('span')
+    name.textContent = item.label
+    let input
+    if (item.type === 'select') {
+      input = document.createElement('select')
+      for (const [v, label] of item.options) input.add(new Option(label, v))
+    } else {
+      input = document.createElement('input')
+      input.type = item.type
+      if (item.type === 'range') Object.assign(input, { min: item.min, max: item.max, step: item.step })
+    }
+    input.value = cfg[key]
+    input.addEventListener(item.type === 'select' ? 'change' : 'input', () => {
+      cfg[key] = item.type === 'range' ? Number(input.value) : input.value
+      saveConfig(cfg)
+      onChange(key, !!item.restart)
+    })
+    input.dataset.key = key
+    row.append(name, input)
+    container.appendChild(row)
+  }
+  return {
+    refresh() {
+      container.querySelectorAll('[data-key]').forEach((i) => (i.value = cfg[i.dataset.key]))
+    },
+  }
+}

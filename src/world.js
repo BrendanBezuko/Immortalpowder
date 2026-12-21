@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { heightAt, gradAt, treesInRect, rocksInRect } from './terrain.js'
-import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry } from './models.js'
+import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry } from './models.js'
+import { surfaceAt } from './snow.js'
+import { PARK_RAILS } from './features.js'
 
 const CHUNK = 40
 const SEGS = 32
@@ -64,7 +66,9 @@ export class World {
       this.group.add(m)
       return m
     }
-    this.kinds = [mk(makePineGeometry()), mk(makeSpruceGeometry()), mk(makeAspenGeometry())]
+    this.kinds = [mk(makePineGeometry()), mk(makeSpruceGeometry()), mk(makeAspenGeometry()), mk(makeJuhyoGeometry())]
+    this.park = new THREE.Group()
+    this.group.add(this.park)
     this.rocks = mk(makeRockGeometry(), 1500)
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, bumpMap: snowBumpTexture(), bumpScale: 1.6 })
     this.tmp = new THREE.Object3D()
@@ -76,6 +80,47 @@ export class World {
     this.chunks.clear()
     this.cfg = cfg
     this.treeCenter = null
+    this.buildPark(cfg)
+  }
+
+  // rails and boxes follow the terrain at a fixed offset, like a real park
+  buildPark(cfg) {
+    for (const m of [...this.park.children]) {
+      this.park.remove(m)
+      m.traverse((o) => o.geometry && o.geometry.dispose())
+    }
+    if (!cfg.park || cfg.dem) return
+    const steel = new THREE.MeshStandardMaterial({ color: 0xaab4c0, roughness: 0.35, metalness: 0.8 })
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b303a, roughness: 0.6 })
+    const stripe = new THREE.MeshStandardMaterial({ color: 0xff4d2e, roughness: 0.5 })
+    for (const r of PARK_RAILS) {
+      const y0 = heightAt(r.x0, r.z0, cfg) + r.off, y1 = heightAt(r.x1, r.z1, cfg) + r.off
+      const g = new THREE.Group()
+      g.position.set((r.x0 + r.x1) / 2, (y0 + y1) / 2, (r.z0 + r.z1) / 2)
+      g.lookAt(r.x1, y1, r.z1)
+      if (r.kind === 'box') {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(r.hw * 2, 0.16, r.len), dark)
+        slab.position.y = -0.08
+        const top = new THREE.Mesh(new THREE.BoxGeometry(r.hw * 2.05, 0.03, r.len + 0.05), stripe)
+        top.position.y = 0.005
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(r.hw * 1.6, r.off, r.len * 0.9), dark)
+        leg.position.y = -r.off / 2 - 0.14
+        g.add(slab, top, leg)
+      } else {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, r.len, 10), steel)
+        bar.rotation.x = Math.PI / 2
+        g.add(bar)
+        for (const t of [-0.45, 0, 0.45]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, r.off, 8), steel)
+          post.position.set(0, -r.off / 2, t * r.len)
+          g.add(post)
+        }
+      }
+      g.traverse((o) => {
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true }
+      })
+      this.park.add(g)
+    }
   }
 
   disposeChunk(c) {
@@ -93,6 +138,8 @@ export class World {
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x6f747c)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
+    const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
+    const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
     const c = new THREE.Color()
     let i = 0
     for (let j = 0; j < n; j++)
@@ -107,12 +154,19 @@ export class World {
         nor.set([-gx * il, il, -gz * il], i)
         const steep = Math.min(1, Math.max(0, (1 - il - 0.2) / 0.2))
         c.copy(snow)
+        const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
+        let stripe = 1
+        if (sf.hard > 0.62) c.lerp(ice, Math.min(1, (sf.hard - 0.6) / 0.3) * 0.6)
+        if (sf.crust > 0.15) c.lerp(crustC, Math.min(1, sf.crust) * 0.45)
+        if (sf.wet > 0.5) c.lerp(slush, 0.4)
+        if (sf.depth < 0.34) c.lerp(cfg.dem && y > cfg.dem.treeline ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
+        if (sf.groomed) stripe = 0.965 + 0.035 * (Math.sin(x * 3.2) > 0 ? 1 : 0)
         if (cfg.dem) {
           const low = Math.min(1, Math.max(0, (cfg.dem.treeline - 500 - y) / 600))
           c.lerp(forest, low * 0.55 * (0.6 + 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13)))
         }
         c.lerp(rock, steep)
-        const v = 0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)
+        const v = (0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)) * stripe
         col.set([c.r * v, c.g * v, c.b * v], i)
         i += 3
       }
@@ -163,7 +217,7 @@ export class World {
     this.treeCenter = { x: px, z: pz }
     const o = this.tmp
     const trees = treesInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)
-    const counts = [0, 0, 0]
+    const counts = [0, 0, 0, 0]
     for (const t of trees) {
       const m = this.kinds[t.kind]
       const n = counts[t.kind]

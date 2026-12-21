@@ -1,15 +1,17 @@
 import * as THREE from 'three'
 import './style.css'
-import { loadConfig } from './config.js'
+import { loadConfig, saveConfig } from './config.js'
 import { heightAt, gradAt } from './terrain.js'
 import { createPlayer, stepPlayer } from './physics.js'
-import { scoreLanding, scoreButter } from './scoring.js'
+import { scoreLanding, scoreButter, scoreGrind } from './scoring.js'
 import { World } from './world.js'
 import { Crew } from './crew.js'
 import { Sound } from './audio.js'
 import { Powder, Snowfall } from './particles.js'
-import { Weather } from './weather.js'
-import { buildSettings } from './settings.js'
+import { Weather, TYPES } from './weather.js'
+import { buildSettings, buildQuick } from './settings.js'
+import { KIND_LABEL, CONDITIONS } from './snow.js'
+import { PRESETS } from './dem.js'
 import { makeFirstPersonRig } from './models.js'
 import { Sky } from './sky.js'
 import { skyAt, lightDir, clock } from './daynight.js'
@@ -51,7 +53,7 @@ lamp.target = lampTarget
 const boardMat = new THREE.MeshLambertMaterial()
 const accentMat = new THREE.MeshLambertMaterial()
 const { rig, hands } = makeFirstPersonRig(boardMat, accentMat)
-rig.position.set(0, -EYE + 0.03, -1.5)
+rig.position.set(0.05, -EYE + 0.03, -2.0)
 camera.add(rig, hands)
 
 const world = new World(scene)
@@ -60,6 +62,7 @@ const powder = new Powder(scene)
 crew.powder = powder
 const weather = new Weather({ mode: cfg.weatherMode, pace: cfg.weatherPace })
 let wxTime = 0
+let fresh = 0, grabAmt = 0, grabSide = 0
 const snowfall = new Snowfall(scene)
 const skyDome = new Sky(scene)
 const sound = new Sound()
@@ -96,7 +99,10 @@ function newRun() {
   crew.rebuild(cfg)
   crew.reset(player)
   tracks.clear()
+  if (!cfg.dem) cfg.region = 'default'
   weather.setMode(cfg.weatherMode, true)
+  if (cfg.dem && cfg.region === 'japan' && cfg.weatherMode === 'dynamic') weather.forceType('snowfall')
+  fresh = cfg.region === 'japan' ? 0.6 : 0
   score = 0
   combo = 0
   nextMilestone = 500
@@ -107,7 +113,7 @@ function newRun() {
 }
 
 // ---------- HUD ----------
-const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), clock: $('clock'), place: $('place'), wx: $('weather') }
+const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow') }
 let trickTimer, chatTimer
 function hud() {
   el.speed.textContent = Math.round(Math.hypot(player.vx, player.vz) * 3.6)
@@ -117,6 +123,7 @@ function hud() {
   el.combo.textContent = combo > 1 ? `Combo x${(1 + combo * 0.25).toFixed(2)}` : ''
   el.clock.textContent = clock(hour)
   el.wx.textContent = weather.params.label
+  el.snow.textContent = player.surf ? '❄ ' + (KIND_LABEL[player.surf.kind] || '') : ''
   el.place.textContent = cfg.dem ? `${cfg.mountainName} · ${Math.round(player.y)} m` : 'Generated mountain'
 }
 function flash(text, bad) {
@@ -152,6 +159,17 @@ function handle(ev) {
     combo = r.combo
     score += r.points
     flash(`${r.name}  +${r.points}`)
+    if (score > best) best = score
+  } else if (ev.type === 'catch') {
+    shake = Math.max(shake, 0.4)
+    sound.thump(0.5)
+    rumble(0.35, 90, cfg.rumble)
+  } else if (ev.type === 'grind') {
+    const r = scoreGrind(ev, combo)
+    combo = r.combo
+    score += r.points
+    flash(`${r.name}  +${r.points}`)
+    rumble(0.3, 120, cfg.rumble)
     if (score > best) best = score
   } else if (ev.type === 'launch') {
     if (ev.pop) sound.thump(0.4)
@@ -231,6 +249,10 @@ function readInput(pad) {
     i.jumpHeld ||= pad.jumpHeld
     i.jumpPressed ||= pad.jumpPressed
   }
+  // which grab: Space + direction (A/D side, W/S nose/tail)
+  const sx = pad && pad.steer ? Math.sign(pad.steer) * (Math.abs(pad.steer) > 0.4 ? 1 : 0) : 0
+  i.grabX = sx || (i.right ? 1 : 0) - (i.left ? 1 : 0)
+  i.grabY = (i.tuck ? 1 : 0) - (i.brake ? 1 : 0)
   return i
 }
 
@@ -246,8 +268,16 @@ const panel = buildSettings(settingsEl, cfg, {
 })
 let resumeState = 'playing'
 function toggleSettings(force) {
-  if (state === 'menu' || state === 'map') return
+  if (state === 'map') return
   const open = force ?? settingsEl.hidden
+  if (state === 'menu') {
+    settingsEl.hidden = !open
+    if (!open) {
+      panel.apply()
+      refreshMenu()
+    }
+    return
+  }
   settingsEl.hidden = !open
   if (open) {
     resumeState = state === 'paused' ? 'paused' : 'playing'
@@ -280,24 +310,105 @@ const mapUI = setupMap($('map'), {
   onRide: (dem, pick) => {
     cfg.dem = dem
     cfg.mountainName = pick.name
+    cfg.region = pick.region || 'default'
     newRun()
     closeMap(true)
   },
 })
-function openMap() {
+function openMap(preset) {
   cameFrom = state
   jumpPressed = false
   state = 'map'
-  mapUI.open()
+  mapUI.open(preset)
 }
 function closeMap(ride = false) {
   mapUI.close()
+  refreshMenu()
   if (ride) {
     if (cameFrom === 'menu') startGame()
     else state = 'playing'
   } else state = cameFrom
 }
-$('open-map').addEventListener('click', openMap)
+$('open-map').addEventListener('click', () => openMap())
+
+// ---------- main menu ----------
+const mountainSel = $('mountain')
+function fillMountains() {
+  mountainSel.innerHTML = ''
+  mountainSel.add(new Option(`Generated mountain (seed ${cfg.seed})`, 'gen'))
+  const groups = {}
+  PRESETS.forEach((p, i) => {
+    const g = (groups[p.group] ||= Object.assign(document.createElement('optgroup'), { label: p.group }))
+    g.appendChild(new Option(p.name, String(i)))
+  })
+  Object.values(groups).forEach((g) => mountainSel.appendChild(g))
+  if (cfg.dem) {
+    const i = PRESETS.findIndex((p) => p.name === cfg.mountainName)
+    if (i < 0) mountainSel.add(new Option(cfg.mountainName || 'Custom pick', 'custom'))
+    mountainSel.value = i < 0 ? 'custom' : String(i)
+  } else mountainSel.value = 'gen'
+}
+function refreshMenu() {
+  fillMountains()
+  const mt = cfg.dem ? cfg.mountainName : `Generated mountain · seed ${cfg.seed}`
+  const cond = (CONDITIONS[cfg.conditions] || CONDITIONS.auto).label
+  const wx = cfg.weatherMode === 'dynamic' ? 'Dynamic weather' : TYPES[cfg.weatherMode]?.label
+  $('summary').innerHTML = `🏔 <b>${mt}</b><br />❄ ${cfg.dem && cfg.conditions === 'auto' ? 'Real-region snow' : cond} &nbsp;·&nbsp; ☁ ${wx} &nbsp;·&nbsp; 🕒 ${clock(cfg.timeOfDay)}`
+  document.querySelectorAll('#swatches button').forEach((b) => b.classList.toggle('on', b.dataset.c.toLowerCase() === String(cfg.boardColor).toLowerCase()))
+}
+mountainSel.addEventListener('change', () => {
+  const v = mountainSel.value
+  if (v === 'gen') {
+    cfg.dem = null
+    newRun()
+    refreshMenu()
+  } else if (v !== 'custom') openMap(PRESETS[Number(v)])
+})
+const quick = buildQuick($('quick'), ['conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
+  if (key === 'timeOfDay') hour = cfg.timeOfDay
+  if (key === 'weatherMode') weather.setMode(cfg.weatherMode)
+  if (restart) newRun()
+  applyLive()
+  refreshMenu()
+})
+for (const c of ['#ff4d2e', '#2e86ff', '#ffd23f', '#23c16b', '#b04dff', '#14161c', '#ffffff']) {
+  const b = document.createElement('button')
+  b.dataset.c = c
+  b.style.background = c
+  b.title = c
+  b.addEventListener('click', () => {
+    cfg.boardColor = c
+    saveConfig(cfg)
+    applyLive()
+    refreshMenu()
+  })
+  $('swatches').appendChild(b)
+}
+$('dice').addEventListener('click', () => {
+  const b = $('dice')
+  b.classList.remove('rolling')
+  void b.offsetWidth
+  b.classList.add('rolling')
+  const r = (lo, hi) => lo + Math.random() * (hi - lo)
+  const pick = (a) => a[Math.floor(Math.random() * a.length)]
+  cfg.dem = null
+  cfg.seed = Math.floor(r(1, 999))
+  cfg.slope = +r(0.3, 0.6).toFixed(2)
+  cfg.bumpiness = Math.round(r(1, 8))
+  cfg.cliffs = +r(0.1, 1).toFixed(2)
+  cfg.treeDensity = +r(0.05, 0.55).toFixed(2)
+  cfg.features = +r(0.4, 1).toFixed(2)
+  cfg.conditions = pick(['auto', 'powder', 'packed', 'icy', 'crust', 'thin', 'spring', 'mixed'])
+  cfg.weatherMode = pick(['dynamic', 'dynamic', 'clear', 'partly', 'overcast', 'lightSnow', 'snowfall', 'heavySnow', 'blizzard', 'fog'])
+  cfg.timeOfDay = Math.round(r(6.5, 17) * 4) / 4
+  cfg.boardColor = '#' + new THREE.Color().setHSL(Math.random(), 0.85, 0.55).getHexString()
+  saveConfig(cfg)
+  newRun()
+  quick.refresh()
+  refreshMenu()
+})
+$('open-settings').addEventListener('click', () => toggleSettings(true))
+refreshMenu()
 
 // ---------- main loop ----------
 function resize() {
@@ -364,7 +475,9 @@ function frame(now) {
   wxTime += dt
   const windDir = 0.9
   cfg.wind = { x: Math.cos(windDir) * wx.wind, z: Math.sin(windDir) * wx.wind }
-  sound.update(Math.hypot(p.vx, p.vz), p.skid, p.grounded, wx.wind)
+  fresh = Math.min(1, Math.max(0, fresh + (wx.snow * 0.014 - 0.0015) * (state === 'playing' ? dt : 0)))
+  cfg.fresh = fresh
+  sound.update(Math.hypot(p.vx, p.vz), p.skid, p.grounded, wx.wind, p.surf ? p.surf.hard : 0.3, p.scrape)
   powder.update(dt)
   powder.setView(renderer.domElement.clientHeight || innerHeight, camera.fov)
   snowfall.update(dt, camera.position, wx.snow * cfg.snowfall, cfg.wind)
@@ -394,6 +507,16 @@ function frame(now) {
   lamp.intensity = cfg.headlamp * sky.stars * 700
   skyDome.update(camera.position, skyW, light, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir })
 
+  if (state === 'menu' || state === 'map') {
+    // slow cinematic orbit of the chosen mountain behind the menu
+    const a = t * 0.07
+    camera.position.set(p.x + Math.sin(a) * 15, p.y + 5.2 + Math.sin(t * 0.2) * 0.8, p.z + Math.cos(a) * 15)
+    camera.lookAt(p.x, p.y + 1.3, p.z)
+    rig.visible = hands.visible = false
+    renderer.render(scene, camera)
+    return
+  }
+
   // ---------- camera ----------
   const fx = Math.sin(p.h), fz = -Math.cos(p.h)
   let targetPitch
@@ -413,15 +536,21 @@ function frame(now) {
   lookBack += ((lookHeld ? 1 : 0) - lookBack) * Math.min(1, 9 * dt)
   roll += (-p.steerVis * 0.14 * Math.min(1, speedNow / 15) - roll) * Math.min(1, 6 * dt)
   shake = Math.max(0, shake - dt * 2)
-  const dip = p.landDip + (p.grounded ? p.charge * 0.5 : 0)
+  const dip = p.landDip + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02
   camera.position.set(p.x, p.y + EYE - dip + Math.sin(t * 40) * 0.01 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake,
     -(p.h + (p.grounded ? p.yawOff + p.butter : p.spin + p.yawOff)) + Math.PI * lookBack,
-    roll + Math.sin(t * 35) * 0.04 * shake + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0),
+    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0),
     'YXZ'
   )
-  rig.visible = hands.visible = lookBack < 0.35
+  const wantGrab = !p.grounded && !p.grind && p.grabName ? 1 : 0
+  if (p.grabName) grabSide = { Melon: -1, Mute: 1, Japan: -1, Method: 1, Stalefish: -1, 'Roast Beef': 1 }[p.grabName] || 0
+  grabAmt += (wantGrab - grabAmt) * Math.min(1, 10 * dt)
+  hands.position.set(grabSide * 0.18 * grabAmt, -0.5 * grabAmt, -0.45 * grabAmt)
+  rig.position.y = -EYE + 0.03 + grabAmt * 0.25
+  rig.rotation.x = grabAmt * 0.2
+  rig.visible = hands.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   rig.rotation.y = p.grounded ? -p.steerVis * 0.25 : 0
   hands.rotation.z = p.steerVis * 0.08
   renderer.render(scene, camera)

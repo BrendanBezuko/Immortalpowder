@@ -1,0 +1,187 @@
+// Terrain features, all analytic height deltas (pure, no three.js) so physics, rendering and tests share them.
+//  - Natural features, one per 90 m cell by hash: wind lips, pillow fields, gullies, chutes, spines, cliff drops.
+//  - A terrain park (procedural mountains only): kickers, tabletop, rollers, halfpipe, plus rails and boxes you can grind.
+// Coordinates: "a" is distance down the fall line (a = -z); v is the lateral offset (x).
+import { hash2 } from './terrain.js'
+
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+
+// ---------- terrain park layout ----------
+export const PARK = { s0: 500, s1: 1380, ramp: 70 }
+export const inParkZone = (x, z) => -z > PARK.s0 - 30 && -z < PARK.s1 + 30 && Math.abs(x) < 46
+
+// ∫ of a window that fades in over `ramp`, holds, and fades out. Used to flatten the park's slope.
+export function parkRelief(z, c) {
+  if (!c.park || c.dem) return 0
+  const { s0, s1, ramp: R } = PARK
+  const s = -z
+  if (s <= s0) return 0
+  const up = (t) => R * (t * t * t - (t * t * t * t) / 2)
+  if (s < s0 + R) return c.slope * 0.45 * up((s - s0) / R)
+  if (s < s1 - R) return c.slope * 0.45 * (R * 0.5 + (s - s0 - R))
+  const base = R * 0.5 + (s1 - R - s0 - R)
+  if (s < s1) {
+    const t = (s - (s1 - R)) / R
+    return c.slope * 0.45 * (base + R * (t - (t * t * t - (t * t * t * t) / 2)))
+  }
+  return c.slope * 0.45 * (base + R * 0.5)
+}
+
+export const PARK_JUMPS = [
+  { t: 'kicker', x: 0, a: 580, L: 7, H: 1.0, W: 4, gap: 7, Hl: 1.1, Ll: 9 },
+  { t: 'kicker', x: 0, a: 660, L: 9, H: 1.6, W: 4.5, gap: 11, Hl: 1.7, Ll: 12 },
+  { t: 'table', x: 0, a: 760, L: 10, H: 2.0, W: 5, T: 10, Hl: 1.2, Ll: 10 },
+  { t: 'kicker', x: 0, a: 880, L: 12, H: 2.6, W: 5.5, gap: 18, Hl: 2.4, Ll: 16 },
+  { t: 'rollers', x: 0, a: 980, n: 5, lam: 11, A: 0.8, W: 5 },
+  { t: 'kicker', x: 24, a: 600, L: 7, H: 1.1, W: 3.5, gap: 8, Hl: 1.1, Ll: 9 },
+  { t: 'rollers', x: 24, a: 700, n: 6, lam: 9, A: 0.6, W: 4 },
+  { t: 'kicker', x: 24, a: 830, L: 9, H: 1.8, W: 4, gap: 12, Hl: 1.8, Ll: 12 },
+  { t: 'pipe', x: 0, a: 1060, L: 250, R: 3.8, fw: 3 },
+]
+// Rails and boxes follow the terrain at a fixed height offset. d is the direction from p0 to p1.
+export const PARK_RAILS = [
+  { kind: 'box', x0: -21, a0: 552, x1: -21, a1: 562, off: 0.55, hw: 0.8 },
+  { kind: 'rail', x0: -21, a0: 600, x1: -21, a1: 611, off: 0.8, hw: 0.45 },
+  { kind: 'box', x0: -21, a0: 650, x1: -21.5, a1: 664, off: 0.55, hw: 0.8 },
+  { kind: 'rail', x0: -21, a0: 710, x1: -20, a1: 722, off: 0.8, hw: 0.45 },
+  { kind: 'box', x0: -21, a0: 770, x1: -21, a1: 782, off: 0.55, hw: 0.8 },
+  { kind: 'rail', x0: -21, a0: 830, x1: -22, a1: 842, off: 0.8, hw: 0.45 },
+  { kind: 'box', x0: -21, a0: 900, x1: -21, a1: 916, off: 0.55, hw: 0.8 },
+  { kind: 'rail', x0: -21, a0: 960, x1: -21, a1: 974, off: 0.8, hw: 0.45 },
+].map((r) => {
+  const dx = r.x1 - r.x0, dz = -(r.a1 - r.a0)
+  const len = Math.hypot(dx, dz)
+  return { ...r, z0: -r.a0, z1: -r.a1, len, dx: dx / len, dz: dz / len }
+})
+
+function jumpAdd(j, x, a) {
+  const v = Math.abs(x - j.x)
+  if (j.t === 'rollers') {
+    const u = a - j.a
+    if (u < 0 || u > j.n * j.lam) return 0
+    const w = smooth(j.W + 1.2, j.W - 0.8, v)
+    return j.A * (0.5 - 0.5 * Math.cos((2 * Math.PI * u) / j.lam)) * w
+  }
+  if (j.t === 'pipe') {
+    const u = a - j.a
+    if (u < -10 || u > j.L + 10) return 0
+    const f = smooth(-10, 2, u) * smooth(j.L + 10, j.L - 2, u)
+    const vv = v - j.fw
+    const prof = vv <= 0 ? -j.R : vv < j.R ? -Math.sqrt(j.R * j.R - vv * vv) : 0
+    return prof * f
+  }
+  // kicker / table
+  const t = j.t === 'table' ? j.T : 0
+  const lip = j.a
+  let add = 0
+  if (a >= lip - j.L && a <= lip) add = j.H * Math.pow((a - (lip - j.L)) / j.L, 1.7)
+  else if (a > lip && a <= lip + t) add = j.H
+  else if (a > lip + t && a < lip + t + 0.8) add = j.H * (1 - smooth(lip + t, lip + t + 0.8, a))
+  const gap = j.gap ?? 0
+  const ls = lip + t + gap
+  if (j.Hl && a > ls && a < ls + j.Ll) add += j.Hl * Math.pow(Math.sin((Math.PI * (a - ls)) / j.Ll), 1.2)
+  return add * smooth(j.W + 1.2, j.W - 0.8, v)
+}
+
+// ---------- natural features ----------
+export const NCELL = 90
+const NATURAL_TYPES = ['lip', 'pillows', 'gully', 'chute', 'spine', 'drop']
+const NATURAL_W = [0.26, 0.24, 0.14, 0.1, 0.1, 0.16]
+export const NATURAL_NAMES = { lip: 'Wind lip', pillows: 'Pillow field', gully: 'Natural gully', chute: 'Chute', spine: 'Spine', drop: 'Cliff drop' }
+
+export function naturalInCell(ix, iz, c) {
+  const d = c.features ?? 0
+  if (d <= 0) return null
+  if (hash2(ix, iz, c.seed + 700) > d * 0.5) return null
+  const cx = (ix + 0.5 + (hash2(ix, iz, c.seed + 702) - 0.5) * 0.3) * NCELL
+  const cz = (iz + 0.5 + (hash2(ix, iz, c.seed + 703) - 0.5) * 0.3) * NCELL
+  if (cx * cx + cz * cz < 45 * 45) return null // keep the start area clear
+  let r = hash2(ix, iz, c.seed + 701), type = NATURAL_TYPES[0]
+  const allowed = c.dem ? ['pillows'] : NATURAL_TYPES // real mountains are not oriented to the fall line
+  const w = c.dem ? [1] : NATURAL_W
+  const tot = w.reduce((s, v) => s + v, 0)
+  r *= tot
+  for (let i = 0; i < allowed.length; i++) if ((r -= w[i]) < 0) { type = allowed[i]; break }
+  return { type, cx, cz, r1: hash2(ix, iz, c.seed + 710), r2: hash2(ix, iz, c.seed + 711), ix, iz }
+}
+
+function naturalAdd(f, x, z, c) {
+  const du = -(z - f.cz) // downhill from the feature centre
+  const v = x - f.cx
+  const av = Math.abs(v)
+  switch (f.type) {
+    case 'lip': { // natural kicker: long gentle rise, sharp little drop
+      const H = 1.6 + f.r1 * 2.2, W = 5 + f.r2 * 5
+      const w = smooth(W + 2.5, W - 0.5, av)
+      if (du < -18 || du > 1.3) return 0
+      return du <= 0 ? H * Math.pow(smooth(-18, 0, du), 1.5) * w : H * (1 - smooth(0, 1.3, du)) * w
+    }
+    case 'pillows': {
+      let s = 0
+      for (let i = 0; i < 7; i++) {
+        const ox = (hash2(f.ix * 7 + i, f.iz, c.seed + 720) - 0.5) * 38
+        const oz = (hash2(f.ix, f.iz * 7 + i, c.seed + 721) - 0.5) * 38
+        const A = 0.7 + hash2(f.ix + i, f.iz, c.seed + 722) * 1.5
+        const sg = 1.4 + hash2(f.ix, f.iz + i, c.seed + 723) * 1.8
+        const dx = x - (f.cx + ox), dz = z - (f.cz + oz)
+        s += A * Math.exp(-(dx * dx + dz * dz) / (2 * sg * sg))
+      }
+      return s
+    }
+    case 'gully': { // natural halfpipe
+      const Wg = 7 + f.r1 * 3, D = 2.6 + f.r2 * 1.6
+      const fa = smooth(-25, -13, du) * smooth(25, 13, du)
+      return -D * fa * (0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, av / Wg)))
+    }
+    case 'chute': { // narrow, steep-walled couloir
+      const Wc = 4.5 + f.r1 * 2, D = 4.5 + f.r2 * 2
+      const fa = smooth(-25, -12, du) * smooth(25, 12, du)
+      return av < Wc ? -D * fa * Math.pow(1 - av / Wc, 1.4) : 0
+    }
+    case 'spine': { // knife-edge ridge
+      const A = 2.8 + f.r1 * 1.8, Wr = 7 + f.r2 * 2
+      const fa = smooth(-25, -12, du) * smooth(25, 12, du)
+      return av < Wr ? A * fa * Math.pow(1 - av / Wr, 2) : 0
+    }
+    case 'drop': { // sudden drop with a built-in landing that rises back to grade
+      const D = 4 + f.r1 * 5, W = 9 + f.r2 * 5
+      const w = smooth(W + 3, W - 1, av)
+      return -D * smooth(-1.5, 1.5, du) * (1 - smooth(8, 24, du)) * w
+    }
+  }
+  return 0
+}
+
+// Total height added by features at (x, z).
+export function featureAdd(x, z, c) {
+  let h = 0
+  if (c.park && !c.dem) {
+    const a = -z
+    if (a > PARK.s0 - 20 && a < PARK.s1 + 20 && x > -35 && x < 45) for (const j of PARK_JUMPS) h += jumpAdd(j, x, a)
+  }
+  if ((c.features ?? 0) > 0) {
+    const ix = Math.floor(x / NCELL), iz = Math.floor(z / NCELL)
+    const f = naturalInCell(ix, iz, c)
+    if (f) h += naturalAdd(f, x, z, c)
+  }
+  return h
+}
+
+// ---------- rails ----------
+// Returns the rail whose top surface the point is over, with progress t (0..1) along it.
+export function railAt(x, z, c) {
+  if (!c.park || c.dem) return null
+  const a = -z
+  if (a < PARK.s0 - 20 || a > PARK.s1) return null
+  for (const r of PARK_RAILS) {
+    const px = x - r.x0, pz = z - r.z0
+    const along = px * r.dx + pz * r.dz
+    if (along < -0.2 || along > r.len + 0.2) continue
+    const lat = Math.abs(px * -r.dz + pz * r.dx)
+    if (lat <= r.hw + 0.25) return { rail: r, t: Math.min(1, Math.max(0, along / r.len)), along }
+  }
+  return null
+}

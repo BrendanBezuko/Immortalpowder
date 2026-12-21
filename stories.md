@@ -19,3 +19,21 @@
 13. As a player the weather changes believably (clear, partly cloudy, overcast, light snow, snowfall, heavy snow, blizzard, fog) with real clouds, wind, fog distance, dimmed light and falling snow, either dynamic or locked to a type in settings. The weather system is original, not a copy of any other game.
 14. As a player the crew are AI riders using the same physics (they carve, jump, dodge trees and wipe out) and look like real people (jointed pose, helmet or beanie, goggles, backpack), and powder looks soft and volumetric (spray plumes, trailing clouds, landing bursts).
 15. As a player the scenery should look photographic: surface detail and real photo-based textures/HDRIs from CC0 sources (see docs/references.md) once approved for download.
+
+## 16. Snow types
+As a rider I want blue ice, hardpack, wind crust, thin cover, spring slush and perfect powder, each changing grip, drag, chatter, spray, sound and colour, so conditions matter. (`snow.js`, `conditions` setting, regional defaults incl. Japan.)
+
+## 17. Terrain park and natural features
+As a rider I want a terrain park (kickers, tabletop, rollers, halfpipe, rails and boxes) and natural features (wind lips, pillows, gullies, chutes, spines, cliff drops), so I can freestyle anywhere. (`features.js`)
+
+## 18. Grabs and grinds
+As a rider I want named grabs chosen by direction (Indy, Melon, Mute, Nose, Tail, Japan, Method, Stalefish, Roast Beef) and 50-50 / boardslide grinds that score. (`tricks.js`)
+
+## 19. Menu with dice and mountain picker
+As a player I want a tidy menu to pick a real mountain, roll a random run, tune weather, snow and board colour, then drop in.
+
+## 20. Real boards, real stance, buttery controls
+As a rider I want a board shaped like a real snowboard seen from a sideways stance, and smooth critically-damped edge control.
+
+## 21. Planned: real resorts, lifts, glades, slide paths, side hits (not built yet)
+As a rider I want real resort layouts (pistes, chairlifts, power-line runs, glades, slide paths, couloirs, side hits). Needs real piste/lift data (candidate: OpenStreetMap, ODbL) and the user's approval to fetch it.

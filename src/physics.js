@@ -1,4 +1,8 @@
 import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
+import { surfaceAt, surfaceParams } from './snow.js'
+import { railAt } from './features.js'
+import { grabName } from './tricks.js'
+import { hash2 } from './terrain.js'
 
 const TAU = Math.PI * 2
 export const wrapPi = (a) => a - TAU * Math.round(a / TAU)
@@ -26,6 +30,7 @@ function basePlayerState(cfg) {
     grounded: true,
     edge: 0, // -1..1 board roll: sign = turn direction, magnitude = how hard it is on its edge
     spin: 0, flip: 0, flipOff: 0, yawOff: 0, butter: 0, charge: 0, landDip: 0,
+    grabTimes: {}, grabName: null, grind: null, surf: null, surfP: null, catchCd: 0, chatter: 0, scrape: 0,
     airTime: 0, grabTime: 0, peak: 0,
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
   }
@@ -46,12 +51,21 @@ export function stepPlayer(p, input, cfg, dt) {
   p.yawOff *= Math.exp(-7 * dt)
   p.flipOff *= Math.exp(-7 * dt)
   p.landDip *= Math.exp(-9 * dt)
+  p.catchCd = Math.max(0, p.catchCd - dt)
 
   const control = p.crashT > 0 ? 0.3 : 1
   const steer = (input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)) * control
-  p.edge += (steer - p.edge) * Math.min(1, 7 * dt)
+  // critically damped spring: smooth onset and release, no overshoot (buttery)
+  p.edgeV = (p.edgeV || 0) + (95 * (steer - p.edge) - 19 * (p.edgeV || 0)) * dt
+  p.edge += p.edgeV * dt
+  p.edge = Math.max(-1, Math.min(1, p.edge))
   p.steerVis = p.edge
   p.tuck = !!input.tuck
+
+  if (p.grind) {
+    stepGrind(p, input, cfg, dt, events)
+    return events
+  }
 
   if (p.grounded) {
     const speed = Math.hypot(p.vx, p.vz)
@@ -63,6 +77,11 @@ export function stepPlayer(p, input, cfg, dt) {
     p.h += e * (carve + pivot) * dt
 
     const { gx, gz } = gradAt(p.x, p.z, cfg)
+    const sf = surfaceAt(p.x, p.z, gx, gz, cfg, cfg.fresh || 0, p.y)
+    const sprm = surfaceParams(sf, speed)
+    p.surf = sf
+    p.surfP = sprm
+    p.scrape = sprm.scrape
     const k = G / (1 + gx * gx + gz * gz)
     p.vx -= gx * k * dt
     p.vz -= gz * k * dt
@@ -70,12 +89,22 @@ export function stepPlayer(p, input, cfg, dt) {
     const fx = Math.sin(p.h), fz = -Math.cos(p.h), rx = Math.cos(p.h), rz = Math.sin(p.h)
     let fwd = p.vx * fx + p.vz * fz
     let lat = p.vx * rx + p.vz * rz
-    const gripRate = cfg.grip * (0.5 + 4 * ae * ae) * (input.brake ? 0.45 : 1)
+    const gripRate = cfg.grip * (0.5 + 4 * ae * ae) * (input.brake ? 0.45 : 1) * sprm.grip
     lat *= Math.exp(-gripRate * dt)
+    // rough snow (crust, crud, thin cover) chatters the board and sometimes catches
+    p.chatter = sprm.chatter * Math.min(1, speed / 18)
+    if (sprm.chatter > 0 && speed > 4) {
+      lat += (hash2(Math.floor(p.x * 2.3), Math.floor(p.z * 2.3), 77) - 0.5) * sprm.chatter * speed * 0.35 * dt * 8
+    }
+    if (sprm.catchRate > 0 && speed > 6 && p.catchCd <= 0 && hash2(Math.floor(p.x * 3.1), Math.floor(p.z * 3.1), 91) < sprm.catchRate * speed * dt) {
+      fwd *= 0.82
+      p.catchCd = 0.6
+      events.push({ type: 'catch' })
+    }
     p.skid = Math.min(1, Math.abs(lat) / 6)
     const sp = Math.hypot(fwd, lat)
     const kd = 0.0072 * (p.tuck ? 0.55 : 1)
-    const f = Math.max(0, 1 - (kd * sp + 0.05 + 0.06 * ae + (input.brake ? 0.9 : 0) + p.skid * 0.12) * dt)
+    const f = Math.max(0, 1 - (kd * sp + 0.05 + 0.06 * ae + (input.brake ? 0.9 : 0) + p.skid * 0.12 + sprm.drag) * dt)
     fwd *= f
     lat *= f
 
@@ -135,17 +164,33 @@ export function stepPlayer(p, input, cfg, dt) {
     p.airTime += dt
     p.peak = Math.max(p.peak, p.y)
     p.spin += ((input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)) * 7 * dt
-    p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
-    if (input.jumpHeld) p.grabTime += dt
+    if (input.jumpHeld) {
+      // grabbing: direction keys pick the grab instead of flipping
+      p.grabTime += dt
+      const gn = grabName(input.grabX, input.grabY)
+      p.grabName = gn
+      p.grabTimes[gn] = (p.grabTimes[gn] || 0) + dt
+    } else {
+      p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
+      p.grabName = null
+    }
+    if (p.vy <= 2) {
+      const rr = railAt(p.x, p.z, cfg)
+      if (rr && startGrind(p, rr, cfg, events)) return events
+    }
     const ground = heightAt(p.x, p.z, cfg)
     if (p.y <= ground) {
       const errSpin = nearestMultipleErr(p.spin, Math.PI)
       const errFlip = nearestMultipleErr(p.flip, TAU)
-      const impact = -p.vy
+      const lg = gradAt(p.x, p.z, cfg)
+      const ls = surfaceAt(p.x, p.z, lg.gx, lg.gz, cfg, cfg.fresh || 0, ground)
+      const lp = surfaceParams(ls, Math.hypot(p.vx, p.vz))
+      const impact = -p.vy * (1 - 0.45 * lp.landSoft + 0.18 * ls.hard)
       const clean = errSpin < 0.8 && errFlip < 0.9 && impact < 30
       const ev = {
         type: 'land', airTime: p.airTime, spin: p.spin, flip: p.flip, clean, impact,
         grab: p.airTime > 0 && p.grabTime / p.airTime > 0.4,
+        grabName: bestGrab(p), surface: ls.kind,
         drop: Math.max(0, p.peak - ground),
       }
       p.y = ground
@@ -168,6 +213,8 @@ export function stepPlayer(p, input, cfg, dt) {
       }
       p.spin = 0
       p.flip = 0
+      p.grabTimes = {}
+      p.grabName = null
       events.push(ev)
     }
   }
@@ -189,6 +236,7 @@ export function stepPlayer(p, input, cfg, dt) {
 }
 
 function launch(p, events, pop) {
+  p.grabTimes = {}
   p.airTime = 0
   p.grabTime = 0
   p.spin = p.butter // a butter can roll into an air spin
@@ -207,4 +255,75 @@ function bounce(p, ox, oz, keep) {
   p.vz *= keep
   p.crashT = 1.2
   p.treeCd = 0.7
+}
+
+function bestGrab(p) {
+  let best = null, bt = 0
+  for (const [k, v] of Object.entries(p.grabTimes)) if (v > bt) { best = k; bt = v }
+  return best
+}
+
+const RAIL_ALIGN = 0.55
+// Landing on a rail/box top: aligned = 50-50, crosswise = boardslide, anything else bails.
+function startGrind(p, rr, cfg, events) {
+  const r = rr.rail
+  const top = heightAt(p.x, p.z, cfg) + r.off
+  if (p.y > top + 0.3 || p.y < top - 0.7) return false
+  const sp = Math.hypot(p.vx, p.vz)
+  if (sp < 3) return false
+  const sign = p.vx * r.dx + p.vz * r.dz >= 0 ? 1 : -1
+  const dirAng = Math.atan2(r.dx * sign, -r.dz * sign)
+  const rel = wrapPi(p.h + p.spin - dirAng)
+  const m = rel - Math.PI * Math.round(rel / Math.PI)
+  let name = null
+  if (Math.abs(m) < RAIL_ALIGN) name = '50-50'
+  else if (Math.abs(Math.abs(m) - Math.PI / 2) < RAIL_ALIGN) name = 'Boardslide'
+  if (!name) {
+    p.vx *= 0.3
+    p.vz *= 0.3
+    p.crashT = 1.5
+    events.push({ type: 'tree', what: 'BAIL!' })
+    return false
+  }
+  p.grind = { rail: r, sign, name: name + (r.kind === 'box' ? ' box' : ''), time: 0, speed: sp }
+  p.vy = 0
+  p.y = top
+  events.push({ type: 'launch', pop: false, grind: true })
+  return true
+}
+
+function stepGrind(p, input, cfg, dt, events) {
+  const g = p.grind, r = g.rail
+  const dx = r.dx * g.sign, dz = r.dz * g.sign
+  g.speed = Math.max(0, g.speed - (r.kind === 'box' ? 0.45 : 0.2) * dt)
+  p.x += dx * g.speed * dt
+  p.z += dz * g.speed * dt
+  const px = p.x - r.x0, pz = p.z - r.z0
+  const along = px * r.dx + pz * r.dz
+  const lat = px * -r.dz + pz * r.dx
+  const pull = Math.min(1, 8 * dt)
+  p.x -= -r.dz * lat * pull
+  p.z -= r.dx * lat * pull
+  p.y = heightAt(p.x, p.z, cfg) + r.off
+  p.vx = dx * g.speed
+  p.vz = dz * g.speed
+  p.vy = 0
+  p.skid = 0
+  g.time += dt
+  const ended = (g.sign > 0 && along > r.len) || (g.sign < 0 && along < 0) || g.speed < 1.5
+  if (ended || input.jumpPressed) {
+    const oldH = p.h
+    p.grind = null
+    p.grounded = false
+    p.vy = input.jumpPressed ? 5.5 : 1.2
+    if (Math.hypot(p.vx, p.vz) > 1) p.h = Math.atan2(p.vx, -p.vz)
+    p.yawOff = wrapPi(oldH + p.spin - p.h)
+    p.spin = 0
+    p.flip = 0
+    p.airTime = 0
+    p.grabTime = 0
+    p.grabTimes = {}
+    p.peak = p.y
+    events.push({ type: 'grind', name: g.name, time: g.time, kind: r.kind })
+  }
 }

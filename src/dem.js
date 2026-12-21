@@ -93,14 +93,34 @@ export function demHeight(dem, x, z) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v
 }
 
+// Approximate summit/resort coordinates. region drives the default snow character (see snow.js REGIONS).
 export const PRESETS = [
-  { name: 'Whistler, Canada', lat: 50.0589, lon: -122.9482 },
-  { name: 'Matterhorn, Switzerland', lat: 45.9763, lon: 7.6586 },
-  { name: 'Mont Blanc, France', lat: 45.8326, lon: 6.8652 },
-  { name: 'Mount Fuji, Japan', lat: 35.3606, lon: 138.7274 },
-  { name: 'Niseko, Japan', lat: 42.8528, lon: 140.6417 },
-  { name: 'Mount Hood, USA', lat: 45.3735, lon: -121.6959 },
-  { name: 'Aspen Highlands, USA', lat: 39.1822, lon: -106.8556 },
-  { name: 'Denali, USA', lat: 63.0692, lon: -151.007 },
-  { name: 'Mount Everest, Nepal', lat: 27.9881, lon: 86.925 },
+  { group: 'Japan', region: 'japan', name: 'Niseko Annupuri', lat: 42.8528, lon: 140.6417 },
+  { group: 'Japan', region: 'japan', name: 'Mt Yotei', lat: 42.8269, lon: 140.8114 },
+  { group: 'Japan', region: 'japan', name: 'Hakuba Happo-one', lat: 36.6986, lon: 137.8286 },
+  { group: 'Japan', region: 'japan', name: 'Myoko Kogen', lat: 36.8943, lon: 138.1752 },
+  { group: 'Japan', region: 'japan', name: 'Furano', lat: 43.3447, lon: 142.3856 },
+  { group: 'Japan', region: 'japan', name: 'Nozawa Onsen', lat: 36.923, lon: 138.44 },
+  { group: 'Japan', region: 'japan', name: 'Zao (snow monsters)', lat: 38.1432, lon: 140.4433 },
+  { group: 'Japan', region: 'japan', name: 'Mount Fuji', lat: 35.3606, lon: 138.7274 },
+  { group: 'Alps', region: 'alps', name: 'Matterhorn, Switzerland', lat: 45.9763, lon: 7.6586 },
+  { group: 'Alps', region: 'alps', name: 'Mont Blanc, France', lat: 45.8326, lon: 6.8652 },
+  { group: 'Alps', region: 'alps', name: 'St. Anton, Austria', lat: 47.1293, lon: 10.2686 },
+  { group: 'Alps', region: 'alps', name: 'Verbier, Switzerland', lat: 46.0961, lon: 7.2288 },
+  { group: 'Alps', region: 'alps', name: 'Cortina, Italy', lat: 46.537, lon: 12.1357 },
+  { group: 'North America', region: 'coastal', name: 'Whistler, Canada', lat: 50.0589, lon: -122.9482 },
+  { group: 'North America', region: 'coastal', name: 'Mount Baker, USA', lat: 48.857, lon: -121.6671 },
+  { group: 'North America', region: 'coastal', name: 'Mount Hood, USA', lat: 45.3735, lon: -121.6959 },
+  { group: 'North America', region: 'rockies', name: 'Revelstoke, Canada', lat: 51.0027, lon: -118.163 },
+  { group: 'North America', region: 'rockies', name: 'Banff Sunshine, Canada', lat: 51.0787, lon: -115.7666 },
+  { group: 'North America', region: 'rockies', name: 'Jackson Hole, USA', lat: 43.5872, lon: -110.8479 },
+  { group: 'North America', region: 'rockies', name: 'Alta, USA', lat: 40.5884, lon: -111.6386 },
+  { group: 'North America', region: 'rockies', name: 'Aspen Highlands, USA', lat: 39.1822, lon: -106.8556 },
+  { group: 'North America', region: 'southern', name: 'Mammoth, USA', lat: 37.6308, lon: -119.0326 },
+  { group: 'Big mountains', region: 'alaska', name: 'Denali, USA', lat: 63.0692, lon: -151.007 },
+  { group: 'Big mountains', region: 'alaska', name: 'Thompson Pass (Valdez), USA', lat: 61.1333, lon: -145.7167 },
+  { group: 'Big mountains', region: 'alaska', name: 'Mount Everest, Nepal', lat: 27.9881, lon: 86.925 },
+  { group: 'Southern hemisphere', region: 'southern', name: 'The Remarkables, New Zealand', lat: -45.0494, lon: 168.8187 },
+  { group: 'Southern hemisphere', region: 'southern', name: 'Portillo, Chile', lat: -32.8359, lon: -70.1292 },
 ]
+export const randomPreset = (rnd = Math.random) => PRESETS[Math.floor(rnd() * PRESETS.length)]

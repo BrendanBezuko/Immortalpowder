@@ -1,6 +1,6 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { PRESETS, loadDem, demHeight, isSeaLevel } from './dem.js'
+import { PRESETS, randomPreset, loadDem, demHeight, isSeaLevel } from './dem.js'
 
 // World map picker. Leaflet is bundled, but no map tiles are requested until the player opts in,
 // so by default the game makes no network calls.
@@ -10,6 +10,7 @@ export function setupMap(root, hooks) {
   const status = $('#map-status'), bar = $('#map-bar'), ride = $('#map-ride')
   let map = null, marker = null, pick = null, busy = false
   let rideGen = 0
+  let pending = null
   let readySea = null // { key, dem } after a near-ocean pick, waiting for a second click
 
   const setStatus = (t) => (status.textContent = t)
@@ -23,9 +24,9 @@ export function setupMap(root, hooks) {
     ride.disabled = !pick
     ride.textContent = 'Ride here'
   }
-  function setPick(lat, lon, name) {
+  function setPick(lat, lon, name, region = 'default') {
     lon = ((((lon + 180) % 360) + 360) % 360) - 180
-    pick = { lat, lon, name }
+    pick = { lat, lon, name, region }
     invalidateRide() // drop an in-flight download so it cannot start the previous spot
     if (marker) marker.setLatLng([lat, lon])
     else marker = L.circleMarker([lat, lon], { radius: 9, color: '#ff4d2e', weight: 3, fillOpacity: 0.3 }).addTo(map)
@@ -43,15 +44,23 @@ export function setupMap(root, hooks) {
     map.on('click', (e) => setPick(e.latlng.lat, e.latlng.lng, 'Custom pick'))
     const list = $('#map-presets')
     list.innerHTML = ''
-    for (const p of PRESETS) {
-      const b = document.createElement('button')
-      b.textContent = p.name
-      b.addEventListener('click', () => {
-        map.setView([p.lat, p.lon], 12)
-        setPick(p.lat, p.lon, p.name)
-      })
-      list.appendChild(b)
-    }
+    const sel = document.createElement('select')
+    sel.add(new Option('Jump to a famous mountain…', ''))
+    const groups = {}
+    PRESETS.forEach((p, i) => {
+      const g = (groups[p.group] ||= Object.assign(document.createElement('optgroup'), { label: p.group }))
+      g.appendChild(new Option(p.name, String(i)))
+    })
+    Object.values(groups).forEach((g) => sel.appendChild(g))
+    sel.addEventListener('change', () => {
+      if (sel.value !== '') goTo(PRESETS[Number(sel.value)])
+    })
+    list.appendChild(sel)
+  }
+
+  function goTo(p) {
+    map.setView([p.lat, p.lon], 12)
+    setPick(p.lat, p.lon, p.name, p.region)
   }
 
   async function reveal() {
@@ -68,7 +77,17 @@ export function setupMap(root, hooks) {
 
   $('#map-consent-ok').addEventListener('click', () => {
     sessionStorage.setItem('powder.mapConsent', '1')
-    reveal()
+    reveal().then(() => {
+      if (pending && map) {
+        goTo(pending)
+        pending = null
+        ride.click()
+      }
+    })
+  })
+  $('#map-random').addEventListener('click', () => {
+    if (!map) return
+    goTo(randomPreset())
   })
   $('#map-cancel').addEventListener('click', () => hooks.onClose())
   $('#map-cancel2').addEventListener('click', () => hooks.onClose())
@@ -120,10 +139,18 @@ export function setupMap(root, hooks) {
   })
 
   return {
-    open() {
+    // preset (optional): jump straight to a mountain and start the download; asks consent first if needed
+    async open(preset) {
       root.hidden = false
-      if (sessionStorage.getItem('powder.mapConsent')) reveal()
-      else {
+      pending = preset || null
+      if (sessionStorage.getItem('powder.mapConsent')) {
+        await reveal()
+        if (pending && map) {
+          goTo(pending)
+          pending = null
+          ride.click()
+        }
+      } else {
         consent.hidden = false
         body.hidden = true
       }

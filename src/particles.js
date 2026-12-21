@@ -77,7 +77,8 @@ export class Powder {
     const rx = Math.cos(p.h), rz = Math.sin(p.h)
     const side = Math.sign(p.edge) || ((p.vx * rx + p.vz * rz) >= 0 ? 1 : -1)
     const dnx = p.vx / speed, dnz = p.vz / speed
-    const nSpray = this.count(key + 's', 25 + speed * 5 + p.skid * 140 + Math.abs(p.edge) * 40, dt)
+    const m = p.surfP || { sprayMul: 1, cloudMul: 1, chunky: false }
+    const nSpray = this.count(key + 's', (25 + speed * 5 + p.skid * 140 + Math.abs(p.edge) * 40) * m.sprayMul, dt)
     for (let i = 0; i < nSpray; i++) {
       const out = 2 + Math.random() * (3 + 6 * (0.3 + p.skid))
       this.emit(
@@ -85,10 +86,10 @@ export class Powder {
         -p.vx * 0.12 + rx * side * out + (Math.random() - 0.5) * 1.2,
         1.5 + Math.random() * (2.5 + speed * 0.12),
         -p.vz * 0.12 + rz * side * out + (Math.random() - 0.5) * 1.2,
-        { life: 0.45 + Math.random() * 0.5, s0: 0.25, s1: 0.8 + Math.random() * 0.5, alpha: 0.75, drag: 1.4, grav: 7 }
+        m.chunky ? { life: 0.35 + Math.random() * 0.3, s0: 0.35, s1: 0.7, alpha: 0.9, drag: 0.9, grav: 11 } : { life: 0.45 + Math.random() * 0.5, s0: 0.25, s1: 0.8 + Math.random() * 0.5, alpha: 0.75 * Math.min(1, 0.4 + m.sprayMul), drag: 1.4, grav: 7 }
       )
     }
-    const nCloud = this.count(key + 'c', speed * 1.2 + p.skid * 30, dt)
+    const nCloud = this.count(key + 'c', (speed * 1.2 + p.skid * 30) * m.cloudMul, dt)
     for (let i = 0; i < nCloud; i++) {
       this.emit(
         p.x - dnx * 0.6 + (Math.random() - 0.5) * 0.6, p.y + 0.25, p.z - dnz * 0.6 + (Math.random() - 0.5) * 0.6,
@@ -140,7 +141,16 @@ export class Snowfall {
     for (let i = 0; i < FLAKES; i++) this.pos.set([(Math.random() - 0.5) * BOX, Math.random() * 30, (Math.random() - 0.5) * BOX], i * 3)
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3))
-    this.mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.2, transparent: true, opacity: 0.85, depthWrite: false })
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = 32
+    const cx = cv.getContext('2d')
+    const gr = cx.createRadialGradient(16, 16, 0, 16, 16, 16)
+    gr.addColorStop(0, 'rgba(255,255,255,1)')
+    gr.addColorStop(0.5, 'rgba(255,255,255,0.7)')
+    gr.addColorStop(1, 'rgba(255,255,255,0)')
+    cx.fillStyle = gr
+    cx.fillRect(0, 0, 32, 32)
+    this.mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.12, map: new THREE.CanvasTexture(cv), alphaTest: 0.02, transparent: true, opacity: 0.85, depthWrite: false })
     this.points = new THREE.Points(g, this.mat)
     this.points.frustumCulled = false
     scene.add(this.points)
@@ -150,7 +160,7 @@ export class Snowfall {
     this.points.visible = amount > 0.01
     if (!this.points.visible) return
     this.points.geometry.setDrawRange(0, Math.floor(FLAKES * Math.min(1, amount)))
-    this.mat.size = 0.16 + 0.12 * amount
+    this.mat.size = 0.08 + 0.07 * amount
     const p = this.pos
     const t = performance.now() * 0.0004
     for (let i = 0; i < FLAKES; i++) {

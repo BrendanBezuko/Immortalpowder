@@ -77,18 +77,57 @@ export function makeRockGeometry() {
   return g
 }
 
-function boardGeometry(len = 1.9, wid = 0.28) {
-  const a = wid / 2, b = len / 2, n = 4
-  const shape = new THREE.Shape()
-  for (let i = 0; i <= 56; i++) {
-    const t = (i / 56) * Math.PI * 2
-    const cx = Math.cos(t), sy = Math.sin(t)
-    const x = a * Math.sign(cx) * Math.abs(cx) ** (2 / n)
-    const y = b * Math.sign(sy) * Math.abs(sy) ** (2 / n)
-    i === 0 ? shape.moveTo(x, y) : shape.lineTo(x, y)
+// A real snowboard outline: wide tips, narrower waist (sidecut), tapered rounded nose/tail,
+// and rocker-camber profile with upturned tips. Lofted from cross-sections along the length.
+function boardGeometry(len = 1.58, waist = 0.25, tip = 0.292) {
+  const N = 48, M = 7 // along length, across width
+  const half = len / 2
+  const widthAt = (u) => { // u in -1..1 along the board
+    const a = Math.abs(u)
+    const sidecut = waist / 2 + (tip - waist) / 2 * Math.pow(a, 2.2)
+    const round = a > 0.88 ? Math.sqrt(Math.max(0, 1 - Math.pow((a - 0.88) / 0.12, 2))) : 1
+    return sidecut * (0.18 + 0.82 * round)
   }
-  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2, curveSegments: 4 })
-  g.rotateX(-Math.PI / 2)
+  const heightAt = (u) => { // camber in the middle, tips rolled up
+    const a = Math.abs(u)
+    return a < 0.72 ? 0.012 * Math.cos((a / 0.72) * Math.PI / 2) : 0.012 * 0 + 0.17 * Math.pow((a - 0.72) / 0.28, 2.2) * 0.35
+  }
+  const pos = [], idx = []
+  const T = 0.028
+  for (let k = 0; k < 2; k++) // 0 = top, 1 = base
+    for (let i = 0; i <= N; i++) {
+      const u = (i / N) * 2 - 1
+      for (let m = 0; m <= M; m++) {
+        const v = (m / M) * 2 - 1
+        const x = v * widthAt(u)
+        const edgeRoll = Math.pow(Math.abs(v), 3) * 0.012
+        const y = heightAt(u) + (k === 0 ? T - edgeRoll : 0)
+        pos.push(x, y, u * half)
+      }
+    }
+  const row = M + 1
+  const layer = (N + 1) * row
+  const quad = (a, b, c, d, flip) => (flip ? idx.push(a, c, b, b, c, d) : idx.push(a, b, c, b, d, c))
+  for (let k = 0; k < 2; k++)
+    for (let i = 0; i < N; i++)
+      for (let m = 0; m < M; m++) {
+        const a = k * layer + i * row + m
+        quad(a, a + 1, a + row, a + row + 1, k === 1)
+      }
+  for (const m of [0, M]) // side walls
+    for (let i = 0; i < N; i++) {
+      const t0 = i * row + m, t1 = (i + 1) * row + m
+      quad(t0, t1, t0 + layer, t1 + layer, m === 0)
+    }
+  for (const i of [0, N]) // nose / tail caps
+    for (let m = 0; m < M; m++) {
+      const t0 = i * row + m
+      quad(t0, t0 + 1, t0 + layer, t0 + 1 + layer, i === N)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
   g.translate(0, -0.02, 0)
   return g
 }
@@ -97,13 +136,16 @@ const BOARD_GEO = boardGeometry()
 export function makeBoard(boardMat, accentMat) {
   const g = new THREE.Group()
   const deck = new THREE.Mesh(BOARD_GEO, boardMat)
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.006, 1.55), accentMat)
-  stripe.position.y = 0.032
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.004, 1.1), accentMat)
+  stripe.position.y = 0.012
   const dark = new THREE.MeshLambertMaterial({ color: 0x1d2330 })
-  for (const z of [-0.38, 0.38]) {
-    const bind = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.2), dark)
-    bind.position.set(0, 0.05, z)
-    g.add(bind)
+  for (const z of [-0.3, 0.3]) { // binding: base plate, heel cup and highback
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.025, 0.2), dark)
+    plate.position.set(0, 0.026, z)
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.2, 0.025), dark)
+    back.position.set(0, 0.13, z + 0.1)
+    back.rotation.x = -0.25
+    g.add(plate, back)
   }
   g.add(deck, stripe)
   deck.castShadow = true
@@ -114,11 +156,12 @@ export function makeBoard(boardMat, accentMat) {
 export function makeFirstPersonRig(boardMat, accentMat) {
   const rig = new THREE.Group()
   const board = makeBoard(boardMat, accentMat)
+  board.rotation.y = 1.25
   rig.add(board)
   const boot = new THREE.MeshLambertMaterial({ color: 0x20242c })
-  for (const z of [-0.38, 0.38]) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.16), boot)
-    b.position.set(0, 0.17, z)
+  for (const z of [-0.3, 0.3]) { // boots sit across the board
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.32), boot)
+    b.position.set(0, 0.14, z)
     board.add(b)
   }
   const glove = new THREE.MeshLambertMaterial({ color: 0x1b1b1f })
@@ -300,5 +343,23 @@ export function makeAspenGeometry() {
     clump.translate(Math.cos(i * 2.4) * -1.1 * (0.7 + (i % 2) * 0.3) * -1, 3.7 + i * 0.6, Math.sin(i * 2.4) * 1.1)
     parts.push(paint(clump, (c) => c.set(0xf6faff)))
   }
+  return merge(parts)
+}
+
+// Snow monster (juhyo): a conifer completely plastered in rime and snow.
+export function makeJuhyoGeometry() {
+  const parts = []
+  const rimeStops = [[0, 0, 2.3, 1.7], [0.1, 1.9, 1.9, 1.4], [-0.1, 3.5, 1.5, 1.2], [0.1, 4.8, 1.1, 1.0], [0, 5.8, 0.65, 0.8]]
+  rimeStops.forEach(([ox, y, r, h], i) => {
+    const g = new THREE.IcosahedronGeometry(r, 2)
+    const p = g.attributes.position
+    for (let v = 0; v < p.count; v++) {
+      const k = 0.85 + hash(Math.round(p.getX(v) * 6) + i, Math.round(p.getY(v) * 6 + p.getZ(v) * 4)) * 0.3
+      p.setXYZ(v, p.getX(v) * k, p.getY(v) * k * (h / r) * 0.85, p.getZ(v) * k)
+    }
+    g.translate(ox, y + 0.9, 0)
+    g.computeVertexNormals()
+    parts.push(paint(g, (c, x, yy) => c.set(0xf3f8ff).lerp(new THREE.Color(0xb9d0ea), Math.max(0, 0.5 - (yy - y) * 0.4) * 0.5)))
+  })
   return merge(parts)
 }

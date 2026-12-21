@@ -1,5 +1,6 @@
 // Pure, deterministic terrain + tree functions (no three.js) so they are unit-testable.
 import { demHeight } from './dem.js'
+import { featureAdd, parkRelief } from './features.js'
 
 export function hash2(x, z, seed) {
   let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041)) | 0
@@ -39,9 +40,9 @@ export function heightAt(x, z, c) {
   if (c.dem) {
     const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
     const rough = (fbm(x * 0.05, z * 0.05, c.seed + 7, 2) - 0.5) * c.bumpiness * 0.6
-    return demHeight(c.dem, x, z) * (c.relief ?? 1) + fine + rough
+    return demHeight(c.dem, x, z) * (c.relief ?? 1) + fine + rough + featureAdd(x, z, c)
   }
-  const base = z * c.slope
+  const base = z * c.slope + parkRelief(z, c)
   const rolling = (fbm(x * 0.02, z * 0.02, c.seed, 4) - 0.5) * c.bumpiness * 5
   const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
   let ledge = 0
@@ -54,7 +55,7 @@ export function heightAt(x, z, c) {
     const kk = Math.max(k, 0)
     ledge = -c.cliffs * 11 * (kk + (k >= 0 ? smoothstep(0.9, 0.935, frac) : 0))
   }
-  return base + rolling + fine + ledge
+  return base + rolling + fine + ledge + featureAdd(x, z, c)
 }
 
 export function gradAt(x, z, c) {
@@ -75,14 +76,16 @@ export function treeInCell(ix, iz, c) {
   if (x * x + z * z < CLEAR_START * CLEAR_START) return null
   let local = c.treeDensity * (0.35 + 1.3 * fbm(x * 0.012 + 9, z * 0.012, c.seed + 11, 2))
   const r = hash2(ix, iz, c.seed + 5)
-  let kind = r < 0.55 ? 0 : r < 0.85 ? 1 : 2 // 0 pine, 1 spruce, 2 aspen
+  let kind = r < 0.55 ? 0 : r < 0.85 ? 1 : 2 // 0 pine, 1 spruce, 2 aspen/birch, 3 snow monster
+  if (c.region === 'japan') kind = r < 0.15 ? 0 : r < 0.25 ? 1 : r < 0.85 ? 2 : 3 // birch forests + juhyo
   if (c.dem) {
     const y = heightAt(x, z, c)
+    if (kind === 3 && y < 900) kind = 2
     const room = (c.dem.treeline - y) / 500 // thin out toward the tree line, none above
     if (room <= 0) return null
     local *= Math.min(1, room)
-    if (y > c.dem.treeline - 400) kind = 1
-  }
+    if (y > c.dem.treeline - 400 && kind !== 3) kind = 1
+  } else if (kind === 3) kind = 2
   if (hash2(ix, iz, c.seed + 1) > local) return null
   return { x, z, s: 0.8 + hash2(ix, iz, c.seed + 4) * 0.7, kind }
 }

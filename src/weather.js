@@ -71,6 +71,14 @@ export class Weather {
     this.hold = 60 + this.rnd() * 90
   }
 
+  // jump straight to a weather type (used for regional defaults like snowy Japan)
+  forceType(type) {
+    if (!TYPES[type]) return
+    this.cur = this.next = type
+    this.t = 1
+    this.hold = 60 + this.rnd() * 90
+  }
+
   nearest() {
     return this.t >= 0.5 ? this.next : this.cur
   }
