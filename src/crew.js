@@ -57,7 +57,6 @@ export class Crew {
       m.position.y = heightAt(m.position.x, m.position.z, this.cfg)
       const dx = m.position.x - px, dz = m.position.z - pz
       if (dx * dx + dz * dz > 1e-6) m.rotation.y = Math.atan2(-dx, -dz)
-      m.rotation.z = Math.sin(this.t * 1.7 + r.phase) * 0.12
       r.tracks.mesh.visible = this.cfg.tracks > 0
       r.tracks.add(m.position.x, m.position.z, Math.cos(m.rotation.y), -Math.sin(m.rotation.y), 0.14, this.cfg)
     }

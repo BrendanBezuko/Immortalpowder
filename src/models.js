@@ -116,21 +116,17 @@ export function makeFirstPersonRig(boardMat, accentMat) {
   const board = makeBoard(boardMat, accentMat)
   rig.add(board)
   const boot = new THREE.MeshLambertMaterial({ color: 0x20242c })
-  const pants = new THREE.MeshLambertMaterial({ color: 0x27344f })
   for (const z of [-0.38, 0.38]) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.16), boot)
     b.position.set(0, 0.17, z)
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.9, 8), pants)
-    leg.position.set(0, 0.62, z * 0.9 + 0.1)
-    leg.rotation.x = -0.35
-    board.add(b, leg)
+    board.add(b)
   }
   const glove = new THREE.MeshLambertMaterial({ color: 0x1b1b1f })
   const sleeve = new THREE.MeshLambertMaterial({ color: 0xd9412a })
   const hands = new THREE.Group()
   for (const s of [-1, 1]) {
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), glove)
-    hand.scale.set(1, 0.8, 1.3)
+    hand.scale.set(0.8, 0.65, 1.1)
     hand.position.set(s * 0.5, -0.62, -0.85)
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.8, 8), sleeve)
     arm.position.set(s * 0.55, -0.7, -0.42)
@@ -155,7 +151,6 @@ export function makeRider(jacketColor, boardColor) {
 
   const body = new THREE.Group()
   body.rotation.y = Math.PI / 2 // sideways stance
-  body.rotation.x = 0.18 // crouch lean
   body.position.y = 0.2
   const add = (m, x, y, z) => {
     m.position.set(x, y, z)
