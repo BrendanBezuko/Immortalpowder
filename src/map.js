@@ -9,6 +9,7 @@ export function setupMap(root, hooks) {
   const consent = $('#map-consent'), body = $('#map-body'), canvas = $('#map-canvas')
   const status = $('#map-status'), bar = $('#map-bar'), ride = $('#map-ride')
   let map = null, marker = null, pick = null, busy = false
+  const pins = []
   let rideGen = 0
   let pending = null
   let readySea = null // { key, dem } after a near-ocean pick, waiting for a second click
@@ -22,7 +23,7 @@ export function setupMap(root, hooks) {
     bar.hidden = true
     bar.value = 0
     ride.disabled = !pick
-    ride.textContent = 'Ride here'
+    ride.textContent = 'Drop in here'
   }
   function setPick(lat, lon, name, region = 'default') {
     lon = ((((lon + 180) % 360) + 360) % 360) - 180
@@ -31,6 +32,8 @@ export function setupMap(root, hooks) {
     if (marker) marker.setLatLng([lat, lon])
     else marker = L.circleMarker([lat, lon], { radius: 9, color: '#ff4d2e', weight: 3, fillOpacity: 0.3 }).addTo(map)
     ride.disabled = false
+    pins.forEach((m, i) => m.getElement()?.firstChild?.classList.toggle('sel', PRESETS[i].name === name))
+    root.querySelectorAll('#map-presets button').forEach((b) => b.classList.toggle('on', b.textContent === name))
     setStatus(`${name}  (${lat.toFixed(4)}, ${lon.toFixed(4)})`)
   }
 
@@ -42,24 +45,36 @@ export function setupMap(root, hooks) {
       attribution: 'Map data © OpenStreetMap contributors, SRTM | Style © OpenTopoMap (CC-BY-SA) | Elevation: Terrain Tiles (AWS Open Data)',
     }).addTo(map)
     map.on('click', (e) => setPick(e.latlng.lat, e.latlng.lng, 'Custom pick'))
+    map.fitBounds(L.latLngBounds(PRESETS.map((p) => [p.lat, p.lon])).pad(0.1))
+    // a pin for every preset, plus grouped quick-pick chips in the sidebar
+    PRESETS.forEach((p) => {
+      const m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [18, 18], iconAnchor: [9, 18] }) })
+        .addTo(map)
+        .bindTooltip(p.name, { direction: 'top', offset: [0, -16] })
+      m.on('click', () => goTo(p))
+      pins.push(m)
+    })
     const list = $('#map-presets')
     list.innerHTML = ''
-    const sel = document.createElement('select')
-    sel.add(new Option('Jump to a famous mountain…', ''))
     const groups = {}
-    PRESETS.forEach((p, i) => {
-      const g = (groups[p.group] ||= Object.assign(document.createElement('optgroup'), { label: p.group }))
-      g.appendChild(new Option(p.name, String(i)))
+    PRESETS.forEach((p) => {
+      if (!groups[p.group]) {
+        const h = document.createElement('h3')
+        h.textContent = p.group
+        const chips = document.createElement('div')
+        chips.className = 'chips'
+        list.append(h, chips)
+        groups[p.group] = chips
+      }
+      const b = document.createElement('button')
+      b.textContent = p.name
+      b.addEventListener('click', () => goTo(p))
+      groups[p.group].appendChild(b)
     })
-    Object.values(groups).forEach((g) => sel.appendChild(g))
-    sel.addEventListener('change', () => {
-      if (sel.value !== '') goTo(PRESETS[Number(sel.value)])
-    })
-    list.appendChild(sel)
   }
 
   function goTo(p) {
-    map.setView([p.lat, p.lon], 12)
+    map.setView([p.lat, p.lon], 11)
     setPick(p.lat, p.lon, p.name, p.region)
   }
 
@@ -91,6 +106,8 @@ export function setupMap(root, hooks) {
   })
   $('#map-cancel').addEventListener('click', () => hooks.onClose())
   $('#map-cancel2').addEventListener('click', () => hooks.onClose())
+  $('#map-settings').addEventListener('click', () => hooks.onSettings && hooks.onSettings())
+  $('#map-dice').addEventListener('click', () => hooks.onDice && hooks.onDice())
   $('#map-procedural').addEventListener('click', () => {
     invalidateRide()
     hooks.onProcedural()
@@ -100,7 +117,7 @@ export function setupMap(root, hooks) {
     if (readySea && readySea.key === pickKey()) {
       const dem = readySea.dem
       readySea = null
-      ride.textContent = 'Ride here'
+      ride.textContent = 'Drop in here'
       hooks.onRide(dem, pick)
       return
     }

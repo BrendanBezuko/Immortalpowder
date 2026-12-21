@@ -9,6 +9,7 @@ import { Crew } from './crew.js'
 import { Sound } from './audio.js'
 import { Powder, Snowfall } from './particles.js'
 import { Weather, TYPES } from './weather.js'
+import { FarTerrain } from './far.js'
 import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS } from './snow.js'
 import { PRESETS } from './dem.js'
@@ -64,6 +65,7 @@ for (const g of [rig, hands]) g.traverse((o) => {
 })
 
 const world = new World(scene)
+const far = new FarTerrain(scene)
 const crew = new Crew(scene)
 const powder = new Powder(scene)
 crew.powder = powder
@@ -101,6 +103,11 @@ function applyLive() {
 
 function newRun() {
   world.rebuild(cfg)
+  far.rebuild(cfg)
+  camera.near = cfg.dem ? 0.3 : 0.1
+  camera.far = cfg.dem ? 24000 : 600
+  camera.updateProjectionMatrix()
+  skyDome.peaks.visible = !cfg.dem // real ridgelines replace the fake peak ring
   player = createPlayer(cfg)
   world.update(player.x, player.z, Infinity)
   crew.rebuild(cfg)
@@ -284,9 +291,8 @@ const panel = buildSettings(settingsEl, cfg, {
 })
 let resumeState = 'playing'
 function toggleSettings(force) {
-  if (state === 'map') return
   const open = force ?? settingsEl.hidden
-  if (state === 'menu') {
+  if (state === 'menu' || state === 'map') {
     settingsEl.hidden = !open
     if (!open) {
       panel.apply()
@@ -310,10 +316,9 @@ function goToMenu() {
   state = 'menu'
   jumpPressed = false
   keys.clear()
-  $('menu').hidden = false
   $('hud').hidden = true
   toggleSettings(false)
-  refreshMenu()
+  openMap() // the map is the home screen
 }
 $('to-menu').addEventListener('click', goToMenu)
 $('resume').addEventListener('click', () => {
@@ -332,6 +337,8 @@ $('start').addEventListener('click', startGame)
 let cameFrom = 'menu'
 const mapUI = setupMap($('map'), {
   onClose: () => closeMap(),
+  onSettings: () => toggleSettings(true),
+  onDice: () => rollDice(true),
   onProcedural: () => {
     cfg.dem = null
     newRun()
@@ -357,7 +364,10 @@ function closeMap(ride = false) {
   if (ride) {
     if (cameFrom === 'menu') startGame()
     else state = 'playing'
-  } else state = cameFrom
+  } else {
+    state = cameFrom
+    if (cameFrom === 'menu') $('menu').hidden = false
+  }
 }
 $('open-map').addEventListener('click', () => openMap())
 
@@ -384,7 +394,7 @@ function refreshMenu() {
   const cond = (CONDITIONS[cfg.conditions] || CONDITIONS.auto).label
   const wx = cfg.weatherMode === 'dynamic' ? 'Dynamic weather' : TYPES[cfg.weatherMode]?.label
   $('summary').innerHTML = `🏔 <b>${mt}</b><br />❄ ${cfg.dem && cfg.conditions === 'auto' ? 'Real-region snow' : cond} &nbsp;·&nbsp; ☁ ${wx} &nbsp;·&nbsp; 🕒 ${clock(cfg.timeOfDay)}`
-  document.querySelectorAll('#swatches button').forEach((b) => b.classList.toggle('on', b.dataset.c.toLowerCase() === String(cfg.boardColor).toLowerCase()))
+  document.querySelectorAll('#swatches button, #map-swatches button').forEach((b) => b.classList.toggle('on', b.dataset.c.toLowerCase() === String(cfg.boardColor).toLowerCase()))
 }
 mountainSel.addEventListener('change', () => {
   const v = mountainSel.value
@@ -395,6 +405,14 @@ mountainSel.addEventListener('change', () => {
   } else if (v !== 'custom') openMap(PRESETS[Number(v)])
 })
 const quick = buildQuick($('quick'), ['conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
+  if (key === 'timeOfDay') hour = cfg.timeOfDay
+  if (key === 'weatherMode') weather.setMode(cfg.weatherMode)
+  if (restart) newRun()
+  applyLive()
+  refreshMenu()
+})
+const mapQuick = buildQuick($('map-quick'), ['conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
+  quick.refresh()
   if (key === 'timeOfDay') hour = cfg.timeOfDay
   if (key === 'weatherMode') weather.setMode(cfg.weatherMode)
   if (restart) newRun()
@@ -413,12 +431,16 @@ for (const c of ['#ff4d2e', '#2e86ff', '#ffd23f', '#23c16b', '#b04dff', '#14161c
     refreshMenu()
   })
   $('swatches').appendChild(b)
+  const b2 = b.cloneNode()
+  b2.addEventListener('click', () => b.click())
+  $('map-swatches').appendChild(b2)
 }
-$('dice').addEventListener('click', () => {
-  const b = $('dice')
-  b.classList.remove('rolling')
-  void b.offsetWidth
-  b.classList.add('rolling')
+function rollDice(startNow = false) {
+  for (const b of [$('dice'), $('map-dice')]) {
+    b.classList.remove('rolling')
+    void b.offsetWidth
+    b.classList.add('rolling')
+  }
   const r = (lo, hi) => lo + Math.random() * (hi - lo)
   const pick = (a) => a[Math.floor(Math.random() * a.length)]
   cfg.dem = null
@@ -435,10 +457,15 @@ $('dice').addEventListener('click', () => {
   saveConfig(cfg)
   newRun()
   quick.refresh()
+  mapQuick.refresh()
   refreshMenu()
-})
+  if (startNow) closeMap(true) // dice from the map starts the run right away
+}
+$('dice').addEventListener('click', () => rollDice(false))
 $('open-settings').addEventListener('click', () => toggleSettings(true))
 refreshMenu()
+$('menu').hidden = true
+openMap() // the map is the home screen
 
 // ---------- main loop ----------
 function resize() {
@@ -454,6 +481,7 @@ const clockT = new THREE.Timer()
 clockT.connect(document)
 let t = 0
 const tmpC = new THREE.Color()
+const tmpV = new THREE.Vector3()
 function frame(now) {
   requestAnimationFrame(frame)
   clockT.update(now)
@@ -530,6 +558,7 @@ function frame(now) {
   hemi.intensity = sky.hi * (1 + (1 - wx.light) * 0.2)
   sun.color.setRGB(...sky.sun, THREE.SRGBColorSpace)
   sun.intensity = sky.si * wx.light
+  if (far.active) far.update(scene.fog.color, wx.fogFar, tmpV.set(light.dir[0], light.dir[1], light.dir[2]), Math.min(1.3, 0.25 + sky.si * wx.light * 0.55))
   const bright = Math.min(1, sky.hi / 1.5) * (0.55 + 0.45 * wx.light)
   powder.setTint(0.55 + 0.45 * bright, 0.58 + 0.42 * bright, 0.64 + 0.36 * bright)
   sun.target.position.set(p.x, p.y, p.z)

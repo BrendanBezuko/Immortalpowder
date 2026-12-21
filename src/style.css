@@ -86,3 +86,30 @@ details summary { cursor: pointer; padding: 4px 0; color: #8fb4dd; }
 #menu small { opacity: .6; font-size: 12px; }
 #snow { opacity: .85; font-size: 13px; }
 @media (max-width: 800px) { .menu-grid { grid-template-columns: 1fr; } .menu-shell header h1 { font-size: 38px; } }
+
+/* ----- map as home screen ----- */
+#map { background: radial-gradient(ellipse at 50% 30%, rgba(11,22,38,.25), rgba(6,12,22,.7)); }
+#map-body { background: #0b1626; }
+#map-consent { margin: 12vh auto 0; max-width: 520px; text-align: center; }
+#map-consent h1 { margin: 0 0 4px; font-size: 40px; }
+#map-body { flex-direction: row !important; }
+#map-side { width: 330px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: linear-gradient(180deg, #0c1a2e, #08111f); overflow-y: auto; z-index: 500; box-shadow: 4px 0 24px rgba(0,0,0,.45); text-align: left; }
+#map-side header h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
+#map-side header p { margin: 2px 0 0; font-size: 13px; opacity: .7; }
+#map-side .grow { flex: 1; min-height: 6px; }
+#map-side h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: #8fb4dd; }
+#map-presets { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; padding-right: 4px; }
+#map-presets h3 { margin: 6px 0 2px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; opacity: .6; }
+#map-presets .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+#map-presets button { padding: 4px 9px; font-size: 12px; background: #ffffff14; border: 1px solid #ffffff22; border-radius: 999px; }
+#map-presets button.on { background: #ff4d2e; border-color: #ff4d2e; }
+.side-block { background: #ffffff0a; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+#map-actions { display: flex; flex-direction: column; gap: 6px; }
+#map-actions button, #map-side > button, .side-block > button { width: 100%; text-align: left; }
+#map-ride { text-align: center !important; font-size: 18px; font-weight: 800; padding: 13px; }
+#map-status { font-size: 12px; opacity: .85; min-height: 30px; }
+#map-canvas { flex: 1; }
+.pin { width: 18px; height: 18px; border-radius: 50% 50% 50% 0; background: #ff4d2e; border: 2px solid #fff; transform: rotate(-45deg); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.pin.sel { background: #ffd23f; transform: rotate(-45deg) scale(1.3); }
+#settings.overlay { z-index: 900; }
+#map .leaflet-container { background: #0b1626; }
