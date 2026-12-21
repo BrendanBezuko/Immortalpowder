@@ -1,12 +1,12 @@
 // All tweakable game settings live here. The settings panel (press O) is generated from SCHEMA.
 export const DEFAULTS = {
   seed: 7,
+  relief: 1,
   slope: 0.42,
   bumpiness: 4,
   cliffs: 0.6,
   treeDensity: 0.3,
   snowColor: '#f4f8ff',
-  skyColor: '#a9c7e8',
   boardColor: '#ff4d2e',
   boardAccent: '#ffffff',
   gravity: 18,
@@ -17,6 +17,10 @@ export const DEFAULTS = {
   crewChatter: 0.5,
   fov: 80,
   fovKick: 0.5,
+  timeOfDay: 10,
+  dayLength: 6,
+  headlamp: 0.6,
+  rumble: 0.7,
   snowfall: 0.6,
   volume: 0.5,
 }
@@ -29,8 +33,8 @@ export const SCHEMA = [
   { key: 'bumpiness', label: 'Bumpiness', type: 'range', min: 0, max: 10, step: 0.5, restart: true },
   { key: 'cliffs', label: 'Cliff drop height', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
   { key: 'treeDensity', label: 'Tree density', type: 'range', min: 0, max: 0.8, step: 0.02, restart: true },
+  { key: 'relief', label: 'Real-terrain relief x', type: 'range', min: 0.5, max: 1.5, step: 0.05, restart: true },
   { key: 'snowColor', label: 'Snow tint', type: 'color', restart: true },
-  { key: 'skyColor', label: 'Sky / fog', type: 'color' },
   { group: 'Board & rider' },
   { key: 'boardColor', label: 'Board color', type: 'color' },
   { key: 'boardAccent', label: 'Board accent', type: 'color' },
@@ -41,11 +45,16 @@ export const SCHEMA = [
   { key: 'crewCount', label: 'Crew size', type: 'range', min: 0, max: 6, step: 1, restart: true },
   { key: 'crewColor', label: 'Crew jackets', type: 'color' },
   { key: 'crewChatter', label: 'Crew chatter', type: 'range', min: 0, max: 1, step: 0.05 },
+  { group: 'Time of day' },
+  { key: 'timeOfDay', label: 'Start hour', type: 'range', min: 0, max: 24, step: 0.25 },
+  { key: 'dayLength', label: 'Day length (min, 0 = frozen)', type: 'range', min: 0, max: 20, step: 1 },
+  { key: 'headlamp', label: 'Night headlamp', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'View & sound' },
   { key: 'fov', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1 },
   { key: 'fovKick', label: 'Speed FOV kick', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'snowfall', label: 'Snowfall', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'volume', label: 'Volume', type: 'range', min: 0, max: 1, step: 0.05 },
+  { key: 'rumble', label: 'Gamepad rumble', type: 'range', min: 0, max: 1, step: 0.05 },
 ]
 
 const KEY = 'powder.settings.v1'
@@ -61,7 +70,8 @@ export function loadConfig() {
 
 export function saveConfig(cfg) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(cfg))
+    const { dem, ...plain } = cfg // never persist the big elevation grid
+    localStorage.setItem(KEY, JSON.stringify(plain))
   } catch {
     /* storage unavailable: settings just won't persist */
   }

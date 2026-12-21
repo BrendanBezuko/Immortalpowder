@@ -10,12 +10,12 @@
     <canvas id="game"></canvas>
 
     <div id="hud" hidden>
-      <div class="stat tl"><b id="speed">0</b> km/h<br /><span id="dist">0</span> m</div>
+      <div class="stat tl"><b id="speed">0</b> km/h<br /><span id="dist">0</span> m<br /><span id="place"></span><br /><span id="clock"></span></div>
       <div class="stat tr">Score <b id="score">0</b><br /><span id="best">Best 0</span><br /><span id="combo"></span></div>
       <div id="trick"></div>
       <div id="chat"></div>
       <div id="vignette"></div>
-      <div class="hint">A/D steer · W tuck · S brake · Space jump / hold to grab · Q/E spin · P pause · R restart · M mute · O settings</div>
+      <div class="hint">A/D steer · W tuck · S brake · Space jump / hold to grab · Q/E spin · P pause · G map · R restart · M mute · O settings · gamepad supported</div>
     </div>
 
     <div id="menu" class="overlay">
@@ -27,6 +27,7 @@
         <li><kbd>R</kbd> restart &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>O</kbd> settings</li>
       </ul>
       <button id="start">Drop in</button>
+      <button id="open-map" class="alt">🌍 Pick a real mountain</button>
       <small>Privacy: no accounts, no tracking, no network calls. Sounds are synthesized, never recorded. Settings and best score stay in your browser.</small>
     </div>
 
@@ -38,6 +39,27 @@
         <button id="reset-defaults">Reset defaults</button>
       </div>
     </aside>
+
+    <section id="map" class="overlay full" hidden>
+      <div id="map-consent" class="card">
+        <h2>Ride any mountain on Earth</h2>
+        <p>Opening the map downloads map tiles from <b>opentopomap.org</b> and elevation tiles from <b>AWS Open Data</b>. Those servers see which area you view (like any web map). Nothing else is sent: no account, no analytics.</p>
+        <button id="map-consent-ok">Load map</button>
+        <button id="map-cancel" class="alt">Not now</button>
+      </div>
+      <div id="map-body" hidden>
+        <div id="map-top">
+          <div id="map-presets"></div>
+          <div class="grow"></div>
+          <span id="map-status">Click anywhere on the map, or choose a preset.</span>
+          <progress id="map-bar" max="1" value="0" hidden></progress>
+          <button id="map-ride" disabled>Ride here</button>
+          <button id="map-procedural" class="alt">Generated mountain</button>
+          <button id="map-cancel2" class="alt">Close</button>
+        </div>
+        <div id="map-canvas"></div>
+      </div>
+    </section>
 
     <script type="module" src="/src/main.js"></script>
   </body>

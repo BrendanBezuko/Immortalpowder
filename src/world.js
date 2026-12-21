@@ -1,11 +1,12 @@
 import * as THREE from 'three'
-import { heightAt, gradAt, treesInRect } from './terrain.js'
+import { heightAt, gradAt, treesInRect, rocksInRect } from './terrain.js'
+import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry } from './models.js'
 
 const CHUNK = 40
 const SEGS = 32
-const RADIUS = 3
-const TREE_CAP = 3500
-const TREE_RANGE = 135
+const RADIUS = 4
+const CAP = 2500
+const RANGE = 140
 
 export class World {
   constructor(scene) {
@@ -13,26 +14,21 @@ export class World {
     scene.add(this.group)
     this.chunks = new Map()
     this.cfg = null
-
-    const trunkGeo = new THREE.CylinderGeometry(0.3, 0.45, 1.8, 6)
-    trunkGeo.translate(0, 0.9, 0)
-    const leafGeo = new THREE.ConeGeometry(2.3, 6.5, 8)
-    leafGeo.translate(0, 3.25 + 1.4, 0)
-    const capGeo = new THREE.ConeGeometry(1.35, 3.2, 8)
-    capGeo.translate(0, 5.3 + 1.4, 0)
-    const mk = (g, color) => {
-      const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color }), TREE_CAP)
+    this.treeCenter = null
+    const mk = (geo, cap = CAP) => {
+      const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), cap)
       m.count = 0
       m.frustumCulled = false
+      m.castShadow = true
+      m.receiveShadow = true
       this.group.add(m)
       return m
     }
-    this.trunks = mk(trunkGeo, 0x5a4030)
-    this.leaves = mk(leafGeo, 0x2f5d46)
-    this.caps = mk(capGeo, 0xf2f7ff)
-    this.treeCenter = null
+    this.kinds = [mk(makePineGeometry()), mk(makeSpruceGeometry()), mk(makeAspenGeometry())]
+    this.rocks = mk(makeRockGeometry(), 1500)
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true })
     this.tmp = new THREE.Object3D()
+    this.color = new THREE.Color()
   }
 
   rebuild(cfg) {
@@ -55,6 +51,7 @@ export class World {
     const col = new Float32Array(n * n * 3)
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x6f747c)
+    const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
     const c = new THREE.Color()
     let i = 0
     for (let j = 0; j < n; j++)
@@ -66,8 +63,13 @@ export class World {
         const il = 1 / Math.hypot(gx, 1, gz)
         pos.set([x, y, z], i)
         nor.set([-gx * il, il, -gz * il], i)
-        const steep = Math.min(1, Math.max(0, ((1 - il) - 0.2) / 0.2))
-        c.copy(snow).lerp(rock, steep)
+        const steep = Math.min(1, Math.max(0, (1 - il - 0.2) / 0.2))
+        c.copy(snow)
+        if (cfg.dem) {
+          const low = Math.min(1, Math.max(0, (cfg.dem.treeline - 500 - y) / 600))
+          c.lerp(forest, low * 0.55 * (0.6 + 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13)))
+        }
+        c.lerp(rock, steep)
         const v = 0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)
         col.set([c.r * v, c.g * v, c.b * v], i)
         i += 3
@@ -85,11 +87,11 @@ export class World {
     g.setIndex(idx)
     g.computeBoundingSphere()
     const mesh = new THREE.Mesh(g, this.mat)
+    mesh.receiveShadow = true
     this.group.add(mesh)
     return mesh
   }
 
-  // budget = max new chunks this frame (Infinity for the initial load)
   update(px, pz, budget = 3) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK)
     const want = []
@@ -111,27 +113,45 @@ export class World {
         this.chunks.delete(key)
       }
     }
-    if (!this.treeCenter || Math.hypot(px - this.treeCenter.x, pz - this.treeCenter.z) > 25) this.refreshTrees(px, pz)
+    if (!this.treeCenter || Math.hypot(px - this.treeCenter.x, pz - this.treeCenter.z) > 25) this.refreshProps(px, pz)
   }
 
-  refreshTrees(px, pz) {
+  refreshProps(px, pz) {
     this.treeCenter = { x: px, z: pz }
-    const list = treesInRect(px - TREE_RANGE, pz - TREE_RANGE, px + TREE_RANGE, pz + TREE_RANGE, this.cfg)
-    const count = Math.min(list.length, TREE_CAP)
     const o = this.tmp
-    for (let i = 0; i < count; i++) {
-      const t = list[i]
+    const trees = treesInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)
+    const counts = [0, 0, 0]
+    for (const t of trees) {
+      const m = this.kinds[t.kind]
+      const n = counts[t.kind]
+      if (n >= CAP) continue
       o.position.set(t.x, heightAt(t.x, t.z, this.cfg) - 0.2, t.z)
       o.scale.setScalar(t.s)
-      o.rotation.y = t.x * 3.1
+      o.rotation.set(0, t.x * 3.1, 0)
       o.updateMatrix()
-      this.trunks.setMatrixAt(i, o.matrix)
-      this.leaves.setMatrixAt(i, o.matrix)
-      this.caps.setMatrixAt(i, o.matrix)
+      m.setMatrixAt(n, o.matrix)
+      const tint = 0.85 + ((t.x * 7.3 + t.z * 3.1) % 1 + 1) % 1 * 0.25
+      m.setColorAt(n, this.color.setRGB(tint, tint, tint))
+      counts[t.kind]++
     }
-    for (const m of [this.trunks, this.leaves, this.caps]) {
-      m.count = count
+    this.kinds.forEach((m, i) => {
+      m.count = counts[i]
       m.instanceMatrix.needsUpdate = true
+      if (m.instanceColor) m.instanceColor.needsUpdate = true
+    })
+    const rocks = rocksInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)
+    let n = 0
+    for (const r of rocks) {
+      if (n >= 1500) break
+      o.position.set(r.x, heightAt(r.x, r.z, this.cfg) - 0.15, r.z)
+      o.scale.setScalar(r.s)
+      o.rotation.set(0, r.x * 5.3, 0)
+      o.updateMatrix()
+      this.rocks.setMatrixAt(n, o.matrix)
+      this.rocks.setColorAt(n++, this.color.setRGB(1, 1, 1))
     }
+    this.rocks.count = n
+    this.rocks.instanceMatrix.needsUpdate = true
+    if (this.rocks.instanceColor) this.rocks.instanceColor.needsUpdate = true
   }
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { heightAt } from './terrain.js'
+import { makeRider } from './models.js'
 
 const SHOUTS = ['Yeeew!', 'Send it!', 'Hoooo!', 'Sick!', 'Look at that line!', 'Stomped it!', 'Pow day!']
 const OOPS = ['Ohhh!', 'You okay?!', 'Tree!', 'Yard sale!', 'Brutal!']
@@ -18,19 +19,7 @@ export class Crew {
     for (const r of this.riders) this.group.remove(r.mesh)
     this.riders = []
     for (let i = 0; i < cfg.crewCount; i++) {
-      const g = new THREE.Group()
-      const jacket = new THREE.Color(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0)
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.35), new THREE.MeshLambertMaterial({ color: jacket }))
-      body.position.y = 1.15
-      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.3), new THREE.MeshLambertMaterial({ color: 0x23304a }))
-      legs.position.y = 0.45
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshLambertMaterial({ color: 0xe8b894 }))
-      head.position.y = 1.85
-      const hat = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: jacket }))
-      hat.position.y = 1.9
-      const board = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 1.5), new THREE.MeshLambertMaterial({ color: new THREE.Color(0x222222).offsetHSL(i * 0.17, 0.7, 0.35) }))
-      board.position.y = 0.05
-      g.add(body, legs, head, hat, board)
+      const g = makeRider(new THREE.Color(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0), new THREE.Color(0x222222).offsetHSL(i * 0.17, 0.7, 0.35))
       this.group.add(g)
       this.riders.push({ mesh: g, ox: (i - (cfg.crewCount - 1) / 2) * 8 + (i % 2 ? 3 : -3), oz: i % 2 ? 14 : -12 - i * 3, phase: i * 2.1, pitch: 1 + i * 0.12 })
     }
@@ -63,7 +52,7 @@ export class Crew {
       m.position.y = heightAt(m.position.x, m.position.z, this.cfg)
       const dx = m.position.x - px, dz = m.position.z - pz
       if (dx * dx + dz * dz > 1e-6) m.rotation.y = Math.atan2(-dx, -dz)
-      m.rotation.z = Math.sin(this.t * 1.7 + r.phase) * 0.15
+      m.rotation.z = Math.sin(this.t * 1.7 + r.phase) * 0.12
     }
   }
 

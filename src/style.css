@@ -37,3 +37,18 @@ button:hover { filter: brightness(1.1); }
 .panel-foot { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid #fff2; }
 #reset-defaults { background: #fff2; }
 #apply.hot { box-shadow: 0 0 0 2px #ffd166; }
+
+button.alt { background: #fff2; }
+#menu button.alt { font-size: 15px; }
+#place, #clock { opacity: .85; font-size: 13px; }
+.full { inset: 0; background: #0b1522; z-index: 8; }
+.card { max-width: 520px; margin: 14vh auto 0; padding: 24px; background: #fff1; border-radius: 12px; display: flex; flex-direction: column; gap: 10px; }
+#map-body { position: absolute; inset: 0; display: flex; flex-direction: column; }
+#map-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: #08101c; }
+#map-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+#map-presets button { padding: 4px 8px; font-size: 12px; background: #fff2; }
+#map-top .grow { flex: 1; }
+#map-status { font-size: 12px; opacity: .85; }
+#map-ride:disabled { opacity: .4; cursor: not-allowed; }
+#map-canvas { flex: 1; }
+.leaflet-container { background: #1b2a3d; }

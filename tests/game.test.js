@@ -76,3 +76,60 @@ describe('scoring', () => {
     expect(scoreLanding({ ...base, airTime: 0.2 }, 2).points).toBe(0)
   })
 })
+
+import { lonLatToTile, decodeTerrarium, demHeight, metersPerPixel, treelineAt } from '../src/dem.js'
+import { skyAt, lightDir, clock } from '../src/daynight.js'
+import { rocksInRect } from '../src/terrain.js'
+
+describe('real-world elevation', () => {
+  it('maps lon/lat to the right tile', () => {
+    const t = lonLatToTile(0, 0, 1)
+    expect(t.x).toBeCloseTo(1)
+    expect(t.y).toBeCloseTo(1)
+    expect(Math.floor(lonLatToTile(-122.95, 50.06, 13).x)).toBe(1298)
+  })
+  it('decodes terrarium pixels', () => {
+    expect(decodeTerrarium(128, 0, 0)).toBe(0)
+    expect(decodeTerrarium(128, 10, 128)).toBeCloseTo(10.5)
+  })
+  it('shrinks metres per pixel with latitude and zoom', () => {
+    expect(metersPerPixel(60, 13)).toBeLessThan(metersPerPixel(0, 13))
+    expect(metersPerPixel(0, 14)).toBeCloseTo(metersPerPixel(0, 13) / 2)
+  })
+  it('bilinear-samples a DEM and drives heightAt / trees by treeline', () => {
+    const size = 8
+    const data = new Float32Array(size * size)
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) data[y * size + x] = x * 100
+    const dem = { data, size, res: 10, px0: 4, pz0: 4, lat: 46, lon: 7, treeline: treelineAt(46) }
+    expect(demHeight(dem, 0, 0)).toBeCloseTo(400)
+    expect(demHeight(dem, 10, 0)).toBeCloseTo(500)
+    const c = { ...cfg, dem, bumpiness: 0 }
+    expect(heightAt(0, 0, c)).toBeCloseTo(400, 0)
+    const high = { ...c, dem: { ...dem, treeline: -1 } }
+    expect(treesInRect(-300, -300, 300, 300, { ...high, treeDensity: 0.8 })).toHaveLength(0)
+  })
+})
+
+describe('day/night', () => {
+  it('is bright at noon and dark at midnight', () => {
+    expect(skyAt(12).si).toBeGreaterThan(skyAt(0).si * 5)
+    expect(skyAt(0).stars).toBe(1)
+    expect(skyAt(12).stars).toBe(0)
+  })
+  it('wraps and uses the moon at night', () => {
+    expect(skyAt(36).si).toBeCloseTo(skyAt(12).si)
+    expect(lightDir(12).moon).toBe(false)
+    expect(lightDir(0).moon).toBe(true)
+  })
+  it('formats the clock', () => {
+    expect(clock(13.5)).toBe('13:30')
+  })
+})
+
+describe('rocks', () => {
+  it('are deterministic and not in the start area', () => {
+    const a = rocksInRect(-200, -400, 200, 0, cfg)
+    expect(a).toEqual(rocksInRect(-200, -400, 200, 0, cfg))
+    expect(a.filter((r) => Math.hypot(r.x, r.z) < 16)).toHaveLength(0)
+  })
+})

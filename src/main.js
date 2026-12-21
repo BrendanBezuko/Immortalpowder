@@ -9,8 +9,14 @@ import { Crew } from './crew.js'
 import { Sound } from './audio.js'
 import { Spray, Snowfall } from './particles.js'
 import { buildSettings } from './settings.js'
+import { makeFirstPersonRig } from './models.js'
+import { Sky } from './sky.js'
+import { skyAt, lightDir, clock } from './daynight.js'
+import { readPad, rumble } from './gamepad.js'
+import { setupMap } from './map.js'
 
 const cfg = loadConfig()
+cfg.dem = null // set when a real mountain is chosen
 const $ = (id) => document.getElementById(id)
 const EYE = 1.3
 
@@ -18,49 +24,57 @@ const EYE = 1.3
 const canvas = $('game')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = THREE.PCFSoftShadowMap
 const scene = new THREE.Scene()
-scene.fog = new THREE.Fog(cfg.skyColor, 40, 135)
-const camera = new THREE.PerspectiveCamera(cfg.fov, 1, 0.1, 400)
+scene.fog = new THREE.Fog(0xbcd8f2, 40, 135)
+const camera = new THREE.PerspectiveCamera(cfg.fov, 1, 0.1, 600)
 camera.rotation.order = 'YXZ'
 scene.add(camera)
-scene.add(new THREE.HemisphereLight(0xdfeeff, 0x8aa0bf, 1.5))
+const hemi = new THREE.HemisphereLight(0xdfeeff, 0x8aa0bf, 1.5)
+scene.add(hemi)
 const sun = new THREE.DirectionalLight(0xfff3e0, 2.2)
-sun.position.set(-40, 80, 30)
-scene.add(sun)
+sun.castShadow = true
+sun.shadow.mapSize.set(2048, 2048)
+Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 320 })
+sun.shadow.bias = -0.0004
+sun.shadow.normalBias = 0.5
+scene.add(sun, sun.target)
+const lamp = new THREE.SpotLight(0xfff2d0, 0, 90, 0.7, 0.5, 1.2)
+const lampTarget = new THREE.Object3D()
+lampTarget.position.set(0, -0.4, -10)
+camera.add(lamp, lampTarget)
+lamp.target = lampTarget
 
-// the rider's board, parented to the camera so it sits at the bottom of the view
 const boardMat = new THREE.MeshLambertMaterial()
 const accentMat = new THREE.MeshLambertMaterial()
-const board = new THREE.Group()
-const deck = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.05, 1.9), boardMat)
-const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 1.9), accentMat)
-board.add(deck, stripe)
-board.position.set(0, -EYE + 0.05, -1.3)
-camera.add(board)
+const { rig, hands } = makeFirstPersonRig(boardMat, accentMat)
+rig.position.set(0, -EYE + 0.03, -1.5)
+camera.add(rig, hands)
 
 const world = new World(scene)
 const crew = new Crew(scene)
 const spray = new Spray(scene)
 const snowfall = new Snowfall(scene)
-let nextMilestone = 500
+const skyDome = new Sky(scene)
 const sound = new Sound()
 
 // ---------- state ----------
-let state = 'menu' // menu | playing | paused
-let player, score, combo, best
-best = Number(localStorage.getItem('powder.best') || 0)
-const settingsEl = $('settings')
+let state = 'menu' // menu | playing | paused | map
+let player, score, combo, hour
+let best = Number(localStorage.getItem('powder.best') || 0)
+let nextMilestone = 500
 const keys = new Set()
 let jumpPressed = false
 let pitch = 0, roll = 0, shake = 0
 
 function applyLive() {
-  scene.background = new THREE.Color(cfg.skyColor)
-  scene.fog.color.set(cfg.skyColor)
+  camera.fov = cfg.fov
+  camera.updateProjectionMatrix()
   boardMat.color.set(cfg.boardColor)
   accentMat.color.set(cfg.boardAccent)
   sound.setVolume(cfg.volume)
-  crew.riders.forEach((r, i) => r.mesh.children[0].material.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
+  crew.riders.forEach((r, i) => r.mesh.userData.jacketMat.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
 }
 
 function newRun() {
@@ -72,20 +86,23 @@ function newRun() {
   score = 0
   combo = 0
   nextMilestone = 500
+  hour = cfg.timeOfDay
   pitch = roll = shake = 0
   applyLive()
   hud()
 }
 
 // ---------- HUD ----------
-const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), chat: $('chat'), vig: $('vignette') }
+const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), chat: $('chat'), vig: $('vignette'), clock: $('clock'), place: $('place') }
 let trickTimer, chatTimer
 function hud() {
   el.speed.textContent = Math.round(Math.hypot(player.vx, player.vz) * 3.6)
-  el.dist.textContent = Math.max(0, Math.round(-player.z))
+  el.dist.textContent = Math.round(Math.hypot(player.x, player.z))
   el.score.textContent = score
   el.best.textContent = 'Best ' + best
   el.combo.textContent = combo > 1 ? `Combo x${(1 + combo * 0.25).toFixed(2)}` : ''
+  el.clock.textContent = clock(hour)
+  el.place.textContent = cfg.dem ? `${cfg.mountainName} · ${Math.round(player.y)} m` : 'Generated mountain'
 }
 function flash(text, bad) {
   el.trick.textContent = text
@@ -103,6 +120,7 @@ function say(s) {
 }
 function crashFx() {
   sound.crash()
+  rumble(0.9, 300, cfg.rumble)
   shake = 1
   el.vig.className = 'crash'
   setTimeout(() => (el.vig.className = ''), 250)
@@ -111,7 +129,7 @@ function crashFx() {
 function handle(ev) {
   if (ev.type === 'tree') {
     combo = 0
-    flash('TREE!', true)
+    flash(ev.what || 'TREE!', true)
     crashFx()
     setTimeout(() => say(crew.shout('oops')), 500)
   } else if (ev.type === 'land') {
@@ -125,27 +143,38 @@ function handle(ev) {
       score += r.points
       flash(`${r.name}  +${r.points}`)
       sound.thump(Math.min(2, ev.impact / 12))
+      rumble(0.45, 140, cfg.rumble)
       if (r.big || Math.random() < 0.5) say(crew.shout('cheer'))
       if (score > best) {
         best = score
         localStorage.setItem('powder.best', best)
       }
-    } else if (ev.impact > 8) sound.thump(ev.impact / 20)
+    } else if (ev.impact > 8) {
+      sound.thump(ev.impact / 20)
+      rumble(0.25, 80, cfg.rumble)
+    }
   }
 }
 
 // ---------- input ----------
 const MAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', Space: 'jump', KeyQ: 'spinL', KeyE: 'spinR' }
+const settingsEl = $('settings')
 addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLInputElement) return
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+  if (state === 'map') {
+    if (e.code === 'Escape') closeMap()
+    return
+  }
   if (e.code === 'KeyO' || e.code === 'Tab') {
     e.preventDefault()
     toggleSettings()
     return
   }
-  if (e.code === 'KeyP' && state !== 'menu' && settingsEl.hidden) return void (state = state === 'paused' ? 'playing' : 'paused')
+  if (state === 'menu') return
+  if (e.code === 'KeyG') return void openMap()
+  if (e.code === 'KeyP' && settingsEl.hidden) return void (state = state === 'paused' ? 'playing' : 'paused')
   if (e.code === 'KeyM') return void sound.toggleMute()
-  if (e.code === 'KeyR' && state !== 'menu') return void newRun()
+  if (e.code === 'KeyR') return void newRun()
   if (e.code === 'Space') {
     e.preventDefault()
     if (!keys.has('Space')) jumpPressed = true
@@ -154,24 +183,39 @@ addEventListener('keydown', (e) => {
 })
 addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('blur', () => keys.clear())
+addEventListener('gamepadconnected', () => {
+  if (state !== 'menu') flash('Gamepad connected')
+})
 
-function readInput() {
+function readInput(pad) {
   const i = {}
   for (const [code, name] of Object.entries(MAP)) if (keys.has(code)) i[name] = true
   i.jumpHeld = !!i.jump
   i.jumpPressed = jumpPressed
   jumpPressed = false
+  if (pad) {
+    if (pad.steer) i.steer = pad.steer // analog stick wins over keys when used
+    i.tuck ||= pad.tuck
+    i.brake ||= pad.brake
+    i.spinL ||= pad.spinL
+    i.spinR ||= pad.spinR
+    i.jumpHeld ||= pad.jumpHeld
+    i.jumpPressed ||= pad.jumpPressed
+  }
   return i
 }
 
-// ---------- menu / settings ----------
+// ---------- menu / settings / map ----------
 const panel = buildSettings(settingsEl, cfg, {
-  onLive: () => applyLive(),
+  onLive: (k) => {
+    if (k === 'timeOfDay' || k === '*') hour = cfg.timeOfDay
+    applyLive()
+  },
   onApply: () => newRun(),
   onClose: () => toggleSettings(false),
 })
 function toggleSettings(force) {
-  if (state === 'menu') return
+  if (state === 'menu' || state === 'map') return
   const open = force ?? settingsEl.hidden
   settingsEl.hidden = !open
   if (open) state = 'paused'
@@ -181,13 +225,44 @@ function toggleSettings(force) {
   }
 }
 $('close-settings').addEventListener('click', () => toggleSettings(false))
-$('start').addEventListener('click', () => {
+
+function startGame() {
   sound.start()
   sound.setVolume(cfg.volume)
   $('menu').hidden = true
   $('hud').hidden = false
   state = 'playing'
+}
+$('start').addEventListener('click', startGame)
+
+let cameFrom = 'menu'
+const mapUI = setupMap($('map'), {
+  onClose: () => closeMap(),
+  onProcedural: () => {
+    cfg.dem = null
+    newRun()
+    closeMap(true)
+  },
+  onRide: (dem, pick) => {
+    cfg.dem = dem
+    cfg.mountainName = pick.name
+    newRun()
+    closeMap(true)
+  },
 })
+function openMap() {
+  cameFrom = state
+  state = 'map'
+  mapUI.open()
+}
+function closeMap(ride = false) {
+  mapUI.close()
+  if (ride) {
+    if (cameFrom === 'menu') startGame()
+    else state = 'playing'
+  } else state = cameFrom
+}
+$('open-map').addEventListener('click', openMap)
 
 // ---------- main loop ----------
 function resize() {
@@ -199,24 +274,32 @@ addEventListener('resize', resize)
 resize()
 newRun()
 
-const clock = new THREE.Clock()
+const clockT = new THREE.Clock()
 let t = 0
+const tmpC = new THREE.Color()
 function frame() {
   requestAnimationFrame(frame)
-  const dt = Math.min(clock.getDelta(), 1 / 30)
+  const dt = Math.min(clockT.getDelta(), 1 / 30)
   t += dt
   const p = player
+  const pad = readPad()
+
+  if (pad) {
+    if (state === 'menu' && pad.jumpPressed) startGame()
+    else if (pad.pause && (state === 'playing' || state === 'paused') && settingsEl.hidden) state = state === 'paused' ? 'playing' : 'paused'
+    else if (pad.restart && state === 'playing') newRun()
+    else if (pad.settings) toggleSettings()
+  }
 
   if (state === 'playing') {
-    const input = readInput()
-    for (const ev of stepPlayer(p, input, cfg, dt)) handle(ev)
+    hour = (hour + (cfg.dayLength > 0 ? (dt * 24) / (cfg.dayLength * 60) : 0)) % 24
+    for (const ev of stepPlayer(p, readInput(pad), cfg, dt)) handle(ev)
     crew.update(p, dt)
     const speed = Math.hypot(p.vx, p.vz)
     const idle = crew.idle(dt, speed)
     if (idle) say(idle)
     sound.update(speed, p.skid, p.grounded)
 
-    // snow spray off the edges when carving / skidding, plus a powder trail
     if (p.grounded && speed > 3) {
       const n = Math.round(speed * 0.25 + p.skid * 8)
       const rx = Math.cos(p.h), rz = Math.sin(p.h)
@@ -226,7 +309,7 @@ function frame() {
     }
     world.update(p.x, p.z)
     if (p.y < heightAt(p.x, p.z, cfg) - 80) newRun() // safety net
-    if (-p.z > nextMilestone) {
+    if (Math.hypot(p.x, p.z) > nextMilestone) {
       score += nextMilestone
       flash(`${nextMilestone} m  +${nextMilestone}`)
       say(crew.shout('cheer'))
@@ -236,6 +319,21 @@ function frame() {
   }
   spray.update(dt)
   snowfall.update(dt, camera.position, cfg.snowfall)
+
+  // ---------- day / night ----------
+  const sky = skyAt(hour)
+  const light = lightDir(hour)
+  scene.fog.color.setRGB(sky.hor[0], sky.hor[1], sky.hor[2], THREE.SRGBColorSpace)
+  scene.background = scene.fog.color
+  hemi.color.setRGB(...sky.top, THREE.SRGBColorSpace).lerp(tmpC.set(0xffffff), 0.45)
+  hemi.groundColor.setRGB(...sky.hor, THREE.SRGBColorSpace).multiplyScalar(0.7)
+  hemi.intensity = sky.hi
+  sun.color.setRGB(...sky.sun, THREE.SRGBColorSpace)
+  sun.intensity = sky.si
+  sun.target.position.set(p.x, p.y, p.z)
+  sun.position.set(p.x + light.dir[0] * 120, p.y + light.dir[1] * 120, p.z + light.dir[2] * 120)
+  lamp.intensity = cfg.headlamp * sky.stars * 700
+  skyDome.update(camera.position, sky, light)
 
   // ---------- camera ----------
   const fx = Math.sin(p.h), fz = -Math.cos(p.h)
@@ -262,8 +360,8 @@ function frame() {
     roll + Math.sin(t * 35) * 0.04 * shake + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0),
     'YXZ'
   )
-  board.rotation.y = p.grounded ? -p.steerVis * 0.25 : 0
-  board.rotation.x = p.grounded ? 0 : 0.2 // nose pitched up/down feel is cosmetic
+  rig.rotation.y = p.grounded ? -p.steerVis * 0.25 : 0
+  hands.rotation.z = p.steerVis * 0.08
   renderer.render(scene, camera)
 }
 frame()

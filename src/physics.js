@@ -1,9 +1,23 @@
-import { heightAt, gradAt, treeHit } from './terrain.js'
+import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
 
 const TAU = Math.PI * 2
 export const wrapPi = (a) => a - TAU * Math.round(a / TAU)
 
 export function createPlayer(cfg) {
+  const p = basePlayerState(cfg)
+  if (cfg.dem) {
+    // face straight down the fall line of the chosen mountain
+    const { gx, gz } = gradAt(0, 0, cfg)
+    if (Math.hypot(gx, gz) > 0.01) {
+      p.h = Math.atan2(-gx, gz)
+      p.vx = Math.sin(p.h) * 2
+      p.vz = -Math.cos(p.h) * 2
+    }
+  }
+  return p
+}
+
+function basePlayerState(cfg) {
   return {
     x: 0, z: 0, y: heightAt(0, 0, cfg),
     vx: 0, vz: -2, vy: 0,
@@ -21,7 +35,7 @@ export function stepPlayer(p, input, cfg, dt) {
   p.crashT = Math.max(0, p.crashT - dt)
   p.treeCd = Math.max(0, p.treeCd - dt)
   p.yawOff *= Math.exp(-7 * dt)
-  const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0)
+  const steer = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
   p.steerVis += (steer - p.steerVis) * Math.min(1, 8 * dt)
   p.tuck = !!input.tuck
 
@@ -115,7 +129,19 @@ export function stepPlayer(p, input, cfg, dt) {
       p.vx *= 0.2; p.vz *= 0.2
       p.crashT = 1.2
       p.treeCd = 0.7
-      events.push({ type: 'tree' })
+      events.push({ type: 'tree', what: 'TREE!' })
+    } else {
+      const r = rockHit(p.x, p.z, 0.45, cfg)
+      if (r && p.y - heightAt(p.x, p.z, cfg) < r.s * 0.9) {
+        const dx = p.x - r.x, dz = p.z - r.z
+        const d = Math.hypot(dx, dz) || 1
+        p.x += (dx / d) * 0.8
+        p.z += (dz / d) * 0.8
+        p.vx *= 0.25; p.vz *= 0.25
+        p.crashT = 1.2
+        p.treeCd = 0.7
+        events.push({ type: 'tree', what: 'ROCK!' })
+      }
     }
   }
   return events

@@ -1,4 +1,6 @@
 // Pure, deterministic terrain + tree functions (no three.js) so they are unit-testable.
+import { demHeight } from './dem.js'
+
 export function hash2(x, z, seed) {
   let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041)) | 0
   h = Math.imul(h ^ (h >>> 13), 1274126177)
@@ -34,6 +36,11 @@ const LEDGE_SPACING = 85 // metres between cliff bands
 
 // Downhill is -Z. Cliffs are always drops (never walls) so every ledge is a jump.
 export function heightAt(x, z, c) {
+  if (c.dem) {
+    const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
+    const rough = (fbm(x * 0.05, z * 0.05, c.seed + 7, 2) - 0.5) * c.bumpiness * 0.6
+    return demHeight(c.dem, x, z) * (c.relief ?? 1) + fine + rough
+  }
   const base = z * c.slope
   const rolling = (fbm(x * 0.02, z * 0.02, c.seed, 4) - 0.5) * c.bumpiness * 5
   const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
@@ -66,9 +73,18 @@ export function treeInCell(ix, iz, c) {
   const x = (ix + hash2(ix, iz, c.seed + 2)) * TREE_CELL
   const z = (iz + hash2(ix, iz, c.seed + 3)) * TREE_CELL
   if (x * x + z * z < CLEAR_START * CLEAR_START) return null
-  const local = c.treeDensity * (0.35 + 1.3 * fbm(x * 0.012 + 9, z * 0.012, c.seed + 11, 2))
+  let local = c.treeDensity * (0.35 + 1.3 * fbm(x * 0.012 + 9, z * 0.012, c.seed + 11, 2))
+  const r = hash2(ix, iz, c.seed + 5)
+  let kind = r < 0.55 ? 0 : r < 0.85 ? 1 : 2 // 0 pine, 1 spruce, 2 aspen
+  if (c.dem) {
+    const y = heightAt(x, z, c)
+    const room = (c.dem.treeline - y) / 500 // thin out toward the tree line, none above
+    if (room <= 0) return null
+    local *= Math.min(1, room)
+    if (y > c.dem.treeline - 400) kind = 1
+  }
   if (hash2(ix, iz, c.seed + 1) > local) return null
-  return { x, z, s: 0.8 + hash2(ix, iz, c.seed + 4) * 0.7 }
+  return { x, z, s: 0.8 + hash2(ix, iz, c.seed + 4) * 0.7, kind }
 }
 
 export function treesInRect(x0, z0, x1, z1, c) {
@@ -86,6 +102,37 @@ export function treeHit(x, z, radius, c) {
     const dx = x - t.x, dz = z - t.z
     const r = radius + 0.5 * t.s
     if (dx * dx + dz * dz < r * r) return t
+  }
+  return null
+}
+
+export const ROCK_CELL = 13
+
+export function rockInCell(ix, iz, c) {
+  const x = (ix + hash2(ix, iz, c.seed + 22)) * ROCK_CELL
+  const z = (iz + hash2(ix, iz, c.seed + 23)) * ROCK_CELL
+  if (x * x + z * z < CLEAR_START * CLEAR_START) return null
+  let chance = 0.05 + c.treeDensity * 0.2
+  if (c.dem && heightAt(x, z, c) > c.dem.treeline) chance += 0.2 // more boulders above the trees
+  if (hash2(ix, iz, c.seed + 21) > chance) return null
+  return { x, z, s: 0.7 + hash2(ix, iz, c.seed + 24) * 1.4 }
+}
+
+export function rocksInRect(x0, z0, x1, z1, c) {
+  const out = []
+  for (let ix = Math.floor(x0 / ROCK_CELL); ix <= Math.floor(x1 / ROCK_CELL); ix++)
+    for (let iz = Math.floor(z0 / ROCK_CELL); iz <= Math.floor(z1 / ROCK_CELL); iz++) {
+      const r = rockInCell(ix, iz, c)
+      if (r) out.push(r)
+    }
+  return out
+}
+
+export function rockHit(x, z, radius, c) {
+  for (const r of rocksInRect(x - radius - ROCK_CELL, z - radius - ROCK_CELL, x + radius + ROCK_CELL, z + radius + ROCK_CELL, c)) {
+    const dx = x - r.x, dz = z - r.z
+    const rr = radius + r.s * 0.9
+    if (dx * dx + dz * dz < rr * rr) return r
   }
   return null
 }
