@@ -504,3 +504,23 @@ describe('distant ranges (generated mountain backdrop)', async () => {
     expect(panoramaHeight(0, 2600, 7)).toBeGreaterThan(panoramaHeight(0, 700, 7))
   })
 })
+
+describe('flat spots', async () => {
+  const { SKATE_MAX } = await import('../src/physics.js')
+  const flat = { ...DEFAULTS, slope: 0, bumpiness: 0, cliffs: 0, features: 0, park: 0, treeDensity: 0 }
+  const run = (input, secs) => {
+    const p = createPlayer(flat)
+    p.vx = p.vz = 0
+    const x0 = p.x, z0 = p.z
+    for (let i = 0; i < secs * 60; i++) stepPlayer(p, input, flat, 1 / 60)
+    return { p, moved: Math.hypot(p.x - x0, p.z - z0) }
+  }
+  it('stays put on dead flat ground with no input', () => {
+    expect(run(none, 4).moved).toBeLessThan(1)
+  })
+  it('holding tuck skates you off the flat, up to a gentle glide and no faster', () => {
+    const { p, moved } = run({ tuck: true }, 6)
+    expect(moved).toBeGreaterThan(10)
+    expect(Math.hypot(p.vx, p.vz)).toBeLessThanOrEqual(SKATE_MAX + 0.3)
+  })
+})

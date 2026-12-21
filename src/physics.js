@@ -42,6 +42,8 @@ function basePlayerState(cfg) {
 // capped by lateral grip); grip grows with edge angle, so a flat board drifts and a hard edge bites.
 // Holding jump on the ground crouches, releasing pops (longer hold = bigger pop). Q/E on the ground
 // butters (spins the board on its nose/tail); in the air they spin, and W/S flip.
+export const SKATE_MAX = 4.5 // m/s: above this you are riding, not pushing
+
 export function stepPlayer(p, input, cfg, dt) {
   const events = []
   const G = cfg.gravity
@@ -107,6 +109,16 @@ export function stepPlayer(p, input, cfg, dt) {
     const f = Math.max(0, 1 - (kd * sp + 0.05 + 0.06 * ae + (input.brake ? 0.9 : 0) + p.skid * 0.12 + sprm.drag) * dt)
     fwd *= f
     lat *= f
+
+    // flats: with next to no speed, holding tuck skates (back foot out, rhythmic pushes), so you are never
+    // stranded on a bench or in a hollow. It tops out at a walking-pace glide and fades as you pick up speed.
+    p.skate = 0
+    if (input.tuck && !input.brake && fwd < SKATE_MAX && fwd > -1.5 && p.crashT <= 0) {
+      p.skateT = (p.skateT || 0) + dt
+      const stride = Math.max(0, Math.sin(p.skateT * 5.5))
+      fwd += (1.6 + 5.2 * stride) * dt
+      p.skate = stride
+    }
 
     // butter: spin the board on its nose/tail while sliding
     const spinIn = (input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)

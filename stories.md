@@ -57,3 +57,12 @@ in code so nothing is fetched. (`sky.js`, `far.js`, `world.js`, `models.js`, `po
 As a player I want a long view down the slope (about 1.7x further than before) with glare from the sun and
 sparkling snow, and a "Graphics: Low" setting that brings back the short view and skips the glare on slower
 machines.
+
+## 27. Never stranded on a flat
+As a rider who has stopped on a bench or in a hollow, I want to hold W to push along (skating, up to a slow glide)
+so I can always get moving again without restarting.
+
+## 28. The head looks where I am going, the board turns under me
+As a rider I want the view to stay on my line while the board spins beneath me in butters and air spins, with my
+head whipping round only through the blind part of a rotation, and my arms carried like a sideways stance (lead
+arm over the nose, rear arm wide), following the board about halfway.

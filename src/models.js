@@ -235,24 +235,33 @@ export function makeFirstPersonRig(boardMat, accentMat) {
       board.add(st)
     }
   }
+  // Arms in a sideways stance, in the body's frame (board nose is -z, chest faces +x for a regular rider):
+  // the lead arm reaches down the hill over the nose, the rear arm is carried forward over the toe edge. The
+  // group turns part of the way with the board, since the shoulders stay more open to the hill than the feet.
   const glove = std(0x24262c, 0.7), palm = std(0x3a3d45, 0.85), sleeve = std(0xc93a26, 0.9)
   const hands = new THREE.Group()
-  for (const s of [-1, 1]) {
-    const hand = new THREE.Group()
-    hand.position.set(s * 0.5, -0.62, -0.85)
+  const up = new THREE.Vector3(0, 1, 0)
+  for (const [sh, hd] of [
+    [new THREE.Vector3(-0.32, -0.56, -0.2), new THREE.Vector3(-0.3, -0.5, -1.08)], // lead arm, out over the nose
+    [new THREE.Vector3(0.6, -0.62, -0.05), new THREE.Vector3(0.8, -0.56, -0.74)], // rear arm, carried wide and lower over the toe edge
+  ]) {
+    const dir = hd.clone().sub(sh)
+    const len = dir.length()
+    const limb = new THREE.Group()
+    limb.position.copy(sh)
+    limb.quaternion.setFromUnitVectors(up, dir.normalize())
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, len - 0.2, 6, 12), sleeve)
+    arm.position.y = len / 2 - 0.06
+    const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.13, 14), glove)
+    gauntlet.position.y = len - 0.1
     const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), glove)
-    mitt.scale.set(0.78, 0.6, 1.15)
+    mitt.scale.set(0.8, 1.15, 0.6)
+    mitt.position.y = len + 0.04
     const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.06, 4, 8), palm)
-    thumb.position.set(-s * 0.075, 0.01, -0.03)
-    thumb.rotation.set(0.5, 0, s * 0.9)
-    const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.082, 0.13, 14), glove)
-    gauntlet.position.set(s * 0.012, -0.02, 0.13)
-    gauntlet.rotation.x = Math.PI / 2 - 0.2
-    hand.add(mitt, thumb, gauntlet)
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.66, 6, 12), sleeve)
-    arm.position.set(s * 0.55, -0.7, -0.4)
-    arm.rotation.set(Math.PI / 2 - 0.25, 0, s * -0.12)
-    hands.add(hand, arm)
+    thumb.position.set(-0.075, len + 0.01, 0)
+    thumb.rotation.z = 0.7
+    limb.add(arm, gauntlet, mitt, thumb)
+    hands.add(limb)
   }
   rig.userData.hands = hands
   return { rig, board, hands }

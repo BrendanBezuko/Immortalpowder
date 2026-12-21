@@ -52,3 +52,17 @@ scales weather fog distances by 1.7. Low keeps the previous 160 m / 140 m and re
 `weather.js`; only the scale changes, so storms are still storms.
 **Alternatives:** Tree impostors for a much longer range (later, if needed).
 **Decided by:** Claude.
+
+### 2026-12-21 — View follows the head, not the board
+**Decision:** The camera stays on the line of travel during butters and spins. The board and arms rotate in view.
+The neck plus shoulders allow 150 degrees either side of the chest; past that the view whips round (the blind
+side of a spin). Arms follow the board at half its angle, and switch is treated as the same stance.
+**Rationale:** Owner feedback: the view spun rigidly with the board, and the arms were posed like a skier's.
+**Alternatives:** Keep the full-body spin camera as a setting (not built; add if it is missed).
+**Decided by:** Owner request, details by Claude.
+
+### 2026-12-21 — Hold W to skate off flats
+**Decision:** Below 4.5 m/s, holding tuck pushes the rider forward in strides. No new key.
+**Rationale:** Owner feedback: flat spots trapped the rider. Tuck is unused at walking speed, and skating is what a
+real rider does. It can climb a gentle rise but not a slope.
+**Decided by:** Owner request, details by Claude.
