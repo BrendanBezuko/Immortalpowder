@@ -1,0 +1,64 @@
+// All tweakable game settings live here. The settings panel (press O) is generated from SCHEMA.
+export const DEFAULTS = {
+  seed: 7,
+  slope: 0.42,
+  bumpiness: 4,
+  cliffs: 0.6,
+  treeDensity: 0.3,
+  snowColor: '#f4f8ff',
+  skyColor: '#a9c7e8',
+  boardColor: '#ff4d2e',
+  boardAccent: '#ffffff',
+  gravity: 18,
+  grip: 3,
+  turnRate: 1.9,
+  crewCount: 3,
+  crewColor: '#2ec4b6',
+  crewChatter: 0.5,
+  fov: 80,
+  volume: 0.5,
+}
+
+// restart:true => needs the mountain regenerated.
+export const SCHEMA = [
+  { group: 'Terrain & trees' },
+  { key: 'seed', label: 'Mountain seed', type: 'range', min: 1, max: 999, step: 1, restart: true },
+  { key: 'slope', label: 'Steepness', type: 'range', min: 0.2, max: 0.8, step: 0.01, restart: true },
+  { key: 'bumpiness', label: 'Bumpiness', type: 'range', min: 0, max: 10, step: 0.5, restart: true },
+  { key: 'cliffs', label: 'Cliff drop height', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
+  { key: 'treeDensity', label: 'Tree density', type: 'range', min: 0, max: 0.8, step: 0.02, restart: true },
+  { key: 'snowColor', label: 'Snow tint', type: 'color', restart: true },
+  { key: 'skyColor', label: 'Sky / fog', type: 'color' },
+  { group: 'Board & rider' },
+  { key: 'boardColor', label: 'Board color', type: 'color' },
+  { key: 'boardAccent', label: 'Board accent', type: 'color' },
+  { key: 'gravity', label: 'Gravity', type: 'range', min: 10, max: 30, step: 1 },
+  { key: 'grip', label: 'Edge grip', type: 'range', min: 0.5, max: 8, step: 0.1 },
+  { key: 'turnRate', label: 'Turn rate', type: 'range', min: 0.8, max: 3, step: 0.05 },
+  { group: 'Crew' },
+  { key: 'crewCount', label: 'Crew size', type: 'range', min: 0, max: 6, step: 1, restart: true },
+  { key: 'crewColor', label: 'Crew jackets', type: 'color' },
+  { key: 'crewChatter', label: 'Crew chatter', type: 'range', min: 0, max: 1, step: 0.05 },
+  { group: 'View & sound' },
+  { key: 'fov', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1 },
+  { key: 'volume', label: 'Volume', type: 'range', min: 0, max: 1, step: 0.05 },
+]
+
+const KEY = 'powder.settings.v1'
+
+export function loadConfig() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}')
+    return { ...DEFAULTS, ...raw }
+  } catch {
+    return { ...DEFAULTS }
+  }
+}
+
+export function saveConfig(cfg) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cfg))
+  } catch {
+    /* storage unavailable: settings just won't persist */
+  }
+}

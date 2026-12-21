@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Immortal Powder: backcountry snowboarding</title>
+    <meta name="description" content="An original first-person backcountry snowboard game. Customize the mountain, board and crew." />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud" hidden>
+      <div class="stat tl"><b id="speed">0</b> km/h<br /><span id="dist">0</span> m</div>
+      <div class="stat tr">Score <b id="score">0</b><br /><span id="best">Best 0</span><br /><span id="combo"></span></div>
+      <div id="trick"></div>
+      <div id="chat"></div>
+      <div id="vignette"></div>
+      <div class="hint">A/D steer · W tuck · S brake · Space jump / hold to grab · Q/E spin · R restart · M mute · O settings</div>
+    </div>
+
+    <div id="menu" class="overlay">
+      <h1>Immortal Powder</h1>
+      <p>First-person backcountry snowboarding. Dodge trees, hit the cliffs, land your spins.</p>
+      <ul>
+        <li><kbd>A</kbd>/<kbd>D</kbd> steer &nbsp; <kbd>W</kbd> tuck &nbsp; <kbd>S</kbd> brake</li>
+        <li><kbd>Space</kbd> jump, hold in the air to grab &nbsp; <kbd>Q</kbd>/<kbd>E</kbd> spin</li>
+        <li><kbd>R</kbd> restart &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>O</kbd> settings</li>
+      </ul>
+      <button id="start">Drop in</button>
+      <small>Privacy: no accounts, no tracking, no network calls. Sounds are synthesized, never recorded. Settings and best score stay in your browser.</small>
+    </div>
+
+    <aside id="settings" class="overlay side" hidden>
+      <div class="panel-head"><h2>Settings</h2><button id="close-settings" title="Close (O)">×</button></div>
+      <div class="panel-body"></div>
+      <div class="panel-foot">
+        <button id="apply">Apply &amp; restart</button>
+        <button id="reset-defaults">Reset defaults</button>
+      </div>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
