@@ -96,7 +96,7 @@ try {
 let nextMilestone = 500
 const keys = new Set()
 let jumpPressed = false
-let pitch = 0, roll = 0, shake = 0
+let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0
 
 function applyLive() {
   if (post.quality !== cfg.quality) post.setQuality(cfg.quality)
@@ -137,7 +137,7 @@ function newRun() {
   el.trick.textContent = ''
   el.hint.classList.remove('quiet')
   hour = cfg.timeOfDay
-  pitch = roll = shake = 0
+  pitch = roll = shake = neck = 0
   applyLive()
   hud()
 }
@@ -657,12 +657,23 @@ function frame(now) {
   el.look.hidden = lookBack < 0.45
   roll += (-p.steerVis * 0.14 * Math.min(1, speedNow / 15) - roll) * Math.min(1, 6 * dt)
   shake = Math.max(0, shake - dt * 2)
-  const dip = p.landDip + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02
+  // Head and neck. You stand sideways and look where you are going, so the view holds on the line of travel
+  // while the board turns underneath (butters, spins). The neck and shoulders only twist so far: once the
+  // chest is turned well away from the view, the head has to whip round, which is the blind part of a spin.
+  const NECK = 2.6
+  const bodyOff = (p.grounded ? p.butter : p.spin) + p.yawOff
+  let chest = (bodyOff + Math.PI / 2) % (Math.PI * 2)
+  if (chest > Math.PI) chest -= Math.PI * 2
+  else if (chest < -Math.PI) chest += Math.PI * 2
+  const neckT = chest - Math.max(-NECK, Math.min(NECK, chest))
+  neck += (neckT - neck) * Math.min(1, 11 * dt)
+  const boardRel = bodyOff - neck // where the board points, relative to where you are looking
+  const dip = p.landDip + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 - (p.skate || 0) * 0.05
   camera.position.set(p.x, p.y + EYE - dip + Math.sin(t * 40) * 0.01 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake,
-    -(p.h + (p.grounded ? p.yawOff + p.butter : p.spin + p.yawOff)) + Math.PI * lookBack,
-    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0),
+    -(p.h + neck) + Math.PI * lookBack,
+    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + (p.skate || 0) * 0.02,
     'YXZ'
   )
   const wantGrab = !p.grounded && !p.grind && p.grabName ? 1 : 0
@@ -672,8 +683,15 @@ function frame(now) {
   rig.position.y = -EYE + 0.2 + grabAmt * 0.25
   rig.rotation.x = grabAmt * 0.2
   rig.visible = hands.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
-  rig.rotation.y = p.grounded ? -p.steerVis * 0.25 : 0
-  hands.rotation.z = p.steerVis * 0.08
+  rig.rotation.y = -boardRel + (p.grounded ? -p.steerVis * 0.25 : 0)
+  // shoulders follow the board about halfway; riding switch is the same stance seen from the other end
+  let sh = boardRel % (Math.PI * 2)
+  if (sh > Math.PI) sh -= Math.PI * 2
+  else if (sh < -Math.PI) sh += Math.PI * 2
+  if (sh > Math.PI / 2) sh -= Math.PI
+  else if (sh < -Math.PI / 2) sh += Math.PI
+  armYaw += (sh * 0.5 - armYaw) * Math.min(1, 9 * dt)
+  hands.rotation.set(0, -armYaw, p.steerVis * 0.08)
   post.render(glare)
 }
 frame()
