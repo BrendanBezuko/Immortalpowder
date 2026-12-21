@@ -104,6 +104,41 @@ export function surfaceParams(s, speed) {
   }
 }
 
+// How each kind of snow looks and behaves when a board goes through it.
+// Track: depth of the trench (0 a scratch .. 1 knee deep), berm (snow piled on the rims), ragged (broken edges),
+// floor (colour of the compacted bottom, linear RGB). Spray: multipliers on the base plume, plus its look.
+export const SNOW_FX = {
+  // bottomless and dry: a deep clean trench, a tall slow plume that hangs in the air, face shots at speed
+  powder:  { depth: 1, berm: 1, ragged: 0.12, floor: [0.76, 0.82, 0.94], spray: { rate: 1.5, size: 1.4, life: 1.35, up: 1.3, grav: 4.5, alpha: 0.7, shade: [1, 1, 1], hard: 0, cloud: 1.7, wake: 1, faceShot: 1 } },
+  // tracked-out powder: lumpy, uneven, throws clods as well as dust
+  crud:    { depth: 0.6, berm: 0.8, ragged: 0.6, floor: [0.76, 0.81, 0.91], spray: { rate: 1, size: 1, life: 1, up: 1, grav: 8, alpha: 0.75, shade: [1, 1, 1], hard: 0.35, cloud: 0.8, wake: 0.4, faceShot: 0 } },
+  // firm: a thin clean line and a low fine fan off the edge
+  packed:  { depth: 0.22, berm: 0.3, ragged: 0.1, floor: [0.82, 0.86, 0.93], spray: { rate: 0.6, size: 0.55, life: 0.55, up: 0.7, grav: 10, alpha: 0.6, shade: [1, 1, 1], hard: 0, cloud: 0.2, wake: 0, faceShot: 0 } },
+  groomed: { depth: 0.3, berm: 0.35, ragged: 0.05, floor: [0.84, 0.88, 0.94], spray: { rate: 0.75, size: 0.6, life: 0.6, up: 0.8, grav: 10, alpha: 0.65, shade: [1, 1, 1], hard: 0, cloud: 0.3, wake: 0, faceShot: 0 } },
+  // blue ice: the edge only scratches it, leaving a white line and a few bright chips that skitter away
+  ice:     { depth: 0.07, berm: 0, ragged: 0.35, floor: [0.95, 0.97, 1], spray: { rate: 0.4, size: 0.2, life: 0.4, up: 0.45, grav: 13, alpha: 1, shade: [1.5, 1.6, 1.8], hard: 1, cloud: 0.02, wake: 0, faceShot: 0 } },
+  // wind crust: the board punches through and throws plates of it
+  crust:   { depth: 0.7, berm: 0.6, ragged: 1, floor: [0.74, 0.79, 0.89], spray: { rate: 0.7, size: 0.75, life: 0.6, up: 1.15, grav: 14, alpha: 0.95, shade: [1, 1, 1], hard: 0.9, cloud: 0.3, wake: 0, faceShot: 0 } },
+  // spring slush: wet, grey and heavy; it flies low in gobs and drops straight back
+  slush:   { depth: 0.55, berm: 0.75, ragged: 0.45, floor: [0.52, 0.59, 0.69], spray: { rate: 1.15, size: 0.45, life: 0.5, up: 0.9, grav: 17, alpha: 0.9, shade: [0.7, 0.76, 0.85], hard: 0.7, cloud: 0.04, wake: 0.2, faceShot: 0 } },
+  // thin cover: you are down to dirt and grass, and that is what comes up
+  thin:    { depth: 0.2, berm: 0.15, ragged: 0.8, floor: [0.3, 0.26, 0.2], spray: { rate: 0.3, size: 0.45, life: 0.4, up: 0.6, grav: 13, alpha: 0.85, shade: [0.55, 0.47, 0.38], hard: 0.8, cloud: 0.04, wake: 0, faceShot: 0 } },
+}
+export const snowFx = (kind) => SNOW_FX[kind] || SNOW_FX.crud
+
+// The strip a board leaves, from how it is moving. Flat and straight it is the width of the board; on edge it
+// is a thin carved line; turned across the direction of travel (skids, butters) it is a swath up to a board long.
+// Returns the unit vector across the track and its half-width, or null when the board is barely moving.
+export function trackShape(vx, vz, heading, edge = 0) {
+  const sp = Math.hypot(vx, vz)
+  if (sp < 0.5) return null
+  const dx = vx / sp, dz = vz / sp
+  const bx = Math.sin(heading), bz = -Math.cos(heading)
+  const along = Math.abs(bx * dx + bz * dz), cross = Math.abs(bx * dz - bz * dx)
+  const flat = 0.14 - 0.085 * Math.min(1, Math.abs(edge)) // half the waist, down to an edge-width line
+  return { rx: -dz, rz: dx, hw: flat * along + 0.76 * cross }
+}
+
 export function surfaceNoise(x, z, seed) {
   return hash2(Math.floor(x * 1.7), Math.floor(z * 1.7), seed + 9) - 0.5
 }

@@ -11,7 +11,7 @@ import { Powder, Snowfall } from './particles.js'
 import { Weather, TYPES } from './weather.js'
 import { FarTerrain } from './far.js'
 import { buildSettings, buildQuick } from './settings.js'
-import { KIND_LABEL, CONDITIONS } from './snow.js'
+import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './dem.js'
 import { makeFirstPersonRig } from './models.js'
 import { Sky } from './sky.js'
@@ -96,7 +96,7 @@ try {
 let nextMilestone = 500
 const keys = new Set()
 let jumpPressed = false
-let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0
+let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0
 
 function applyLive() {
   if (post.quality !== cfg.quality) post.setQuality(cfg.quality)
@@ -559,9 +559,10 @@ function frame(now) {
     const speed = Math.hypot(p.vx, p.vz)
     const idle = crew.idle(dt, speed)
     if (idle) say(idle)
-    powder.carve('player', p, dt)
+    powder.carve('player', p, dt, true)
     tracks.mesh.visible = cfg.tracks > 0
-    if (p.grounded) tracks.add(p.x, p.z, Math.cos(p.h), Math.sin(p.h), 0.16 + p.skid * 0.25, cfg)
+    const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter, p.edge) : null
+    if (shape) tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
     else tracks.lift()
     world.update(p.x, p.z)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.y < heightAt(p.x, p.z, cfg) - 80) newRun()
@@ -668,7 +669,9 @@ function frame(now) {
   const neckT = chest - Math.max(-NECK, Math.min(NECK, chest))
   neck += (neckT - neck) * Math.min(1, 11 * dt)
   const boardRel = bodyOff - neck // where the board points, relative to where you are looking
-  const dip = p.landDip + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 - (p.skate || 0) * 0.05
+  // soft snow lets the board settle in until speed makes it plane; you ride lower in powder at a crawl
+  sink += ((p.grounded && p.surfP ? p.surfP.soft * 0.16 * Math.max(0, 1 - speedNow / 14) : 0) - sink) * Math.min(1, 3 * dt)
+  const dip = p.landDip + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 - (p.skate || 0) * 0.05 + sink
   camera.position.set(p.x, p.y + EYE - dip + Math.sin(t * 40) * 0.01 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake,
@@ -682,7 +685,8 @@ function frame(now) {
   hands.position.set(grabSide * 0.18 * grabAmt, -0.5 * grabAmt, -0.45 * grabAmt)
   rig.position.y = -EYE + 0.2 + grabAmt * 0.25
   rig.rotation.x = grabAmt * 0.2
-  rig.visible = hands.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
+  rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
+  hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
   rig.rotation.y = -boardRel + (p.grounded ? -p.steerVis * 0.25 : 0)
   // shoulders follow the board about halfway; riding switch is the same stance seen from the other end
   let sh = boardRel % (Math.PI * 2)

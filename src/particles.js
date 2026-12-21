@@ -1,23 +1,25 @@
 import * as THREE from 'three'
+import { snowFx } from './snow.js'
 
 // Soft, round, size/alpha-animated particles for powder spray, snow clouds and landing bursts.
-const N = 4000
+const N = 5000
+const WHITE = [1, 1, 1]
 const VERT = `
-attribute float aSize; attribute float aAlpha; varying float vA;
+attribute float aSize; attribute float aAlpha; attribute vec4 aShade; varying float vA; varying vec4 vS;
 uniform float uScale;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = clamp(aSize * uScale / max(0.5, -mv.z), 0.0, 220.0);
-  vA = aAlpha;
+  vA = aAlpha; vS = aShade;
 }`
 const FRAG = `
-uniform vec3 uTint; varying float vA;
+uniform vec3 uTint; varying float vA; varying vec4 vS;
 void main(){
   float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = smoothstep(1.0, 0.0, d); a *= a * vA;
+  float a = smoothstep(1.0, 0.0, d); a = mix(a * a, smoothstep(1.0, 0.72, d), vS.a) * vA; // vS.a: 0 soft puff .. 1 solid chip
   if (a < 0.003) discard;
-  gl_FragColor = vec4(uTint, a);
+  gl_FragColor = vec4(uTint * vS.rgb, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`
@@ -31,6 +33,7 @@ export class Powder {
     this.s0 = new Float32Array(N); this.s1 = new Float32Array(N); this.a0 = new Float32Array(N)
     this.drag = new Float32Array(N); this.grav = new Float32Array(N)
     this.size = new Float32Array(N); this.alpha = new Float32Array(N)
+    this.shade = new Float32Array(N * 4).fill(1)
     this.head = 0
     this.acc = new Map()
     for (let i = 0; i < N; i++) this.pos[i * 3 + 1] = -9999
@@ -38,6 +41,7 @@ export class Powder {
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3))
     g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1))
     g.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1))
+    g.setAttribute('aShade', new THREE.BufferAttribute(this.shade, 4))
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false,
       uniforms: { uScale: { value: 600 }, uTint: { value: new THREE.Color(1, 1, 1) } },
@@ -54,13 +58,14 @@ export class Powder {
     this.mat.uniforms.uTint.value.setRGB(r, g, b)
   }
 
-  emit(x, y, z, vx, vy, vz, { life = 0.8, s0 = 0.4, s1 = 1, alpha = 0.7, drag = 1.2, grav = 6 } = {}) {
+  emit(x, y, z, vx, vy, vz, { life = 0.8, s0 = 0.4, s1 = 1, alpha = 0.7, drag = 1.2, grav = 6, shade = WHITE, hard = 0 } = {}) {
     const i = this.head
     this.head = (this.head + 1) % N
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz
     this.age[i] = 0; this.life[i] = life
     this.s0[i] = s0; this.s1[i] = s1; this.a0[i] = alpha; this.drag[i] = drag; this.grav[i] = grav
+    this.shade.set([shade[0], shade[1], shade[2], hard], i * 4)
   }
 
   // rate-based emission: how many particles this frame, with fractional carry per key
@@ -71,33 +76,61 @@ export class Powder {
     return n
   }
 
-  // Edge spray + trailing powder cloud for any rider state p (player or crew).
-  carve(key, p, dt) {
+  // What the board throws up, by the snow it is in: a hanging plume in powder, a low fine fan on hardpack,
+  // bright chips off ice, plates of crust, heavy grey gobs of slush, dirt on thin cover. Works for any rider
+  // state p (player or crew). view: true for the player, who also gets powder in the face.
+  carve(key, p, dt, view = false) {
     if (!p.grounded) return
     const speed = Math.hypot(p.vx, p.vz)
     if (speed < 2.5) return
+    const f = snowFx(p.surf && p.surf.kind).spray
     const rx = Math.cos(p.h), rz = Math.sin(p.h)
     const side = Math.sign(p.edge) || ((p.vx * rx + p.vz * rz) >= 0 ? 1 : -1)
     const dnx = p.vx / speed, dnz = p.vz / speed
-    const m = p.surfP || { sprayMul: 1, cloudMul: 1, chunky: false }
-    const nSpray = this.count(key + 's', (25 + speed * 5 + p.skid * 140 + Math.abs(p.edge) * 40) * m.sprayMul, dt)
+    const push = Math.abs(p.edge) + p.skid // how hard the board is working the snow
+    const nSpray = this.count(key + 's', (20 + speed * 5 + p.skid * 140 + Math.abs(p.edge) * 45) * f.rate, dt)
     for (let i = 0; i < nSpray; i++) {
       const out = 2 + Math.random() * (3 + 6 * (0.3 + p.skid))
+      const chip = Math.random() < f.hard // a solid piece (chip, plate, gob) rather than dust
       this.emit(
         p.x + rx * side * 0.25, p.y + 0.15, p.z + rz * side * 0.25,
         -p.vx * 0.12 + rx * side * out + (Math.random() - 0.5) * 1.2,
-        1.5 + Math.random() * (2.5 + speed * 0.12),
+        (1.5 + Math.random() * (2.5 + speed * 0.12)) * f.up,
         -p.vz * 0.12 + rz * side * out + (Math.random() - 0.5) * 1.2,
-        m.chunky ? { life: 0.35 + Math.random() * 0.3, s0: 0.35, s1: 0.7, alpha: 0.9, drag: 0.9, grav: 11 } : { life: 0.45 + Math.random() * 0.5, s0: 0.25, s1: 0.8 + Math.random() * 0.5, alpha: 0.75 * Math.min(1, 0.4 + m.sprayMul), drag: 1.4, grav: 7 }
+        chip
+          ? { life: (0.35 + Math.random() * 0.35) * f.life * 1.4, s0: 0.1 + Math.random() * 0.16 * f.size, s1: 0.08, alpha: 1, drag: 0.5, grav: f.grav * 1.1, shade: f.shade, hard: 1 }
+          : { life: (0.45 + Math.random() * 0.5) * f.life, s0: 0.25 * f.size, s1: (0.8 + Math.random() * 0.5) * f.size, alpha: f.alpha, drag: 1.4, grav: f.grav, shade: f.shade, hard: 0 }
       )
     }
-    const nCloud = this.count(key + 'c', (speed * 1.2 + p.skid * 30) * m.cloudMul, dt)
+    // the cloud that hangs behind you: only dry, loose snow makes one
+    const nCloud = this.count(key + 'c', (speed * 1.2 + p.skid * 30) * f.cloud, dt)
     for (let i = 0; i < nCloud; i++) {
       this.emit(
         p.x - dnx * 0.6 + (Math.random() - 0.5) * 0.6, p.y + 0.25, p.z - dnz * 0.6 + (Math.random() - 0.5) * 0.6,
         -dnx * speed * 0.08 + (Math.random() - 0.5) * 0.8, 0.5 + Math.random() * 1.2, -dnz * speed * 0.08 + (Math.random() - 0.5) * 0.8,
-        { life: 1.1 + Math.random() * 1.0, s0: 0.8, s1: 2.4 + Math.random() * 1.6, alpha: 0.28, drag: 1.6, grav: -0.15 }
+        { life: 1.2 + Math.random() * 1.2, s0: 0.8, s1: 2.6 + Math.random() * 1.8, alpha: 0.26, drag: 1.6, grav: -0.15 }
       )
+    }
+    // bow wake: deep snow parts round the nose and rolls off both sides, even riding straight
+    const nWake = this.count(key + 'w', speed * 2.2 * f.wake, dt)
+    for (let i = 0; i < nWake; i++) {
+      const s = Math.random() < 0.5 ? -1 : 1
+      this.emit(
+        p.x + dnx * 0.7 + rx * s * 0.12, p.y + 0.08, p.z + dnz * 0.7 + rz * s * 0.12,
+        p.vx * 0.35 + rx * s * (1.2 + Math.random() * 1.6), 0.6 + Math.random() * 1.1, p.vz * 0.35 + rz * s * (1.2 + Math.random() * 1.6),
+        { life: 0.5 + Math.random() * 0.4, s0: 0.3, s1: 0.9 + Math.random() * 0.5, alpha: 0.5, drag: 2.2, grav: 6 }
+      )
+    }
+    // face shot: lay it over hard in deep powder and the plume comes up over your head
+    if (view && f.faceShot && speed > 8 && push > 0.75) {
+      const nFace = this.count(key + 'f', 26 * (push - 0.6) * Math.min(1.5, speed / 14), dt)
+      for (let i = 0; i < nFace; i++) {
+        this.emit(
+          p.x + dnx * (0.8 + Math.random() * 1.2) + rx * side * (0.2 + Math.random() * 0.5), p.y + 0.5 + Math.random() * 0.6, p.z + dnz * (0.8 + Math.random() * 1.2) + rz * side * (0.2 + Math.random() * 0.5),
+          p.vx * 0.82, 1.2 + Math.random() * 1.5, p.vz * 0.82,
+          { life: 0.45 + Math.random() * 0.35, s0: 0.7, s1: 2.2, alpha: 0.2, drag: 0.6, grav: 2 }
+        )
+      }
     }
   }
 
@@ -129,7 +162,7 @@ export class Powder {
       this.alpha[i] = this.a0[i] * (1 - t) * Math.min(1, t * 8)
     }
     const a = this.points.geometry.attributes
-    a.position.needsUpdate = a.aSize.needsUpdate = a.aAlpha.needsUpdate = true
+    a.position.needsUpdate = a.aSize.needsUpdate = a.aAlpha.needsUpdate = a.aShade.needsUpdate = true
   }
 }
 

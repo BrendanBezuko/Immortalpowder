@@ -66,3 +66,18 @@ side of a spin). Arms follow the board at half its angle, and switch is treated 
 **Rationale:** Owner feedback: flat spots trapped the rider. Tuck is unused at walking speed, and skating is what a
 real rider does. It can climb a gentle rise but not a slope.
 **Decided by:** Owner request, details by Claude.
+
+### 2026-12-21 — First-person arms hidden
+**Decision:** The arm models stay in the code but are never drawn. Supersedes the arm part of "View follows the head".
+**Rationale:** Owner asked for them not to be visible after seeing the sideways-stance version.
+**Decided by:** Owner.
+
+### 2026-12-21 — One table (`SNOW_FX`) drives how each snow tracks and sprays
+**Decision:** Track depth, berm, raggedness and floor colour, and the spray's amount, size, hang time, weight,
+colour and "chip" share, are data per snow kind in `snow.js`. The terrain shader gets softness, crust, wetness and
+grooming per vertex and draws the skin of each snow from them. Tracks are a lit strip with a faked trench
+cross-section, not real displaced geometry.
+**Rationale:** New snow types or tuning become one table row. Really displacing the terrain mesh under the board
+would need a much finer mesh near the rider; the lit strip reads as a trench at a fraction of the cost.
+**Alternatives:** Deforming terrain around the rider (later, if the faked trench is not convincing enough).
+**Decided by:** Claude.

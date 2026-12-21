@@ -64,5 +64,16 @@ so I can always get moving again without restarting.
 
 ## 28. The head looks where I am going, the board turns under me
 As a rider I want the view to stay on my line while the board spins beneath me in butters and air spins, with my
-head whipping round only through the blind part of a rotation, and my arms carried like a sideways stance (lead
-arm over the nose, rear arm wide), following the board about halfway.
+head whipping round only through the blind part of a rotation. My arms are not shown (they got in the way); I see
+the board, bindings and boots.
+
+## 29. Every snow looks, sprays and tracks like itself
+As a rider I want each kind of snow to be recognisable without reading the HUD: powder pillows, glitters and
+throws a tall hanging plume with a bow wake and face shots; hardpack and corduroy give a low fine fan; blue ice
+shines and only throws bright chips; wind crust is carved into ridges and breaks off in plates; slush is wet, grey
+and heavy; thin cover throws dirt. In soft snow I ride lower until speed lifts the board.
+
+## 30. Tracks like real tracks
+As a rider I want my line to be a trench cut into the snow: a compacted grooved floor, walls that catch the sun or
+fall in shade, and a berm of thrown snow on each rim. Deep in powder, a white scratch on ice, ragged in crust,
+brown on thin cover. A carve leaves a thin line, a flat board a board-wide strip, a skid or butter a wide swath.

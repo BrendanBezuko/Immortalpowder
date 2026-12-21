@@ -27,10 +27,10 @@ function snowMaterial(shared) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uSparkle = shared.uSparkle
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; attribute vec4 aSurf; varying vec4 vSurf;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz; vSurf = aSurf;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; uniform float uSparkle; float snowM; float iceM;' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; float snowM; float iceM;' + NOISE_GLSL)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         snowM = smoothstep(0.42, 0.72, min(diffuseColor.r, diffuseColor.g));
         iceM = smoothstep(0.16, 0.3, diffuseColor.b - diffuseColor.r) * snowM;
@@ -39,7 +39,7 @@ function snowMaterial(shared) {
         diffuseColor.rgb *= mix(0.5 + 0.9 * rockN, 1.0, snowM);
         // faint large-scale drifts so open snowfields are not one flat tone
         diffuseColor.rgb *= mix(1.0, 0.94 + 0.08 * wNoiseD(vWPos.xz * 0.07).x, snowM);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.22, iceM);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.22, iceM);\nroughnessFactor = mix(roughnessFactor, 0.38, vSurf.z * snowM); // wet snow shines')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         {
           float nf = 1.0 - smoothstep(25.0, 110.0, wDist);
@@ -47,6 +47,12 @@ function snowMaterial(shared) {
           // wind ripples run across the wind, grain is the soft pillowing of settled powder
           vec2 g = wNoiseD(vec2(q.x * 0.55 + q.y * 0.25, q.y * 2.2 - q.x * 0.5)).yz * 0.05
                  + wNoiseD(q * 1.3).yz * 0.07 + wNoiseD(q * 5.5).yz * 0.035 * nf;
+          // each snow has its own skin: powder pillows, wind crust is carved into sastrugi, slush is pocked,
+          // a groomer leaves corduroy
+          g += wNoiseD(q * 0.4).yz * 0.14 * vSurf.x;
+          g += wNoiseD(vec2(q.x * 0.8 + q.y * 0.45, q.y * 3.6 - q.x * 1.1)).yz * 0.22 * vSurf.y;
+          g += wNoiseD(q * 3.3).yz * 0.16 * vSurf.z;
+          g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), vSurf.w);
           g = mix(g * 6.0 + wNoiseD(q * 11.0).yz * 0.25 * nf, g, snowM); // rock is rough, snow is smooth
           normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz * (0.35 + 0.65 * nf));
         }`)
@@ -68,7 +74,7 @@ function snowMaterial(shared) {
             float fade = 1.0 - smoothstep(i == 0 ? 5.0 : 18.0, i == 0 ? 16.0 : 55.0, wDist);
             glint += pow(max(dot((viewMatrix * vec4(fn, 0.0)).xyz, hv), 0.0), 28.0) * pick * dotM * fade;
           }
-          outgoingLight += directionalLights[0].color * glint * 7.0 * uSparkle * snowM * smoothstep(0.03, 0.2, sun);
+          outgoingLight += directionalLights[0].color * glint * 7.0 * uSparkle * snowM * (0.35 + 1.2 * vSurf.x) * (1.0 - 0.8 * vSurf.z) * smoothstep(0.03, 0.2, sun);
           // snow glows a little when you look across it toward the light
           outgoingLight += reflectedLight.directDiffuse * snowM * pow(1.0 - max(dot(normal, vv), 0.0), 4.0) * 0.5;
           #endif
@@ -212,6 +218,7 @@ export class World {
     const pos = new Float32Array(n * n * 3)
     const nor = new Float32Array(n * n * 3)
     const col = new Float32Array(n * n * 3)
+    const surf = new Float32Array(n * n * 4) // soft, crust, wet, groomed: what the shader needs to draw each kind of snow
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x4f4f52)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
@@ -233,12 +240,12 @@ export class World {
         const steep = Math.min(1, Math.max(0, (1 - il - 0.2) / 0.2))
         c.copy(snow)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
-        let stripe = 1
+        surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 1 : 0], (i / 3) * 4)
+        const stripe = 1
         if (sf.hard > 0.62) c.lerp(ice, Math.min(1, (sf.hard - 0.6) / 0.3) * 0.6)
         if (sf.crust > 0.15) c.lerp(crustC, Math.min(1, sf.crust) * 0.45)
         if (sf.wet > 0.5) c.lerp(slush, 0.4)
         if (sf.depth < 0.34) c.lerp(cfg.dem && y > cfg.dem.treeline ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
-        if (sf.groomed) stripe = 0.965 + 0.035 * (Math.sin(x * 3.2) > 0 ? 1 : 0)
         if (cfg.dem) {
           const low = Math.min(1, Math.max(0, (cfg.dem.treeline - 500 - y) / 600))
           c.lerp(forest, low * 0.55 * (0.6 + 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13)))
@@ -258,6 +265,7 @@ export class World {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+    g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 4))
     g.setIndex(idx)
     g.computeBoundingSphere()
     const mesh = new THREE.Mesh(g, this.mat)
