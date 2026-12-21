@@ -18,6 +18,7 @@ void main(){
   float a = smoothstep(1.0, 0.0, d); a *= a * vA;
   if (a < 0.003) discard;
   gl_FragColor = vec4(uTint, a);
+  #include <colorspace_fragment>
 }`
 
 export class Powder {

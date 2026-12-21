@@ -1,7 +1,7 @@
 # User stories
 1. As a player I can ride a first-person backcountry run through powder, trees and cliffs.
 2. As a player I can customize terrain, trees, board, crew and sounds from an in-game settings panel (O).
-3. As a player I get tricks, scoring and combos.
+3. As a player I get tricks, scoring and combos. While airborne the grab, spin, flip and airtime show on screen, and any new best from a trick, butter, grind or distance milestone is saved in the browser.
 4. As a player my crew hollers at my tricks and wipeouts (synthesized audio only, nothing recorded).
 5. As a player I can play with no accounts, tracking or network calls.
 6. As a player I can use a gamepad (left stick steer, RT tuck, LT/B brake, A jump/grab, LB/RB or right stick spin, Start pause, Y restart, Back settings) with rumble on landings and crashes.

@@ -30,3 +30,25 @@ export function scoreGrind(ev, combo) {
   const base = 40 + ev.time * 140 + (/Boardslide/.test(ev.name) ? 30 : 0)
   return { points: Math.round(base * (1 + combo * 0.25)), name: ev.name, combo: combo + 1 }
 }
+
+// Live readout while the trick is still in the air. Empty once the rider is down,
+// grinding, or has only just left the snow.
+export function airCallout({ grounded, airTime = 0, spin = 0, flip = 0, grabName = '', grind = false } = {}) {
+  if (grounded || grind || airTime < 0.15) return ''
+  const parts = []
+  if (grabName) parts.push(grabName)
+  const flipDeg = Math.round(Math.abs(flip) * 180 / Math.PI)
+  const spinDeg = Math.round(Math.abs(spin) * 180 / Math.PI)
+  if (flipDeg >= 45) parts.push(`${flip > 0 ? 'Front' : 'Back'} ${flipDeg}°`)
+  if (spinDeg >= 45) parts.push(`${spinDeg}°`)
+  const clock = `${airTime.toFixed(1)}s`
+  return parts.length ? `${parts.join(' ')}  ${clock}` : clock
+}
+
+// Speed number stays white in the flats and warms toward gold as km/h climbs.
+export function speedInk(kmh) {
+  const t = Math.min(1, Math.max(0, (kmh - 18) / 55))
+  const g = Math.round(255 - 55 * t)
+  const b = Math.round(255 - 175 * t)
+  return `rgb(255,${g},${b})`
+}

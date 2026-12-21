@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { DEFAULTS } from '../src/config.js'
 import { heightAt, treesInRect, treeHit } from '../src/terrain.js'
 import { createPlayer, stepPlayer } from '../src/physics.js'
-import { scoreLanding, scoreButter } from '../src/scoring.js'
+import { scoreLanding, scoreButter, airCallout, speedInk } from '../src/scoring.js'
 
 const cfg = { ...DEFAULTS }
 const none = {}
@@ -141,6 +141,24 @@ describe('scoring', () => {
   })
   it('tiny hops do not score', () => {
     expect(scoreLanding({ ...base, airTime: 0.2 }, 2).points).toBe(0)
+  })
+  it('names the trick being built while airborne', () => {
+    expect(airCallout({ grounded: true, airTime: 1, grabName: 'Indy' })).toBe('')
+    expect(airCallout({ grounded: false, airTime: 0.1, grabName: 'Indy' })).toBe('')
+    expect(airCallout({ grounded: false, grind: true, airTime: 1, grabName: 'Indy' })).toBe('')
+    const line = airCallout({ grounded: false, airTime: 1.24, spin: Math.PI, flip: Math.PI / 2, grabName: 'Indy' })
+    expect(line).toContain('Indy')
+    expect(line).toContain('Front 90°')
+    expect(line).toContain('180°')
+    expect(line).toContain('1.2s')
+    expect(airCallout({ grounded: false, airTime: 0.8, flip: -Math.PI / 2 })).toContain('Back 90°')
+    expect(airCallout({ grounded: false, airTime: 0.4 })).toBe('0.4s')
+  })
+  it('warms the speed number as pace climbs', () => {
+    expect(speedInk(0)).toBe('rgb(255,255,255)')
+    expect(speedInk(18)).toBe('rgb(255,255,255)')
+    const blue = (s) => Number(s.match(/,(\d+)\)$/)[1])
+    expect(blue(speedInk(80))).toBeLessThan(blue(speedInk(20)))
   })
 })
 

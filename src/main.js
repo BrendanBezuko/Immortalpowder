@@ -3,7 +3,7 @@ import './style.css'
 import { loadConfig, saveConfig } from './config.js'
 import { heightAt, gradAt } from './terrain.js'
 import { createPlayer, stepPlayer } from './physics.js'
-import { scoreLanding, scoreButter, scoreGrind } from './scoring.js'
+import { scoreLanding, scoreButter, scoreGrind, airCallout, speedInk } from './scoring.js'
 import { World } from './world.js'
 import { Crew } from './crew.js'
 import { Sound } from './audio.js'
@@ -106,6 +106,12 @@ function newRun() {
   score = 0
   combo = 0
   nextMilestone = 500
+  ridden = 0
+  flashUntil = 0
+  clearTimeout(trickTimer)
+  el.trick.className = ''
+  el.trick.textContent = ''
+  el.hint.classList.remove('quiet')
   hour = cfg.timeOfDay
   pitch = roll = shake = 0
   applyLive()
@@ -113,10 +119,14 @@ function newRun() {
 }
 
 // ---------- HUD ----------
-const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow') }
+const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow'), mute: $('mute'), look: $('look'), hint: $('hint') }
 let trickTimer, chatTimer
+let ridden = 0
+let flashUntil = 0
 function hud() {
-  el.speed.textContent = Math.round(Math.hypot(player.vx, player.vz) * 3.6)
+  const kmh = Math.hypot(player.vx, player.vz) * 3.6
+  el.speed.textContent = Math.round(kmh)
+  el.speed.style.color = speedInk(kmh)
   el.dist.textContent = Math.round(Math.hypot(player.x, player.z))
   el.score.textContent = score
   el.best.textContent = 'Best ' + best
@@ -126,11 +136,33 @@ function hud() {
   el.snow.textContent = player.surf ? '❄ ' + (KIND_LABEL[player.surf.kind] || '') : ''
   el.place.textContent = cfg.dem ? `${cfg.mountainName} · ${Math.round(player.y)} m` : 'Generated mountain'
 }
+function bank(add) {
+  if (!(add > 0)) return
+  score += add
+  if (score > best) {
+    best = score
+    try { localStorage.setItem('powder.best', String(best)) } catch { /* storage unavailable */ }
+  }
+}
 function flash(text, bad) {
   el.trick.textContent = text
   el.trick.className = 'show' + (bad ? ' bad' : '')
+  flashUntil = performance.now() + 1400
   clearTimeout(trickTimer)
-  trickTimer = setTimeout(() => (el.trick.className = ''), 1400)
+  trickTimer = setTimeout(() => {
+    el.trick.className = ''
+    flashUntil = 0
+  }, 1400)
+}
+function showAir(p) {
+  if (performance.now() < flashUntil) return
+  const text = airCallout(p)
+  if (!text) {
+    if (el.trick.classList.contains('air')) el.trick.className = ''
+    return
+  }
+  el.trick.textContent = text
+  el.trick.className = 'show air'
 }
 function say(s) {
   if (!s) return
@@ -157,9 +189,8 @@ function handle(ev) {
   } else if (ev.type === 'butter') {
     const r = scoreButter(ev.half, combo)
     combo = r.combo
-    score += r.points
+    bank(r.points)
     flash(`${r.name}  +${r.points}`)
-    if (score > best) best = score
   } else if (ev.type === 'catch') {
     shake = Math.max(shake, 0.4)
     sound.thump(0.5)
@@ -167,10 +198,9 @@ function handle(ev) {
   } else if (ev.type === 'grind') {
     const r = scoreGrind(ev, combo)
     combo = r.combo
-    score += r.points
+    bank(r.points)
     flash(`${r.name}  +${r.points}`)
     rumble(0.3, 120, cfg.rumble)
-    if (score > best) best = score
   } else if (ev.type === 'launch') {
     if (ev.pop) sound.thump(0.4)
   } else if (ev.type === 'land') {
@@ -182,15 +212,11 @@ function handle(ev) {
       crashFx()
       setTimeout(() => say(crew.shout('oops')), 500)
     } else if (r.good) {
-      score += r.points
+      bank(r.points)
       flash(`${r.name}  +${r.points}`)
       sound.thump(Math.min(2, ev.impact / 12))
       rumble(0.45, 140, cfg.rumble)
       if (r.big || Math.random() < 0.5) say(crew.shout('cheer'))
-      if (score > best) {
-        best = score
-        try { localStorage.setItem('powder.best', String(best)) } catch { /* storage unavailable */ }
-      }
     } else if (ev.impact > 8) {
       sound.thump(ev.impact / 20)
       rumble(0.25, 80, cfg.rumble)
@@ -220,7 +246,12 @@ addEventListener('keydown', (e) => {
     if (state !== 'playing') jumpPressed = false
     return
   }
-  if (e.code === 'KeyM') return void sound.toggleMute()
+  if (e.code === 'KeyM') {
+    const muted = sound.toggleMute()
+    el.mute.hidden = !muted
+    flash(muted ? 'Muted' : 'Sound on')
+    return
+  }
   if (e.code === 'KeyR') return void newRun()
   if (e.code === 'Space') {
     e.preventDefault()
@@ -353,7 +384,8 @@ function refreshMenu() {
   const mt = cfg.dem ? cfg.mountainName : `Generated mountain · seed ${cfg.seed}`
   const cond = (CONDITIONS[cfg.conditions] || CONDITIONS.auto).label
   const wx = cfg.weatherMode === 'dynamic' ? 'Dynamic weather' : TYPES[cfg.weatherMode]?.label
-  $('summary').innerHTML = `🏔 <b>${mt}</b><br />❄ ${cfg.dem && cfg.conditions === 'auto' ? 'Real-region snow' : cond} &nbsp;·&nbsp; ☁ ${wx} &nbsp;·&nbsp; 🕒 ${clock(cfg.timeOfDay)}`
+  const bestLine = best > 0 ? `<br />★ Best ${best}` : ''
+  $('summary').innerHTML = `🏔 <b>${mt}</b><br />❄ ${cfg.dem && cfg.conditions === 'auto' ? 'Real-region snow' : cond} &nbsp;·&nbsp; ☁ ${wx} &nbsp;·&nbsp; 🕒 ${clock(cfg.timeOfDay)}${bestLine}`
   document.querySelectorAll('#swatches button').forEach((b) => b.classList.toggle('on', b.dataset.c.toLowerCase() === String(cfg.boardColor).toLowerCase()))
 }
 mountainSel.addEventListener('change', () => {
@@ -446,6 +478,7 @@ function frame(now) {
   }
 
   el.paused.hidden = state !== 'paused' || !settingsEl.hidden
+  if (state === 'paused') el.hint.classList.remove('quiet')
 
   if (state === 'playing') {
     hour = (hour + (cfg.dayLength > 0 ? (dt * 24) / (cfg.dayLength * 60) : 0)) % 24
@@ -463,13 +496,17 @@ function frame(now) {
     world.update(p.x, p.z)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.y < heightAt(p.x, p.z, cfg) - 80) newRun()
     if (Math.hypot(p.x, p.z) > nextMilestone) {
-      score += nextMilestone
-      flash(`${nextMilestone} m  +${nextMilestone}`)
+      const mark = nextMilestone
+      bank(mark)
+      flash(`${mark} m  +${mark}`)
       say(crew.shout('cheer'))
       nextMilestone += 500
     }
+    ridden += dt
+    el.hint.classList.toggle('quiet', ridden > 7)
     hud()
   }
+  if (state === 'playing' || state === 'paused') showAir(player)
   // ---------- weather ----------
   const wx = state === 'playing' ? weather.update(dt) : weather.params
   wxTime += dt
@@ -508,6 +545,7 @@ function frame(now) {
   skyDome.update(camera.position, skyW, light, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir })
 
   if (state === 'menu' || state === 'map') {
+    el.look.hidden = true
     // slow cinematic orbit of the chosen mountain behind the menu
     const a = t * 0.07
     camera.position.set(p.x + Math.sin(a) * 15, p.y + 5.2 + Math.sin(t * 0.2) * 0.8, p.z + Math.cos(a) * 15)
@@ -534,6 +572,7 @@ function frame(now) {
     camera.updateProjectionMatrix()
   }
   lookBack += ((lookHeld ? 1 : 0) - lookBack) * Math.min(1, 9 * dt)
+  el.look.hidden = lookBack < 0.45
   roll += (-p.steerVis * 0.14 * Math.min(1, speedNow / 15) - roll) * Math.min(1, 6 * dt)
   shake = Math.max(0, shake - dt * 2)
   const dip = p.landDip + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02
