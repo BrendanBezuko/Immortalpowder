@@ -31,7 +31,13 @@ export const DEFAULTS = {
   snowfall: 0.6,
   volume: 0.5,
   quality: 'high',
+  touch: 'auto',
 }
+
+// Phones and tablets: the main pointer is a finger.
+export const isPhone = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+// Defaults for this device: phones start in the low-resolution mode.
+export const deviceDefaults = (phone = isPhone()) => (phone ? { ...DEFAULTS, quality: 'mobile' } : { ...DEFAULTS })
 
 // restart:true => needs the mountain regenerated.
 export const SCHEMA = [
@@ -65,7 +71,8 @@ export const SCHEMA = [
   { key: 'weatherMode', label: 'Weather', type: 'select', options: [['dynamic', 'Dynamic (changes over time)'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Overcast'], ['lightSnow', 'Light snow'], ['snowfall', 'Snowfall'], ['heavySnow', 'Heavy snow'], ['blizzard', 'Blizzard'], ['fog', 'Fog']] },
   { key: 'weatherPace', label: 'Weather change speed', type: 'range', min: 0.25, max: 4, step: 0.25 },
   { group: 'View & sound' },
-  { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['low', 'Low (faster)']], restart: true },
+  { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['low', 'Low (faster)'], ['mobile', 'Phone (low resolution)']], restart: true },
+  { key: 'touch', label: 'Touch controls', type: 'select', options: [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']] },
   { key: 'fov', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1 },
   { key: 'fovKick', label: 'Speed FOV kick', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'tracks', label: 'Snow tracks (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1 },
@@ -79,9 +86,10 @@ const KEY = 'powder.settings.v1'
 export function loadConfig() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}')
-    return { ...DEFAULTS, ...raw }
+    if (isPhone() && !('touch' in raw)) delete raw.quality // saved before the phone mode existed
+    return { ...deviceDefaults(), ...raw }
   } catch {
-    return { ...DEFAULTS }
+    return deviceDefaults()
   }
 }
 

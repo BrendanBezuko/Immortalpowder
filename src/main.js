@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import './style.css'
-import { loadConfig, saveConfig } from './config.js'
+import { loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt } from './terrain.js'
 import { createPlayer, stepPlayer } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, airCallout, speedInk } from './scoring.js'
@@ -20,6 +20,8 @@ import { readPad, rumble } from './gamepad.js'
 import { setupMap } from './map.js'
 import { Tracks } from './tracks.js'
 import { Post } from './post.js'
+import { qualityOf } from './quality.js'
+import { Touch, mergePads } from './touch.js'
 
 const cfg = loadConfig()
 cfg.dem = null // set when a real mountain is chosen
@@ -41,8 +43,7 @@ const hemi = new THREE.HemisphereLight(0xdfeeff, 0x8aa0bf, 1.5)
 scene.add(hemi)
 const sun = new THREE.DirectionalLight(0xfff3e0, 2.2)
 sun.castShadow = true
-sun.shadow.mapSize.set(4096, 4096)
-Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 360 })
+Object.assign(sun.shadow.camera, { near: 1, far: 360 }) // size and reach come from the graphics level, see setShadows
 sun.shadow.bias = -0.0004
 sun.shadow.normalBias = 0.5
 scene.add(sun, sun.target)
@@ -112,9 +113,32 @@ const keys = new Set()
 let jumpPressed = false
 let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0
 
+// Crisp shadows over a wide area are a big share of the cost, so each graphics level sets its own.
+function setShadows({ shadow, shadowSpan: s }) {
+  const sh = sun.shadow
+  if (sh.mapSize.x === shadow && sh.camera.right === s) return
+  sh.mapSize.set(shadow, shadow)
+  Object.assign(sh.camera, { left: -s, right: s, top: s, bottom: -s })
+  sh.camera.updateProjectionMatrix()
+  sh.map?.dispose()
+  sh.map = null
+}
+
+// ---------- touch ----------
+const touch = new Touch($('touch'))
+let touchOn = false
+function applyTouch() {
+  touchOn = cfg.touch === 'on' || (cfg.touch !== 'off' && isPhone())
+  document.body.classList.toggle('touch', touchOn)
+}
+// Upright phones are narrow: open the view up so you can still see where you are turning.
+const baseFov = () => Math.min(115, cfg.fov + (innerWidth < innerHeight ? 14 : 0))
+
 function applyLive() {
+  applyTouch()
+  setShadows(qualityOf(cfg.quality))
   if (post.quality !== cfg.quality) post.setQuality(cfg.quality)
-  camera.fov = cfg.fov
+  camera.fov = baseFov()
   camera.updateProjectionMatrix()
   boardMat.color.set(cfg.boardColor)
   accentMat.color.set(cfg.boardAccent)
@@ -123,10 +147,11 @@ function applyLive() {
   crew.riders.forEach((r, i) => r.mesh.userData.jacketMat.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
 }
 
-// How far you can see. Low quality keeps the old short range; high draws 1.7x further (more terrain and trees).
-const viewScale = () => (cfg.quality === 'low' ? 1 : 1.7)
+// How far you can see. High draws 1.7x further than low (more terrain and trees); phones a bit less.
+const viewScale = () => qualityOf(cfg.quality).view
 function newRun() {
-  world.setView(cfg.quality === 'low' ? 4 : 7, cfg.quality === 'low' ? 140 : 235)
+  const q = qualityOf(cfg.quality)
+  world.setView(q.radius, q.range, q.near, q.lite)
   world.rebuild(cfg)
   far.rebuild(cfg)
   camera.near = 0.15
@@ -380,6 +405,28 @@ $('to-menu').addEventListener('click', goToMenu)
 $('resume').addEventListener('click', () => {
   if (state === 'paused') state = 'playing'
 })
+$('restart').addEventListener('click', () => {
+  newRun()
+  state = 'playing'
+})
+$('pause-settings').addEventListener('click', () => toggleSettings(true))
+$('touch-pause').addEventListener('click', () => {
+  if (state === 'playing') state = 'paused'
+})
+const fullBtn = $('fullscreen')
+fullBtn.hidden = !document.fullscreenEnabled // iPhones only go full screen from "Add to Home Screen"
+fullBtn.addEventListener('click', () => {
+  const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+  p.catch(() => {})
+})
+// A phone call or app switch should not cost you the run.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && touchOn && state === 'playing') state = 'paused'
+})
+// Phones only let sound start inside a tap, and a mountain download can outlast the tap that began it.
+addEventListener('pointerup', () => {
+  if (touchOn && state === 'playing') sound.start()
+})
 
 function startGame() {
   sound.start()
@@ -547,7 +594,9 @@ function frame(now) {
   const dt = Math.min(clockT.getDelta(), 1 / 30)
   t += dt
   const p = player
-  const pad = readPad()
+  touch.show(touchOn && state === 'playing')
+  const pad = mergePads(readPad(), touch.read())
+  if (state === 'playing') post.adapt(clockT.getDelta() * 1000)
   const lookHeld = state !== 'menu' && state !== 'map' && (keys.has('KeyC') || !!pad?.look)
 
   let suppressJump = false
@@ -665,7 +714,7 @@ function frame(now) {
   }
   pitch += (targetPitch - pitch) * Math.min(1, 5 * dt)
   const speedNow = Math.hypot(p.vx, p.vz)
-  const fovT = cfg.fov + Math.min(1, speedNow / 30) * 18 * cfg.fovKick
+  const fovT = baseFov() + Math.min(1, speedNow / 30) * 18 * cfg.fovKick
   if (Math.abs(camera.fov - fovT) > 0.05) {
     camera.fov += (fovT - camera.fov) * Math.min(1, 4 * dt)
     camera.updateProjectionMatrix()

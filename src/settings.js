@@ -1,4 +1,4 @@
-import { SCHEMA, DEFAULTS, saveConfig } from './config.js'
+import { SCHEMA, deviceDefaults, saveConfig } from './config.js'
 
 // Builds the settings panel from SCHEMA. onLive(key) fires on every change; onApply() when
 // terrain-affecting settings need a regenerated mountain.
@@ -60,7 +60,7 @@ export function buildSettings(root, cfg, { onLive, onApply, onClose }) {
     onClose()
   })
   root.querySelector('#reset-defaults').addEventListener('click', () => {
-    Object.assign(cfg, DEFAULTS)
+    Object.assign(cfg, deviceDefaults())
     saveConfig(cfg)
     render()
     dirty = true

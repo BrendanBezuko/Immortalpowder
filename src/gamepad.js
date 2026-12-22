@@ -32,6 +32,8 @@ export function readPad() {
 }
 
 export function rumble(strength = 0.5, ms = 150, scale = 1) {
+  // no gamepad: buzz the phone instead (Android; iPhones do not offer this to web pages)
+  if (!lastPad && scale > 0 && matchMedia('(pointer: coarse)').matches) navigator.vibrate?.(Math.round(ms * Math.min(1, strength * scale)))
   const a = lastPad && lastPad.vibrationActuator
   if (!a || scale <= 0) return
   a.playEffect('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strength * scale), weakMagnitude: Math.min(1, strength * scale * 0.7) }).catch(() => {})

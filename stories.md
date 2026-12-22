@@ -102,3 +102,8 @@ front of me are not cut off.
 
 ## Automatic updates and redeploys
 As the owner I want Dependabot to keep dependencies current, and safe (minor/patch) updates to merge and redeploy the live site on their own once tests pass.
+
+## 36. Playable on a phone
+As a player on a phone I want controls made for thumbs (a stick to steer, tuck and brake, buttons for jump, grab and
+spin), menus that fit the screen upright or sideways, and a low-resolution graphics mode that starts by itself, so
+the game runs smoothly without a keyboard. (`touch.js`, `quality.js`)

@@ -8,6 +8,7 @@ Original first-person backcountry snowboard game (Three.js + Vite). Inspired by 
 
 - `npm install && npm run dev` (localhost only), `npm test`, `npm run build`
 - Controls: A/D steer, W tuck, S brake, Space jump (hold to grab), Q/E spin, R restart, M mute, O settings
+- Phones and tablets: left thumb steers (up tucks, down brakes), buttons for jump/grab and spin; starts in a low-resolution graphics mode that lowers itself further if frames are slow. Both can be changed in Settings
 - Tweak defaults in `src/config.js`; physics in `src/physics.js`; terrain in `src/terrain.js`
 - License: MIT. Contributions welcome (see issues).
 - Extras: snowfall, speed FOV kick, 500 m milestones, pause (P), gamepad, day/night cycle, real-mountain map (G, opt-in network), shadows, tree species and boulders
