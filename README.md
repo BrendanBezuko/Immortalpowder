@@ -1,5 +1,7 @@
 # Immortalpowder
 
+**▶ [Play it in your browser](https://brendanbezuko.github.io/Immortalpowder/)**
+
 > **FREE and open source (MIT).** Anyone can fork it, modify it, remix it and build their own version, so you don't have to generate a game like this from scratch. **Contributions are very welcome!** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Original first-person backcountry snowboard game (Three.js + Vite). Inspired by the genre; no third-party code or assets.

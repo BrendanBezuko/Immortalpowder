@@ -99,3 +99,6 @@ on top of the lips, pillows, gullies, chutes, spines and drops. Trees and boulde
 As a rider I never want the view to go under the snow or be filled by a branch: the eye stays above the surface
 (including just ahead on rolls and landings and in the menu orbit), close branches thin out, and things right in
 front of me are not cut off.
+
+## Automatic updates and redeploys
+As the owner I want Dependabot to keep dependencies current, and safe (minor/patch) updates to merge and redeploy the live site on their own once tests pass.
