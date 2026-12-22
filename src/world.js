@@ -270,7 +270,7 @@ export class World {
         const il = 1 / Math.hypot(gx, 1, gz)
         pos.set([x, rim ? y - 4 : y, z], i)
                 nor.set([-gx * il, il, -gz * il], i)
-        const steep = Math.min(1, Math.max(0, (1 - il - 0.2) / 0.2))
+        const steep = Math.min(1, Math.max(0, (1 - il - 0.42) / 0.16)) // snow holds to about 60 degrees, then it is rock
         c.copy(snow)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
         surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 1 : 0], (i / 3) * 4)

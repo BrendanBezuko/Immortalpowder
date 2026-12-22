@@ -60,7 +60,7 @@ describe('physics', () => {
     expect(p.grounded).toBe(true)
   })
   it('holding jump crouches, releasing pops; longer holds pop higher', () => {
-    const c = { ...cfg, treeDensity: 0, cliffs: 0 }
+    const c = { ...cfg, treeDensity: 0, cliffs: 0, pillows: 0, features: 0 }
     const run = (holdSteps) => {
       const p = createPlayer(c)
       for (let i = 0; i < 30; i++) stepPlayer(p, none, c, 1 / 60)
@@ -70,13 +70,13 @@ describe('physics', () => {
       const ev = stepPlayer(p, none, c, 1 / 60)
       expect(ev.some((e) => e.type === 'launch' && e.pop)).toBe(true)
       expect(p.grounded).toBe(false)
-      let peak = p.y, landed = null
+      let clear = 0, landed = null // height above the snow: on a steep face every jump ends lower than it began
       for (let i = 0; i < 400 && !landed; i++) {
-        peak = Math.max(peak, p.y)
+        clear = Math.max(clear, p.y - heightAt(p.x, p.z, c))
         landed = stepPlayer(p, none, c, 1 / 60).find((e) => e.type === 'land')
       }
       expect(landed).toBeTruthy()
-      return p.peak
+      return clear
     }
     expect(run(30)).toBeGreaterThan(run(2))
   })
@@ -206,7 +206,7 @@ describe('real-world elevation', () => {
     const dem = { data, size, res: 10, px0: 4, pz0: 4, lat: 46, lon: 7, treeline: treelineAt(46) }
     expect(demHeight(dem, 0, 0)).toBeCloseTo(400)
     expect(demHeight(dem, 10, 0)).toBeCloseTo(500)
-    const c = { ...cfg, dem, bumpiness: 0 }
+    const c = { ...cfg, dem, bumpiness: 0, relief: 1, pillows: 0 }
     expect(heightAt(0, 0, c)).toBeCloseTo(400, 0)
     const high = { ...c, dem: { ...dem, treeline: -1 } }
     expect(treesInRect(-300, -300, 300, 300, { ...high, treeDensity: 0.8 })).toHaveLength(0)
@@ -378,7 +378,7 @@ describe('terrain features', () => {
     expect(parkRelief(-(PARK.s0 + 300), c)).toBeGreaterThan(0)
     const a = parkRelief(-(PARK.s1 + 50), c), b = parkRelief(-(PARK.s1 + 500), c)
     expect(a).toBeCloseTo(b, 5)
-    for (let s = 400; s < 1500; s += 25) expect(Math.abs(parkRelief(-(s + 1), c) - parkRelief(-s, c))).toBeLessThan(0.5)
+    for (let s = 400; s < 1500; s += 25) expect(Math.abs(parkRelief(-(s + 1), c) - parkRelief(-s, c))).toBeLessThan(c.slope)
   })
   it('kickers add height up to the lip then drop away', () => {
     const j = PARK_JUMPS.find((x) => x.t === 'kicker')
@@ -592,5 +592,74 @@ describe('balance and flex', () => {
     expect(p.flex).toBeGreaterThan(0.3)
     for (let i = 0; i < 240; i++) stepPlayer(p, none, smooth, 1 / 60)
     expect(Math.abs(p.flex)).toBeLessThan(0.2)
+  })
+})
+
+import { moundAdd, moundInCell, MCELL, lakeAt as lakeAtF } from '../src/features.js'
+
+describe('steep mountains and powder mounds', () => {
+  const c = { ...DEFAULTS, treeDensity: 0 }
+  it('the default mountain averages 40 degrees or more', () => {
+    const open = { ...c, park: 0 } // the park is a bench
+    const drop = heightAt(0, 0, open) - heightAt(0, -2000, open)
+    expect(Math.atan(drop / 2000) * 180 / Math.PI).toBeGreaterThan(40)
+  })
+  it('mounds are everywhere, deterministic, and follow the slider', () => {
+    const count = (pillows) => {
+      let n = 0
+      for (let ix = -20; ix < 20; ix++) for (let iz = -60; iz < -20; iz++) if (moundInCell(ix, iz, { ...c, pillows, park: 0, features: 0 })) n++
+      return n
+    }
+    expect(count(0.7)).toBeGreaterThan(400) // of 1600 cells
+    expect(count(1)).toBeGreaterThan(count(0.3))
+    expect(moundAdd(33, -217, c)).toBe(moundAdd(33, -217, { ...c }))
+    expect(moundAdd(33, -217, { ...c, pillows: 0 })).toBe(0)
+  })
+  it('a mound is a smooth shelf: full height at its centre, nothing a cell away, steeper downhill than up', () => {
+    const cc = { ...c, park: 0, features: 0 }
+    let m = null
+    for (let ix = 5; ix < 60 && !m; ix++) m = moundInCell(ix, -30, cc)
+    expect(moundAdd(m.cx, m.cz, cc)).toBeGreaterThanOrEqual(m.A)
+    expect(m.id2).toBeGreaterThan(m.iu2)
+    expect(1 / Math.sqrt(Math.min(m.ix2, m.iu2, m.id2))).toBeLessThanOrEqual(MCELL)
+  })
+  it('the start, the park and frozen lakes stay clear of mounds', () => {
+    expect(moundAdd(0, 0, c)).toBe(0)
+    expect(moundAdd(0, -(PARK.s0 + 200), { ...c, park: 1 })).toBe(0)
+    const cc = { ...c, park: 0, features: 1 }
+    let lake = null
+    for (let ix = -8; ix < 8 && !lake; ix++) for (let iz = -40; iz < 0 && !lake; iz++) {
+      const f = naturalInCell(ix, iz, cc)
+      if (f && f.type === 'lake') lake = f
+    }
+    expect(lake).toBeTruthy()
+    expect(lakeAtF(lake.cx, lake.cz, cc).m).toBe(1)
+    expect(moundAdd(lake.cx + 5, lake.cz, cc)).toBe(0)
+  })
+  it('mounds hold deeper, softer snow than the slope beside them', () => {
+    const cc = { ...c, park: 0, features: 0 }
+    let m = null
+    for (let ix = 5; ix < 60 && !m; ix++) m = moundInCell(ix, -30, cc)
+    const on = surfaceAt(m.cx, m.cz, 0, 1, cc, 0, 0), off = surfaceAt(m.cx, m.cz, 0, 1, { ...cc, pillows: 0 }, 0, 0)
+    expect(on.hard).toBeLessThanOrEqual(off.hard)
+    expect(on.depth).toBeGreaterThanOrEqual(off.depth)
+  })
+  it('landing on a steep face is judged by speed into the snow, not speed downward', () => {
+    const cc = { ...c, cliffs: 0, features: 0, park: 0, pillows: 0, bumpiness: 0, conditions: 'packed' }
+    const p = createPlayer(cc)
+    p.z = -300; p.y = heightAt(0, -300, cc) + 0.5; p.grounded = false
+    p.vx = 0; p.vz = -28; p.vy = -28 // flying parallel to a 45 degree face at 40 m/s
+    let land = null
+    for (let i = 0; i < 200 && !land; i++) land = stepPlayer(p, none, cc, 1 / 60).find((e) => e.type === 'land')
+    expect(land.clean).toBe(true)
+    expect(land.impact).toBeLessThan(15)
+  })
+  it('a rider with no input gets down a default mountain without the simulation breaking', () => {
+    const p = createPlayer(c)
+    let air = 0
+    for (let i = 0; i < 60 * 40; i++) { stepPlayer(p, none, c, 1 / 60); if (!p.grounded) air++ }
+    expect(Number.isFinite(p.x + p.y + p.z)).toBe(true)
+    expect(p.z).toBeLessThan(-300)
+    expect(air).toBeGreaterThan(0) // pillows throw you
   })
 })

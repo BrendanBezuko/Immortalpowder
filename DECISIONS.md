@@ -105,3 +105,22 @@ centre height and is water ice. A cornice is a roll with a sheer face, not a tru
 collision), which would mean rewriting physics, chunks and tracks.
 **Alternatives:** Real enclosed caves with mesh collision (possible later as a separate piece of work).
 **Decided by:** Claude.
+
+### 2026-12-22 — Artificially steep mountains with powder mounds everywhere
+**Decision:** Default steepness 1.0 (45°, slider to 1.6 = 58°), real-terrain relief 1.35 (slider to 2), natural
+features 0.8, and a new `pillows` setting (0.7). `moundAdd` puts one possible mound per 7 m cell over the whole
+mountain: a shelf with a long back and a short steep downhill face, gathered into fields by low-frequency noise.
+Mounds stay off the start, the park, lakes and the run-in and landing of shaped features. Mound cells are memoised
+per seed and settings (heightAt is still pure). Snow now holds to about 60° before it turns to rock or thins, and
+the default region is deeper and softer. The park flattens to a fixed ~17° instead of a fraction of the slope.
+Settings saved before this change have their steepness, relief and feature density reset once to the new defaults.
+**Physics that had to change with it:** (1) a rider leaves the snow with the vertical speed they arrived with, not
+the gradient of the drop under them, so pillows and cliff edges launch instead of crashing (before, riding off any
+cliff band at speed was a wipeout); (2) landing impact is the speed into the surface, never more than the old
+downward speed, so steep landings are soft.
+**Rationale:** Owner asked for artificially steep terrain with pillows and mounds everywhere, in the spirit of
+big-mountain freeride games. No art, names or levels from any other game are used.
+**Alternatives:** Only raising the feature density (pillow fields stay 90 m apart); a noise-based lumpy layer
+(cheaper but no distinct pillows or drop faces).
+**Cost:** heightAt goes from about 0.15 to 0.3 µs per call.
+**Decided by:** Owner request, design by Claude.

@@ -1,7 +1,7 @@
 // Snow surface model (pure). Every point has a depth (0 bare ground .. 1 deep), hardness (0 bottomless
 // powder .. 1 blue ice), crust (breakable wind crust) and wetness (spring slush). These come from:
 // regional conditions, wind exposure (windward faces get scoured and hard, lee faces load up with
-// powder), steepness (steep slopes sluff), altitude (real mountains) and fresh snowfall.
+// powder), steepness (only near-vertical faces sluff), altitude (real mountains) and fresh snowfall.
 import { fbm, hash2 } from './terrain.js'
 
 export const CONDITIONS = {
@@ -16,7 +16,7 @@ export const CONDITIONS = {
 }
 // What "auto" means per region (real mountains pick a region from the map presets).
 export const REGIONS = {
-  default: { depth: 0.75, hard: 0.3, wind: 0.5, crust: 0.2, wet: 0 },
+  default: { depth: 0.88, hard: 0.18, wind: 0.45, crust: 0.12, wet: 0 },
   japan:   { depth: 0.98, hard: 0.06, wind: 0.2, crust: 0, wet: 0 }, // deep, dry "Japow"
   alps:    { depth: 0.65, hard: 0.4, wind: 0.7, crust: 0.35, wet: 0.05 },
   rockies: { depth: 0.82, hard: 0.15, wind: 0.5, crust: 0.1, wet: 0 },
@@ -50,13 +50,18 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   // lee = +1 when the slope faces away from the wind (snow deposits), -1 when it faces into it (scoured)
   const dl = Math.hypot(gx, gz) || 1
   const lee = (-gx / dl) * Math.cos(WIND_DIR) + (-gz / dl) * Math.sin(WIND_DIR)
-  let depth = B.depth + (n1 - 0.5) * 0.7 + lee * 0.3 * B.wind - Math.max(0, steep - 0.75) * 0.9
-  let hard = B.hard + (n2 - 0.5) * 0.45 - lee * 0.4 * B.wind + (n1 > 0.72 ? 0.2 : 0) + Math.max(0, steep - 0.9) * 0.25
+  let depth = B.depth + (n1 - 0.5) * 0.7 + lee * 0.3 * B.wind - Math.max(0, steep - 1.6) * 0.6
+  let hard = B.hard + (n2 - 0.5) * 0.45 - lee * 0.4 * B.wind + (n1 > 0.72 ? 0.2 : 0) + Math.max(0, steep - 1.8) * 0.25
   let crust = B.crust * clamp(0.35 + (-lee) * 0.7 * B.wind + (n2 - 0.5) * 0.9)
   if (c.dem) {
     // lower slopes of real mountains hold less snow
     depth += clamp((y - (c.dem.treeline - 700)) / 1500, -0.35, 0.2)
   }
+  // pillows and mounds are where the powder piles up
+  const mound = Math.min(1, moundAdd(x, z, c) / 1.2)
+  depth += mound * 0.3
+  hard -= mound * 0.3
+  crust *= 1 - mound * 0.7
   depth += fresh * 0.25
   hard -= fresh * 0.45
   crust *= 1 - fresh * 0.8
@@ -149,4 +154,4 @@ export function surfaceNoise(x, z, seed) {
 }
 
 // kept here to avoid a cycle with features.js
-import { inParkZone, lakeAt, naturalAt } from './features.js'
+import { inParkZone, lakeAt, naturalAt, moundAdd } from './features.js'

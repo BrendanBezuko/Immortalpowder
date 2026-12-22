@@ -2,7 +2,7 @@
 //  - Natural features, one per 90 m cell by hash: wind lips, pillow fields, gullies, chutes, spines, cliff drops.
 //  - A terrain park (procedural mountains only): kickers, tabletop, rollers, halfpipe, plus rails and boxes you can grind.
 // Coordinates: "a" is distance down the fall line (a = -z); v is the lateral offset (x).
-import { hash2 } from './terrain.js'
+import { hash2, fbm } from './terrain.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -19,15 +19,16 @@ export function parkRelief(z, c) {
   const { s0, s1, ramp: R } = PARK
   const s = -z
   if (s <= s0) return 0
+  const k = Math.max(c.slope * 0.45, c.slope - 0.3) // on a steep mountain the park still sits at about 17 degrees
   const up = (t) => R * (t * t * t - (t * t * t * t) / 2)
-  if (s < s0 + R) return c.slope * 0.45 * up((s - s0) / R)
-  if (s < s1 - R) return c.slope * 0.45 * (R * 0.5 + (s - s0 - R))
+  if (s < s0 + R) return k * up((s - s0) / R)
+  if (s < s1 - R) return k * (R * 0.5 + (s - s0 - R))
   const base = R * 0.5 + (s1 - R - s0 - R)
   if (s < s1) {
     const t = (s - (s1 - R)) / R
-    return c.slope * 0.45 * (base + R * (t - (t * t * t - (t * t * t * t) / 2)))
+    return k * (base + R * (t - (t * t * t - (t * t * t * t) / 2)))
   }
-  return c.slope * 0.45 * (base + R * 0.5)
+  return k * (base + R * 0.5)
 }
 
 export const PARK_JUMPS = [
@@ -89,7 +90,7 @@ function jumpAdd(j, x, a) {
 // ---------- natural features ----------
 export const NCELL = 90
 const NATURAL_TYPES = ['lip', 'pillows', 'gully', 'chute', 'spine', 'drop', 'couloir', 'cornice', 'garden', 'icefall', 'lake', 'cave']
-const NATURAL_W = [0.16, 0.14, 0.1, 0.08, 0.08, 0.1, 0.12, 0.1, 0.11, 0.08, 0.06, 0.06]
+const NATURAL_W = [0.16, 0.22, 0.1, 0.08, 0.08, 0.1, 0.12, 0.1, 0.14, 0.08, 0.06, 0.06]
 export const NATURAL_NAMES = {
   lip: 'Wind lip', pillows: 'Pillow field', gully: 'Natural gully', chute: 'Chute', spine: 'Spine', drop: 'Cliff drop',
   couloir: 'Couloir', cornice: 'Cornice', garden: 'Rock garden', icefall: 'Frozen waterfall', lake: 'Frozen lake', cave: 'Ice cave',
@@ -126,11 +127,11 @@ function naturalAdd(f, x, z, c) {
     }
     case 'pillows': {
       let s = 0
-      for (let i = 0; i < 7; i++) {
-        const ox = (hash2(f.ix * 7 + i, f.iz, c.seed + 720) - 0.5) * 38
-        const oz = (hash2(f.ix, f.iz * 7 + i, c.seed + 721) - 0.5) * 38
-        const A = 0.7 + hash2(f.ix + i, f.iz, c.seed + 722) * 1.5
-        const sg = 1.4 + hash2(f.ix, f.iz + i, c.seed + 723) * 1.8
+      for (let i = 0; i < 11; i++) {
+        const ox = (hash2(f.ix * 7 + i, f.iz, c.seed + 720) - 0.5) * 46
+        const oz = (hash2(f.ix, f.iz * 7 + i, c.seed + 721) - 0.5) * 46
+        const A = 1 + hash2(f.ix + i, f.iz, c.seed + 722) * 2.2
+        const sg = 1.7 + hash2(f.ix, f.iz + i, c.seed + 723) * 2
         const dx = x - (f.cx + ox), dz = z - (f.cz + oz)
         s += A * Math.exp(-(dx * dx + dz * dz) / (2 * sg * sg))
       }
@@ -242,6 +243,57 @@ export function featurePropsInRect(x0, z0, x1, z1, c) {
   return out
 }
 
+// ---------- powder pillows and mounds ----------
+// Everywhere on the mountain, not only in pillow fields: one possible mound per 7 m cell, gathered into fields with
+// open lanes between them. Each is a shelf of snow with a long back and a short steep downhill face, so a line of
+// them rides as a staircase of drops. Radii never exceed a cell, so a point only sees its 3 x 3 neighbours.
+export const MCELL = 7
+let moundCache = { map: new Map() }
+function moundMap(c) {
+  const m = moundCache, dem = c.dem || null
+  if (m.seed !== c.seed || m.pillows !== c.pillows || m.features !== c.features || m.park !== c.park || m.dem !== dem || m.map.size > 60000)
+    moundCache = { seed: c.seed, pillows: c.pillows, features: c.features, park: c.park, dem, map: new Map() }
+  return moundCache.map
+}
+
+export function moundInCell(ix, iz, c) {
+  const cx = (ix + hash2(ix, iz, c.seed + 741)) * MCELL
+  const cz = (iz + hash2(ix, iz, c.seed + 742)) * MCELL
+  const field = fbm(cx * 0.012 + 5, cz * 0.012, c.seed + 743, 2)
+  if (hash2(ix, iz, c.seed + 740) > c.pillows * (0.25 + 1.1 * field)) return null
+  if (cx * cx + cz * cz < 28 * 28) return null // the start stays smooth
+  if (!c.dem) {
+    if (c.park && -cz > PARK.s0 - 40 && -cz < PARK.s1 + 40 && Math.abs(cx) < 56) return null // the park is groomed
+    // shaped features keep their run-in, lip and landing clean; pillow fields and rock gardens just get more
+    const f = naturalAt(cx, cz, c)
+    if (f && f.type !== 'pillows' && f.type !== 'garden') {
+      if (f.type === 'lake' ? Math.hypot(cx - f.cx, cz - f.cz) < lakeRadius(f) + 16 : Math.abs(cx - f.cx) < 18 && Math.abs(cz - f.cz) < 32) return null
+    }
+  }
+  const r = hash2(ix, iz, c.seed + 744)
+  const A = 0.7 + r * r * 2.4 // most are knee to waist high, a few stand over your head
+  const R = 3.4 + r * 2.4 + hash2(ix, iz, c.seed + 745) * 1.2
+  return { cx, cz, A, ix2: 1 / (R * R), iu2: 1 / Math.min(49, R * R * 1.3), id2: 1 / Math.max(9, R * R * 0.42) }
+}
+
+export function moundAdd(x, z, c) {
+  if (!((c.pillows ?? 0) > 0)) return 0
+  const map = moundMap(c)
+  const ix0 = Math.floor(x / MCELL), iz0 = Math.floor(z / MCELL)
+  let s = 0
+  for (let ix = ix0 - 1; ix <= ix0 + 1; ix++)
+    for (let iz = iz0 - 1; iz <= iz0 + 1; iz++) {
+      const key = (ix + 32768) * 1048576 + (iz + 524288)
+      let m = map.get(key)
+      if (m === undefined) map.set(key, (m = moundInCell(ix, iz, c)))
+      if (!m) continue
+      const dx = x - m.cx, dz = z - m.cz
+      const d2 = dx * dx * m.ix2 + dz * dz * (dz > 0 ? m.iu2 : m.id2) // +z is uphill: the long back of the shelf
+      if (d2 < 1) s += m.A * (1 - d2) * (1 - d2)
+    }
+  return s
+}
+
 // Total height added by features at (x, z).
 export function featureAdd(x, z, c) {
   let h = 0
@@ -254,7 +306,7 @@ export function featureAdd(x, z, c) {
     const f = naturalInCell(ix, iz, c)
     if (f) h += naturalAdd(f, x, z, c)
   }
-  return h
+  return h + moundAdd(x, z, c)
 }
 
 // ---------- rails ----------

@@ -1,8 +1,8 @@
 // All tweakable game settings live here. The settings panel (press O) is generated from SCHEMA.
 export const DEFAULTS = {
   seed: 7,
-  relief: 1,
-  slope: 0.55,
+  relief: 1.35,
+  slope: 1,
   bumpiness: 4,
   cliffs: 0.6,
   treeDensity: 0.3,
@@ -20,7 +20,8 @@ export const DEFAULTS = {
   fovKick: 0.5,
   tracks: 1,
   conditions: 'auto',
-  features: 0.6,
+  features: 0.8,
+  pillows: 0.7,
   park: 1,
   weatherMode: 'dynamic',
   weatherPace: 1,
@@ -43,14 +44,15 @@ export const deviceDefaults = (phone = isPhone()) => (phone ? { ...DEFAULTS, qua
 export const SCHEMA = [
   { group: 'Terrain & trees' },
   { key: 'seed', label: 'Mountain seed', type: 'range', min: 1, max: 999, step: 1, restart: true },
-  { key: 'slope', label: 'Steepness (0.58 = 30°, 1 = 45°)', type: 'range', min: 0.2, max: 1.2, step: 0.01, restart: true },
+  { key: 'slope', label: 'Steepness (0.58 = 30°, 1 = 45°, 1.6 = 58°)', type: 'range', min: 0.2, max: 1.6, step: 0.01, restart: true },
   { key: 'bumpiness', label: 'Bumpiness', type: 'range', min: 0, max: 10, step: 0.5, restart: true },
   { key: 'cliffs', label: 'Cliff drop height', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
   { key: 'treeDensity', label: 'Tree density', type: 'range', min: 0, max: 0.8, step: 0.02, restart: true },
-  { key: 'relief', label: 'Real-terrain relief x', type: 'range', min: 0.5, max: 1.5, step: 0.05, restart: true },
+  { key: 'relief', label: 'Real-terrain relief x', type: 'range', min: 0.5, max: 2, step: 0.05, restart: true },
   { key: 'snowColor', label: 'Snow tint', type: 'color', restart: true },
   { key: 'conditions', label: 'Snow conditions', type: 'select', options: [['auto', 'Auto (by region)'], ['powder', 'Perfect powder'], ['packed', 'Groomed / packed'], ['icy', 'Icy / blue ice'], ['crust', 'Wind crust'], ['thin', 'Low snow cover'], ['spring', 'Spring slush'], ['mixed', 'Mixed bag']], restart: true },
   { key: 'features', label: 'Natural features', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
+  { key: 'pillows', label: 'Powder pillows & mounds', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
   { key: 'park', label: 'Terrain park (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1, restart: true },
   { group: 'Board & rider' },
   { key: 'boardColor', label: 'Board color', type: 'color' },
@@ -87,6 +89,7 @@ export function loadConfig() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}')
     if (isPhone() && !('touch' in raw)) delete raw.quality // saved before the phone mode existed
+    if (!('pillows' in raw)) for (const k of ['slope', 'relief', 'features']) delete raw[k] // saved before the mountains got steeper
     return { ...deviceDefaults(), ...raw }
   } catch {
     return deviceDefaults()
