@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { heightAt, gradAt, treesInRect, rocksInRect } from './terrain.js'
-import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry } from './models.js'
+import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
 import { surfaceAt } from './snow.js'
-import { PARK_RAILS } from './features.js'
+import { PARK_RAILS, featurePropsInRect, icefallSize, CAVE } from './features.js'
 
 const CHUNK = 40
 const SEGS = 32
@@ -110,7 +110,12 @@ function propMaterial(shared, sway) {
           if (vBough.x > 0.66 + 0.34 * fr) discard;
           diffuseColor.rgb *= 0.62 + 0.7 * wNoiseD(vec2(vBough.y * 520.0, vBough.x * 7.0)).x;
         }
-        if (!gl_FrontFacing) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.024, 0.014), 0.9);`)
+        if (!gl_FrontFacing) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.024, 0.014), 0.9);
+        {
+          // branches right in your face thin out instead of filling the screen with one polygon
+          float cd = length(vViewPosition);
+          if (cd < 2.0 && wHash(floor(gl_FragCoord.xy * 0.5)) > smoothstep(0.5, 2.0, cd)) discard;
+        }`)
   }
   return mat
 }
@@ -138,6 +143,18 @@ export class World {
     this.park = new THREE.Group()
     this.group.add(this.park)
     this.rocks = mk(makeRockGeometry(), 1500, false)
+    // frozen waterfalls and cave arches: a handful in view at most
+    const prop = (geo, mat) => {
+      const m = new THREE.InstancedMesh(geo, mat, 24)
+      m.count = 0
+      m.frustumCulled = false
+      m.castShadow = true
+      m.receiveShadow = true
+      this.group.add(m)
+      return m
+    }
+    this.icefalls = prop(makeIcefallGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, emissive: 0x16303f, emissiveIntensity: 0.35 })) // ice lets a little light through
+    this.caves = prop(makeCaveGeometry(CAVE.R, CAVE.L), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }))
     this.mat = snowMaterial(this.shared)
     this.tmp = new THREE.Object3D()
     this.color = new THREE.Color()
@@ -222,6 +239,7 @@ export class World {
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x4f4f52)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
+    const lakeIce = new THREE.Color(0x3f7fa8)
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
     const c = new THREE.Color()
@@ -245,12 +263,13 @@ export class World {
         if (sf.hard > 0.62) c.lerp(ice, Math.min(1, (sf.hard - 0.6) / 0.3) * 0.6)
         if (sf.crust > 0.15) c.lerp(crustC, Math.min(1, sf.crust) * 0.45)
         if (sf.wet > 0.5) c.lerp(slush, 0.4)
+        if (sf.water) c.lerp(lakeIce, 0.78 + 0.2 * Math.sin(x * 0.9 + z * 0.4) * Math.cos(z * 1.1)) // water ice: dark, clear, wind-swept
         if (sf.depth < 0.34) c.lerp(cfg.dem && y > cfg.dem.treeline ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
         if (cfg.dem) {
           const low = Math.min(1, Math.max(0, (cfg.dem.treeline - 500 - y) / 600))
           c.lerp(forest, low * 0.55 * (0.6 + 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13)))
         }
-        c.lerp(rock, steep)
+        if (!sf.water) c.lerp(rock, steep)
         const v = (0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)) * stripe
         col.set([c.r * v, c.g * v, c.b * v], i)
         i += 3
@@ -342,5 +361,27 @@ export class World {
     this.rocks.count = n
     this.rocks.instanceMatrix.needsUpdate = true
     if (this.rocks.instanceColor) this.rocks.instanceColor.needsUpdate = true
+    let nIce = 0, nCave = 0
+    for (const f of featurePropsInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)) {
+      o.rotation.set(0, 0, 0)
+      if (f.type === 'icefall' && nIce < 24) {
+        const { D, W } = icefallSize(f)
+        const top = heightAt(f.cx, f.cz + 1.6, this.cfg), foot = heightAt(f.cx, f.cz - 3, this.cfg)
+        o.position.set(f.cx, top + 0.2, f.cz - 0.2)
+        o.rotation.y = Math.PI // the unit model hangs toward +z; downhill is -z
+        o.scale.set(W * 1.7, Math.max(2, top - foot + 0.4), 2.2)
+        void D
+        o.updateMatrix()
+        this.icefalls.setMatrixAt(nIce++, o.matrix)
+      } else if (f.type === 'cave' && nCave < 24) {
+        o.position.set(f.cx, heightAt(f.cx, f.cz, this.cfg), f.cz)
+        o.scale.setScalar(1)
+        o.updateMatrix()
+        this.caves.setMatrixAt(nCave++, o.matrix)
+      }
+    }
+    this.icefalls.count = nIce
+    this.caves.count = nCave
+    this.icefalls.instanceMatrix.needsUpdate = this.caves.instanceMatrix.needsUpdate = true
   }
 }

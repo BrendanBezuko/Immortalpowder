@@ -33,6 +33,9 @@ function basePlayerState(cfg) {
     grabTimes: {}, grabName: null, grind: null, surf: null, surfP: null, catchCd: 0, chatter: 0, scrape: 0,
     airTime: 0, grabTime: 0, peak: 0,
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
+    bal: 0, balV: 0, balT: 0, // balance: 0 centred, +-1 is a fall
+    flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (-1 tail .. 1 nose)
+    human: false, // only the player has to balance; the crew ride on rails
   }
 }
 
@@ -63,6 +66,17 @@ export function stepPlayer(p, input, cfg, dt) {
   p.edge = Math.max(-1, Math.min(1, p.edge))
   p.steerVis = p.edge
   p.tuck = !!input.tuck
+
+  // board flex: a damped spring. Crouching and landing load the middle, a press bends one end, rough snow buzzes it.
+  const load = p.grounded ? p.charge * 1.5 + p.landDip * 2.2 + Math.abs(p.press) * 0.8 + (p.chatter || 0) * 0.25 * Math.sin(p.balT * 47) : -0.15
+  p.flexV += (160 * (load - p.flex) - 11 * p.flexV) * dt
+  p.flex += p.flexV * dt
+  p.balT += dt
+  if (!p.grounded || p.grind) {
+    p.bal *= Math.exp(-4 * dt)
+    p.balV *= Math.exp(-4 * dt)
+    p.press *= Math.exp(-8 * dt)
+  }
 
   if (p.grind) {
     stepGrind(p, input, cfg, dt, events)
@@ -135,6 +149,10 @@ export function stepPlayer(p, input, cfg, dt) {
 
     p.vx = fx * fwd + rx * lat
     p.vz = fz * fwd + rz * lat
+
+    const pressing = p.butter !== 0
+    p.press += ((pressing ? Math.sign(p.butter) : 0) - p.press) * Math.min(1, 9 * dt)
+    stepBalance(p, steer, speed, ae, pressing, cfg, dt, events)
 
     // crouch while jump is held, pop on release
     if (input.jumpHeld && p.crashT <= 0) p.charge = Math.min(0.6, p.charge + dt)
@@ -245,6 +263,41 @@ export function stepPlayer(p, input, cfg, dt) {
     }
   }
   return events
+}
+
+// Balance. Standing on a board is an inverted pendulum that the rider keeps upright without thinking, until
+// something makes it hard: speed on a flat base (the board hunts and wants to catch an edge), rough snow, or a
+// press, where all the weight is over one end. Being on an edge or in a tuck steadies it. During a press the
+// rider leans against the drift with the steering input. Past +-1 it is a fall.
+export function stepBalance(p, steer, speed, ae, pressing, cfg, dt, events) {
+  const B = cfg.balance ?? 0
+  if (!p.human || B <= 0 || p.crashT > 0) {
+    p.bal *= Math.exp(-6 * dt)
+    p.balV *= Math.exp(-6 * dt)
+    return
+  }
+  const fast = Math.min(1.6, Math.max(0, (speed - 13) / 20)) // starts near 47 km/h
+  const ride = Math.pow(fast, 1.4) * (0.35 + 0.65 * (1 - Math.min(1, ae * 1.6))) * (p.tuck ? 0.5 : 1) * (1 + 1.2 * (p.chatter || 0))
+  const press = pressing ? 0.55 + speed / 30 : 0
+  const inst = B * (ride + press)
+  const t = p.balT
+  const gust = Math.sin(t * 2.3 + 1) * 0.6 + Math.sin(t * 5.1) * 0.3 + Math.sin(t * 9.7 + 2) * 0.2
+  const acc = inst * 9 * p.bal // it runs away once it starts
+    + gust * B * (ride * 5 + press * 2.2) // what knocks it off centre
+    - 7 * (1 - Math.min(0.9, inst)) * p.bal // the rider's own reflexes, weaker the harder it gets
+    - 3.2 * p.balV
+    + (pressing ? steer * 6 : 0) // lean against it
+  p.balV += acc * dt
+  p.bal += p.balV * dt
+  if (Math.abs(p.bal) >= 1) {
+    p.bal = 0
+    p.balV = 0
+    p.vx *= 0.4
+    p.vz *= 0.4
+    p.crashT = 1.3
+    p.butter = 0
+    events.push({ type: 'tree', what: pressing ? 'WASHED OUT' : 'CAUGHT AN EDGE' })
+  }
 }
 
 function launch(p, events, pop) {

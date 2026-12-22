@@ -454,3 +454,92 @@ export function makeJuhyoGeometry() {
   })
   return merge(parts)
 }
+
+// Frozen waterfall, in a unit box (x -0.5..0.5 wide, y 0 at the lip down to -1 at the pool, z 0 back wall to +z
+// outward): a curtain of fused icicle columns, thick at the top and at the cone where they meet the ground.
+export function makeIcefallGeometry() {
+  const parts = []
+  const c = new THREE.Color()
+  const N = 22
+  for (let i = 0; i < N; i++) {
+    const u = (i + hash(i, 3) * 0.8) / N - 0.5
+    const full = hash(i, 5) > 0.3 // some columns reach the ground, some hang free
+    const len = full ? 1 : 0.35 + hash(i, 6) * 0.45
+    const r = 0.028 + hash(i, 7) * 0.04
+    const col = new THREE.CylinderGeometry(r * 1.6, full ? r * 1.9 : r * 0.12, len, 7, 6)
+    const p = col.attributes.position
+    for (let v = 0; v < p.count; v++) { // waists and bulges, like ice that froze in pulses
+      const y = p.getY(v)
+      const k = 1 + 0.3 * Math.sin(y * 19 + i) + 0.18 * Math.sin(y * 43 + i * 2.1)
+      p.setX(v, p.getX(v) * k)
+      p.setZ(v, p.getZ(v) * k * 4) // z is squashed by the instance scale, so pre-stretch it
+    }
+    col.translate(u, -len / 2, 0.06 + hash(i, 8) * 0.22)
+    col.computeVertexNormals()
+    parts.push(paint(col, (cc, x, y) => {
+      const deep = 0.5 + 0.5 * Math.sin(y * 9 + i * 1.7)
+      cc.setRGB(0.32, 0.56, 0.72).lerp(c.setRGB(0.8, 0.9, 0.97), 0.25 + 0.55 * deep * hash(i, 9))
+    }))
+  }
+  const cap = new THREE.SphereGeometry(0.5, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2) // snow bulge over the lip
+  cap.scale(1.06, 0.07, 0.5)
+  parts.push(paint(cap, (cc) => cc.copy(SNOW)))
+  const cone = new THREE.SphereGeometry(0.5, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2) // ice cone at the foot
+  cone.scale(0.9, 0.16, 0.9)
+  cone.translate(0, -1, 0.3)
+  parts.push(paint(cone, (cc, x, y) => cc.setRGB(0.5, 0.7, 0.84).lerp(SNOW, smoothstep(-0.98, -0.9, y))))
+  return merge(parts)
+}
+
+// Cave: a rock and ice arch spanning a gully, long enough to be a tunnel. Built around the origin on the gully
+// floor, running along z. Inside is bare dark rock with ice; the roof outside is drifted over with snow.
+export function makeCaveGeometry(R = 7.2, L = 20, thick = 3) {
+  const A = 28, S = 14
+  const pos = [], col = [], idx = []
+  const c = new THREE.Color(), rock = new THREE.Color(0.1, 0.095, 0.09), ice = new THREE.Color(0.3, 0.5, 0.64)
+  const lump = (a, z, k) => 1 + 0.1 * Math.sin(a * 5.3 + z * 0.9 + k) + 0.07 * Math.sin(a * 11.1 - z * 1.7 + k * 2)
+  // two shells: 0 = inner (seen from inside), 1 = outer
+  for (let sh = 0; sh < 2; sh++)
+    for (let j = 0; j <= S; j++) {
+      const z = (j / S - 0.5) * L
+      const mouth = 1 + 0.12 * Math.pow(Math.abs(j / S - 0.5) * 2, 3) // flares a little at each end
+      for (let i = 0; i <= A; i++) {
+        const a = (i / A) * Math.PI
+        const r = (sh ? R + thick * (0.8 + 0.5 * Math.sin(a)) : R) * lump(a, z, sh * 3) * mouth
+        const y = Math.sin(a) * r * (sh ? 1 : 0.92) - 1.2 // feet sunk into the gully shoulders
+        pos.push(Math.cos(a) * r, y, z)
+        if (sh) c.copy(rock).multiplyScalar(1.5).lerp(SNOW, smoothstep(0.35, 0.75, Math.sin(a) + 0.15 * Math.sin(z * 1.3 + a * 4)))
+        else c.copy(rock).lerp(ice, Math.max(0, Math.sin(a * 7 + z * 0.8)) * smoothstep(0.5, 1, Math.sin(a)) * 0.8)
+        col.push(c.r, c.g, c.b)
+      }
+    }
+  const row = A + 1, shell = (S + 1) * row
+  for (let sh = 0; sh < 2; sh++)
+    for (let j = 0; j < S; j++)
+      for (let i = 0; i < A; i++) {
+        const a0 = sh * shell + j * row + i, b0 = a0 + 1, d0 = a0 + row, e0 = d0 + 1
+        if (sh) idx.push(a0, b0, d0, b0, e0, d0)
+        else idx.push(a0, d0, b0, b0, d0, e0)
+      }
+  for (const j of [0, S]) // the rock faces around each mouth
+    for (let i = 0; i < A; i++) {
+      const a0 = j * row + i, b0 = a0 + 1, d0 = a0 + shell, e0 = d0 + 1
+      if (j === 0) idx.push(a0, b0, d0, b0, e0, d0)
+      else idx.push(a0, d0, b0, b0, d0, e0)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  // icicles along the lip of each mouth
+  const parts = [g]
+  for (let k = 0; k < 26; k++) {
+    const a = 0.5 + (k / 25) * (Math.PI - 1), len = 0.5 + hash(k, 41) * 1.6
+    const ic = new THREE.ConeGeometry(0.07 + hash(k, 42) * 0.07, len, 5)
+    ic.rotateX(Math.PI)
+    ic.translate(Math.cos(a) * R * 0.98, Math.sin(a) * R * 0.9 - 1.2 - len / 2, (k % 2 ? 1 : -1) * (L / 2 + 0.2))
+    parts.push(paint(ic, (cc) => cc.setRGB(0.55, 0.75, 0.9)))
+  }
+  return merge(parts)
+}

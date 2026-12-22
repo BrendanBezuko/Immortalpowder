@@ -81,3 +81,27 @@ cross-section, not real displaced geometry.
 would need a much finer mesh near the rider; the lit strip reads as a trench at a fraction of the cost.
 **Alternatives:** Deforming terrain around the rider (later, if the faked trench is not convincing enough).
 **Decided by:** Claude.
+
+### 2026-12-21 — Default steepness raised to 0.55 with varied pitch
+**Decision:** Default slope 0.42 -> 0.55 (mean about 30° measured over 3 km), slider max 0.8 -> 1.2, plus a slow
+noise term that swings the local pitch between roughly 0.4x and 1.6x. Saved settings keep their old slope.
+**Rationale:** Owner asked for real-mountain steepness. 23° is a blue run; freeride faces are 30-45°.
+**Decided by:** Owner request, numbers by Claude.
+
+### 2026-12-21 — Balance is a simple unstable pendulum, player only
+**Decision:** One number (`bal`, -1..1). Instability grows with speed on a flat base, rough snow and presses; an
+edge or a tuck steadies it; A/D corrects it during a press; past 1 is a fall. The crew are exempt. Default
+difficulty 0.5, 0 turns it off.
+**Rationale:** Owner asked for balance in presses and in riding that gets harder with speed. No new keys.
+At the default, an untucked flat base starts to wobble near 50 km/h and becomes unstable around 110 km/h.
+**Alternatives:** A separate balance stick or key (rejected: more to learn for little gain).
+**Decided by:** Owner request, model by Claude.
+
+### 2026-12-21 — Caves, waterfalls and lakes within a heightfield
+**Decision:** The terrain stays a heightfield. A cave is a rock and ice arch model over a deep gully. A frozen
+waterfall is a cliff band with an ice curtain model and water ice on the face. A lake levels the ground to its
+centre height and is water ice. A cornice is a roll with a sheer face, not a true overhang.
+**Rationale:** True overhangs and enclosed caves need a different terrain representation (voxels or meshes with
+collision), which would mean rewriting physics, chunks and tracks.
+**Alternatives:** Real enclosed caves with mesh collision (possible later as a separate piece of work).
+**Decided by:** Claude.

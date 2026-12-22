@@ -552,3 +552,45 @@ describe('snow types and tracks', async () => {
     expect(trackShape(0.1, 0.1, 0, 0)).toBe(null)
   })
 })
+
+describe('balance and flex', () => {
+  const smooth = { ...DEFAULTS, bumpiness: 0, cliffs: 0, features: 0, park: 0, treeDensity: 0, conditions: 'packed', balance: 1 }
+  const ride = (input, speed, secs, human = true, c = smooth) => {
+    const p = createPlayer(c)
+    p.human = human
+    let fell = false, peak = 0
+    for (let i = 0; i < secs * 60; i++) {
+      const sp = Math.hypot(p.vx, p.vz) || 1
+      p.vx = (p.vx / sp) * speed // hold the speed so only balance is being tested
+      p.vz = (p.vz / sp) * speed
+      for (const ev of stepPlayer(p, input, c, 1 / 60)) if (ev.type === 'tree') fell = true
+      peak = Math.max(peak, Math.abs(p.bal))
+    }
+    return { fell, peak, p }
+  }
+  it('is steady at an easy pace', () => {
+    const r = ride(none, 10, 8)
+    expect(r.fell).toBe(false)
+    expect(r.peak).toBeLessThan(0.05)
+  })
+  it('gets harder with speed: a flat base wobbles more the faster you go, and bombing flat out throws you', () => {
+    expect(ride(none, 22, 4).peak).toBeGreaterThan(ride(none, 16, 4).peak)
+    expect(ride(none, 38, 12).fell).toBe(true)
+  })
+  it('a tuck is steadier than standing tall at the same speed', () => {
+    expect(ride({ tuck: true }, 26, 6).peak).toBeLessThan(ride(none, 26, 6).peak)
+  })
+  it('the crew never have to balance', () => {
+    expect(ride(none, 38, 12, false).fell).toBe(false)
+  })
+  it('balance can be turned off', () => {
+    expect(ride(none, 38, 12, true, { ...smooth, balance: 0 }).fell).toBe(false)
+  })
+  it('crouching loads the board and it springs back', () => {
+    const p = createPlayer(smooth)
+    for (let i = 0; i < 40; i++) stepPlayer(p, { jumpHeld: true }, smooth, 1 / 60)
+    expect(p.flex).toBeGreaterThan(0.3)
+    for (let i = 0; i < 240; i++) stepPlayer(p, none, smooth, 1 / 60)
+    expect(Math.abs(p.flex)).toBeLessThan(0.2)
+  })
+})

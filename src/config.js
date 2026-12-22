@@ -2,7 +2,7 @@
 export const DEFAULTS = {
   seed: 7,
   relief: 1,
-  slope: 0.42,
+  slope: 0.55,
   bumpiness: 4,
   cliffs: 0.6,
   treeDensity: 0.3,
@@ -12,6 +12,7 @@ export const DEFAULTS = {
   gravity: 18,
   grip: 3,
   turnRate: 1.9,
+  balance: 0.5,
   crewCount: 3,
   crewColor: '#2ec4b6',
   crewChatter: 0.5,
@@ -36,7 +37,7 @@ export const DEFAULTS = {
 export const SCHEMA = [
   { group: 'Terrain & trees' },
   { key: 'seed', label: 'Mountain seed', type: 'range', min: 1, max: 999, step: 1, restart: true },
-  { key: 'slope', label: 'Steepness', type: 'range', min: 0.2, max: 0.8, step: 0.01, restart: true },
+  { key: 'slope', label: 'Steepness (0.58 = 30°, 1 = 45°)', type: 'range', min: 0.2, max: 1.2, step: 0.01, restart: true },
   { key: 'bumpiness', label: 'Bumpiness', type: 'range', min: 0, max: 10, step: 0.5, restart: true },
   { key: 'cliffs', label: 'Cliff drop height', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
   { key: 'treeDensity', label: 'Tree density', type: 'range', min: 0, max: 0.8, step: 0.02, restart: true },
@@ -51,6 +52,7 @@ export const SCHEMA = [
   { key: 'gravity', label: 'Gravity', type: 'range', min: 10, max: 30, step: 1 },
   { key: 'grip', label: 'Edge grip', type: 'range', min: 0.5, max: 8, step: 0.1 },
   { key: 'turnRate', label: 'Turn rate', type: 'range', min: 0.8, max: 3, step: 0.05 },
+  { key: 'balance', label: 'Balance difficulty (0 off)', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'Crew' },
   { key: 'crewCount', label: 'Crew size', type: 'range', min: 0, max: 6, step: 1, restart: true },
   { key: 'crewColor', label: 'Crew jackets', type: 'color' },
