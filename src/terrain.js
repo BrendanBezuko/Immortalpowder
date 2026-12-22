@@ -1,6 +1,6 @@
 // Pure, deterministic terrain + tree functions (no three.js) so they are unit-testable.
 import { demHeight } from './dem.js'
-import { featureAdd, parkRelief } from './features.js'
+import { featureAdd, parkRelief, lakeAt, naturalAt, keepClear, GARDEN_R } from './features.js'
 
 export function hash2(x, z, seed) {
   let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041)) | 0
@@ -69,7 +69,18 @@ export function heightAt(x, z, c) {
     const rough = (fbm(x * 0.05, z * 0.05, c.seed + 7, 2) - 0.5) * c.bumpiness * 0.6
     return demHeight(c.dem, x, z) * (c.relief ?? 1) + fine + rough + featureAdd(x, z, c)
   }
+  let h = procBase(x, z, c) + featureAdd(x, z, c)
+  const lake = lakeAt(x, z, c)
+  if (lake) h += (procBase(lake.cx, lake.cz, c) - h) * lake.m // dead level ice, cut into the slope above and banked below
+  return h
+}
+
+// The generated mountain before features: the fall line, pitches, rolls and cliff bands.
+function procBase(x, z, c) {
   const base = z * c.slope + parkRelief(z, c)
+  // Real faces are not one angle: benches where you coast, headwalls where it drops away. This swings the local
+  // pitch between roughly 0.4x and 1.6x the average without ever running uphill for long.
+  const pitch = (fbm(x * 0.0025 + 40, z * 0.005, c.seed + 61, 2) - 0.5) * c.slope * 150 * smoothstep(40, 160, Math.hypot(x, z))
   const rolling = (fbm(x * 0.02, z * 0.02, c.seed, 4) - 0.5) * c.bumpiness * 5
   const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
   let ledge = 0
@@ -82,7 +93,7 @@ export function heightAt(x, z, c) {
     const kk = Math.max(k, 0)
     ledge = -c.cliffs * 11 * (kk + (k >= 0 ? smoothstep(0.9, 0.935, frac) : 0))
   }
-  return base + rolling + fine + ledge + featureAdd(x, z, c)
+  return base + pitch + rolling + fine + ledge
 }
 
 export function gradAt(x, z, c) {
@@ -101,6 +112,7 @@ export function treeInCell(ix, iz, c) {
   const x = (ix + hash2(ix, iz, c.seed + 2)) * TREE_CELL
   const z = (iz + hash2(ix, iz, c.seed + 3)) * TREE_CELL
   if (x * x + z * z < CLEAR_START * CLEAR_START) return null
+  if (lakeAt(x, z, c) || keepClear(x, z, c)) return null // nothing grows out of the ice, or in the line through a feature
   let local = c.treeDensity * (0.35 + 1.3 * fbm(x * 0.012 + 9, z * 0.012, c.seed + 11, 2))
   const r = hash2(ix, iz, c.seed + 5)
   let kind = r < 0.55 ? 0 : r < 0.85 ? 1 : 2 // 0 pine, 1 spruce, 2 aspen/birch, 3 snow monster
@@ -144,8 +156,13 @@ export function rockInCell(ix, iz, c) {
   if (x * x + z * z < CLEAR_START * CLEAR_START) return null
   let chance = 0.05 + c.treeDensity * 0.2
   if (c.dem && heightAt(x, z, c) > c.dem.treeline) chance += 0.2 // more boulders above the trees
+  if (lakeAt(x, z, c) || keepClear(x, z, c)) return null
+  // rock gardens: a tight field of big boulders under snow pillows
+  const f = naturalAt(x, z, c)
+  const garden = f && f.type === 'garden' && Math.hypot(x - f.cx, z - f.cz) < GARDEN_R
+  if (garden) chance = 0.92
   if (hash2(ix, iz, c.seed + 21) > chance) return null
-  return { x, z, s: 0.7 + hash2(ix, iz, c.seed + 24) * 1.4 }
+  return { x, z, s: (garden ? 1.1 : 0.7) + hash2(ix, iz, c.seed + 24) * 1.4 }
 }
 
 export function rocksInRect(x0, z0, x1, z1, c) {

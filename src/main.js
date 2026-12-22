@@ -62,11 +62,25 @@ camera.add(rig, hands)
 const inFront = (sh) => {
   sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = gl_Position.z * 0.01 - 0.99 * gl_Position.w;')
 }
+// The board bends: both tips lift when the middle is loaded (crouch, landing), one end lifts in a press.
+const boardFlex = { uFlex: { value: 0 }, uPress: { value: 0 } }
+const flexing = (sh) => {
+  inFront(sh)
+  Object.assign(sh.uniforms, boardFlex)
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nuniform float uFlex; uniform float uPress;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      {
+        float bz = transformed.z; // along the board, nose is -z
+        float lifted = uPress > 0.0 ? max(bz, 0.0) : max(-bz, 0.0); // a nose press lifts the tail, and the reverse
+        transformed.y += uFlex * bz * bz * 0.2 + abs(uPress) * lifted * lifted * 0.42;
+      }`)
+}
 for (const g of [rig, hands]) g.traverse((o) => {
   if (!o.isMesh) return
   o.castShadow = false
   o.frustumCulled = false
-  for (const m of [].concat(o.material)) m.onBeforeCompile = inFront
+  for (const m of [].concat(o.material)) m.onBeforeCompile = m === boardMat || m === accentMat ? flexing : inFront
 })
 
 const post = new Post(renderer, scene, camera)
@@ -115,10 +129,11 @@ function newRun() {
   world.setView(cfg.quality === 'low' ? 4 : 7, cfg.quality === 'low' ? 140 : 235)
   world.rebuild(cfg)
   far.rebuild(cfg)
-  camera.near = 0.3
+  camera.near = 0.15
   camera.far = cfg.dem ? 24000 : 16000
   camera.updateProjectionMatrix()
   player = createPlayer(cfg)
+  player.human = true // the player has to balance; the crew do not
   world.update(player.x, player.z, Infinity)
   crew.rebuild(cfg)
   crew.reset(player)
@@ -143,7 +158,7 @@ function newRun() {
 }
 
 // ---------- HUD ----------
-const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow'), mute: $('mute'), look: $('look'), hint: $('hint') }
+const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), bal: $('balance'), balDot: $('balance-dot'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow'), mute: $('mute'), look: $('look'), hint: $('hint') }
 let trickTimer, chatTimer
 let ridden = 0
 let flashUntil = 0
@@ -632,6 +647,7 @@ function frame(now) {
     // slow cinematic orbit of the chosen mountain behind the menu
     const a = t * 0.07
     camera.position.set(p.x + Math.sin(a) * 15, p.y + 5.2 + Math.sin(t * 0.2) * 0.8, p.z + Math.cos(a) * 15)
+    camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z, cfg) + 2.5) // on a steep face the orbit would dip into the slope
     camera.lookAt(p.x, p.y + 1.3, p.z)
     rig.visible = hands.visible = false
     post.render(glare)
@@ -676,15 +692,29 @@ function frame(now) {
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake,
     -(p.h + neck) + Math.PI * lookBack,
-    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + (p.skate || 0) * 0.02,
+    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + (p.skate || 0) * 0.02 + p.bal * 0.1,
     'YXZ'
   )
+  // never let the eye go under the snow: not where it is, and not just ahead of it on a roll or a landing
+  {
+    const cx = camera.position.x, cz = camera.position.z
+    const ahead = heightAt(cx + fx * 1.2, cz + fz * 1.2, cfg) + 0.4
+    camera.position.y = Math.max(camera.position.y, heightAt(cx, cz, cfg) + 0.6, Math.min(ahead, camera.position.y + 0.5))
+  }
+  boardFlex.uFlex.value = Math.max(-0.6, Math.min(1.4, p.flex))
+  boardFlex.uPress.value = p.press
+  // balance meter: only there when it matters
+  const showBal = state === 'playing' && p.grounded && (Math.abs(p.bal) > 0.12 || p.butter !== 0)
+  el.bal.classList.toggle('show', showBal)
+  el.bal.classList.toggle('danger', Math.abs(p.bal) > 0.65)
+  el.balDot.style.left = 50 + Math.max(-1, Math.min(1, p.bal)) * 50 + '%'
   const wantGrab = !p.grounded && !p.grind && p.grabName ? 1 : 0
   if (p.grabName) grabSide = { Melon: -1, Mute: 1, Japan: -1, Method: 1, Stalefish: -1, 'Roast Beef': 1 }[p.grabName] || 0
   grabAmt += (wantGrab - grabAmt) * Math.min(1, 10 * dt)
   hands.position.set(grabSide * 0.18 * grabAmt, -0.5 * grabAmt, -0.45 * grabAmt)
   rig.position.y = -EYE + 0.2 + grabAmt * 0.25
-  rig.rotation.x = grabAmt * 0.2
+  rig.rotation.x = grabAmt * 0.2 + p.press * 0.1
+  rig.rotation.z = -p.bal * 0.12
   rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
   rig.rotation.y = -boardRel + (p.grounded ? -p.steerVis * 0.25 : 0)
@@ -700,4 +730,6 @@ function frame(now) {
 }
 frame()
 
+// dev server only: lets a test session move the rider to a feature and look at it
+if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

@@ -88,20 +88,25 @@ function jumpAdd(j, x, a) {
 
 // ---------- natural features ----------
 export const NCELL = 90
-const NATURAL_TYPES = ['lip', 'pillows', 'gully', 'chute', 'spine', 'drop']
-const NATURAL_W = [0.26, 0.24, 0.14, 0.1, 0.1, 0.16]
-export const NATURAL_NAMES = { lip: 'Wind lip', pillows: 'Pillow field', gully: 'Natural gully', chute: 'Chute', spine: 'Spine', drop: 'Cliff drop' }
+const NATURAL_TYPES = ['lip', 'pillows', 'gully', 'chute', 'spine', 'drop', 'couloir', 'cornice', 'garden', 'icefall', 'lake', 'cave']
+const NATURAL_W = [0.16, 0.14, 0.1, 0.08, 0.08, 0.1, 0.12, 0.1, 0.11, 0.08, 0.06, 0.06]
+export const NATURAL_NAMES = {
+  lip: 'Wind lip', pillows: 'Pillow field', gully: 'Natural gully', chute: 'Chute', spine: 'Spine', drop: 'Cliff drop',
+  couloir: 'Couloir', cornice: 'Cornice', garden: 'Rock garden', icefall: 'Frozen waterfall', lake: 'Frozen lake', cave: 'Ice cave',
+}
+const DEM_TYPES = ['pillows', 'garden'] // real mountains are not oriented to the fall line, so only round features
+const DEM_W = [1, 0.8]
 
 export function naturalInCell(ix, iz, c) {
   const d = c.features ?? 0
   if (d <= 0) return null
-  if (hash2(ix, iz, c.seed + 700) > d * 0.5) return null
+  if (hash2(ix, iz, c.seed + 700) > d * 0.62) return null
   const cx = (ix + 0.5 + (hash2(ix, iz, c.seed + 702) - 0.5) * 0.3) * NCELL
   const cz = (iz + 0.5 + (hash2(ix, iz, c.seed + 703) - 0.5) * 0.3) * NCELL
   if (cx * cx + cz * cz < 45 * 45) return null // keep the start area clear
   let r = hash2(ix, iz, c.seed + 701), type = NATURAL_TYPES[0]
-  const allowed = c.dem ? ['pillows'] : NATURAL_TYPES // real mountains are not oriented to the fall line
-  const w = c.dem ? [1] : NATURAL_W
+  const allowed = c.dem ? DEM_TYPES : NATURAL_TYPES
+  const w = c.dem ? DEM_W : NATURAL_W
   const tot = w.reduce((s, v) => s + v, 0)
   r *= tot
   for (let i = 0; i < allowed.length; i++) if ((r -= w[i]) < 0) { type = allowed[i]; break }
@@ -146,6 +151,41 @@ function naturalAdd(f, x, z, c) {
       const fa = smooth(-25, -12, du) * smooth(25, 12, du)
       return av < Wr ? A * fa * Math.pow(1 - av / Wr, 2) : 0
     }
+    case 'couloir': { // a slot between rock buttresses, steeper than the face around it
+      const Wc = 3.2 + f.r1 * 1.6, A = 7 + f.r2 * 5
+      const fa = smooth(-30, -18, du) * smooth(30, 18, du)
+      const wall = smooth(Wc, Wc + 2.2, av) * (1 - smooth(Wc + 6, Wc + 16, av))
+      const slot = av < Wc ? -1.5 * (1 - av / Wc) : 0
+      const tilt = -(du / 30) * 3.5 * (1 - smooth(Wc + 6, Wc + 16, av)) // high entrance, low exit
+      return fa * (A * wall + slot + tilt)
+    }
+    case 'cornice': { // wind-built roll along a ridge with a sheer lee face
+      const H = 3 + f.r1 * 2.5, W = 13 + f.r2 * 5
+      const w = smooth(W + 2.5, W - 1, av)
+      if (du < -16 || du > 0.5) return 0
+      return du <= 0 ? H * Math.pow(smooth(-16, 0, du), 1.8) * w : H * (1 - smooth(0, 0.5, du)) * w
+    }
+    case 'garden': { // snow pillows over a field of boulders (the boulders come from rockInCell)
+      let s = 0
+      for (let i = 0; i < 9; i++) {
+        const ox = (hash2(f.ix * 7 + i, f.iz, c.seed + 730) - 0.5) * 44
+        const oz = (hash2(f.ix, f.iz * 7 + i, c.seed + 731) - 0.5) * 44
+        const A = 0.5 + hash2(f.ix + i, f.iz, c.seed + 732) * 1.1
+        const sg = 1.2 + hash2(f.ix, f.iz + i, c.seed + 733) * 1.4
+        const dx = x - (f.cx + ox), dz = z - (f.cz + oz)
+        s += A * Math.exp(-(dx * dx + dz * dz) / (2 * sg * sg))
+      }
+      return s
+    }
+    case 'icefall': { // a cliff band where a stream froze on its way over: tall, sheer, with a run-out
+      const { D, W } = icefallSize(f)
+      const w = smooth(W + 3, W - 1, av)
+      return -D * smooth(-1, 1, du) * (1 - smooth(10, 29, du)) * w
+    }
+    case 'cave': { // a deep gully; the arch over it is a prop (see World)
+      const fa = smooth(-28, -14, du) * smooth(28, 14, du)
+      return -CAVE.D * fa * (0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, av / CAVE.W)))
+    }
     case 'drop': { // sudden drop with a built-in landing that rises back to grade
       const D = 4 + f.r1 * 5, W = 9 + f.r2 * 5
       const w = smooth(W + 3, W - 1, av)
@@ -153,6 +193,53 @@ function naturalAdd(f, x, z, c) {
     }
   }
   return 0
+}
+
+export const CAVE = { W: 8, D: 3.6, R: 7.2, L: 20 }
+export const icefallSize = (f) => ({ D: 7 + f.r1 * 5, W: 8 + f.r2 * 4 })
+export const lakeRadius = (f) => 13 + f.r1 * 5
+export const GARDEN_R = 26
+
+// The natural feature whose cell contains (x, z), if any.
+export function naturalAt(x, z, c) {
+  if (!((c.features ?? 0) > 0)) return null
+  return naturalInCell(Math.floor(x / NCELL), Math.floor(z / NCELL), c)
+}
+
+// Frozen lake: how much of the lake is at (x, z) (1 on the ice, fading over the shore), and its centre.
+export function lakeAt(x, z, c) {
+  if (c.dem) return null
+  const f = naturalAt(x, z, c)
+  if (!f || f.type !== 'lake') return null
+  const R = lakeRadius(f)
+  const m = 1 - smooth(R, R + 10, Math.hypot(x - f.cx, z - f.cz))
+  return m > 0 ? { m, cx: f.cx, cz: f.cz, R } : null
+}
+
+// True where a feature has to stay open to ride: no trees or boulders in a couloir's slot, under a cave arch,
+// or on the face and run-out of a frozen waterfall.
+export function keepClear(x, z, c) {
+  if (c.dem) return false
+  const f = naturalAt(x, z, c)
+  if (!f) return false
+  const av = Math.abs(x - f.cx), du = -(z - f.cz)
+  if (f.type === 'cave') return av < CAVE.R + 5 && Math.abs(du) < CAVE.L / 2 + 6
+  if (f.type === 'couloir') return av < 7 && Math.abs(du) < 32
+  if (f.type === 'icefall') return av < icefallSize(f).W + 2 && du > -6 && du < 26
+  if (f.type === 'cornice') return av < 18 && du > -4 && du < 14
+  return false
+}
+
+// Features that need a model drawn at them (frozen waterfalls, cave arches), within a rectangle.
+export function featurePropsInRect(x0, z0, x1, z1, c) {
+  const out = []
+  if (!((c.features ?? 0) > 0) || c.dem) return out
+  for (let ix = Math.floor(x0 / NCELL); ix <= Math.floor(x1 / NCELL); ix++)
+    for (let iz = Math.floor(z0 / NCELL); iz <= Math.floor(z1 / NCELL); iz++) {
+      const f = naturalInCell(ix, iz, c)
+      if (f && (f.type === 'icefall' || f.type === 'cave')) out.push(f)
+    }
+  return out
 }
 
 // Total height added by features at (x, z).

@@ -77,3 +77,25 @@ and heavy; thin cover throws dirt. In soft snow I ride lower until speed lifts t
 As a rider I want my line to be a trench cut into the snow: a compacted grooved floor, walls that catch the sun or
 fall in shade, and a berm of thrown snow on each rim. Deep in powder, a white scratch on ice, ragged in crust,
 brown on thin cover. A carve leaves a thin line, a flat board a board-wide strip, a skid or butter a wide swath.
+
+## 31. As steep as a real mountain
+As a rider I want generated mountains to be as steep as real freeride terrain (about 30° on average, with benches
+you coast across and headwalls past 40°), and a steepness slider that goes to 50°.
+
+## 32. A board that flexes
+As a rider I want to see the board bend: tips lifting when I crouch or land, one end lifting when I press.
+
+## 33. Balance
+As a rider I want balance to matter. Holding a press drifts off centre and I lean against it with A/D or wash
+out. Riding gets harder to hold as speed builds: a flat base wobbles and can catch an edge, while being on an
+edge or in a tuck steadies it. A meter appears only when balance is in play. A setting turns it down or off.
+
+## 34. Real mountain features
+As a rider I want couloirs between rock buttresses, cornices with a sheer lee face, rock gardens under snow
+pillows, frozen waterfalls on cliff bands, frozen lakes to glide or skate across, and ice caves I can ride through,
+on top of the lips, pillows, gullies, chutes, spines and drops. Trees and boulders keep out of the line.
+
+## 35. No more clipping
+As a rider I never want the view to go under the snow or be filled by a branch: the eye stays above the surface
+(including just ahead on rolls and landings and in the menu orbit), close branches thin out, and things right in
+front of me are not cut off.

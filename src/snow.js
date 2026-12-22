@@ -39,6 +39,11 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   if (c.park && inParkZone(x, z)) {
     return fin({ depth: 0.9, hard: 0.52, crust: 0, wet: 0, groomed: true })
   }
+  // water ice: a frozen lake, or the face of a frozen waterfall
+  const lake = lakeAt(x, z, c)
+  if (lake && lake.m > 0.55) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
+  const nf = c.dem ? null : naturalAt(x, z, c)
+  if (nf && nf.type === 'icefall' && Math.abs(x - nf.cx) < 9 && Math.abs(z - nf.cz) < 2.5) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
   const n1 = fbm(x * 0.012, z * 0.012, c.seed + 31, 3)
   const n2 = fbm(x * 0.07, z * 0.07, c.seed + 32, 2)
   const steep = Math.hypot(gx, gz)
@@ -144,4 +149,4 @@ export function surfaceNoise(x, z, seed) {
 }
 
 // kept here to avoid a cycle with features.js
-import { inParkZone } from './features.js'
+import { inParkZone, lakeAt, naturalAt } from './features.js'

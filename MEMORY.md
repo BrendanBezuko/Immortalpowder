@@ -10,6 +10,7 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Rendering is HDR + ACES; lights are balanced in `main.js` (sun ~5x sky when clear). Custom shaders must include `<tonemapping_fragment>`.
 - All scenery is procedural (`models.js`, `world.js` shaders, `far.js`, `sky.js`). Asset downloads need the owner's approval (stories 15, 24).
 - `quality` setting: high = long view + bloom, low = short view, no post.
+- Dev server exposes `window.__game` (player, cfg) for moving the rider to a feature when testing; not in production builds.
 - Real-mountain mode needs network consent in the map; it was not exercised in the 2026-12-21 session.
 
 ## Open questions
@@ -17,4 +18,5 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-21 — Steeper terrain with varied pitch, balance, board flex, couloirs/cornices/rock gardens/icefalls/lakes/caves, clipping fixes, per-snow spray and trench tracks, skating on flats, head-led camera, arms hidden.
 - 2026-12-21 — Realism pass: lighting, sky, snow shader, conifers, boulders, procedural ranges, bloom, longer view, first-person rig.
