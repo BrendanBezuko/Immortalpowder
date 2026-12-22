@@ -549,11 +549,12 @@ function rollDice(startNow = false) {
   const pick = (a) => a[Math.floor(Math.random() * a.length)]
   cfg.dem = null
   cfg.seed = Math.floor(r(1, 999))
-  cfg.slope = +r(0.3, 0.6).toFixed(2)
+  cfg.slope = +r(0.7, 1.25).toFixed(2)
   cfg.bumpiness = Math.round(r(1, 8))
   cfg.cliffs = +r(0.1, 1).toFixed(2)
   cfg.treeDensity = +r(0.05, 0.55).toFixed(2)
-  cfg.features = +r(0.4, 1).toFixed(2)
+  cfg.features = +r(0.5, 1).toFixed(2)
+  cfg.pillows = +r(0.45, 1).toFixed(2)
   cfg.conditions = pick(['auto', 'powder', 'packed', 'icy', 'crust', 'thin', 'spring', 'mixed'])
   cfg.weatherMode = pick(['dynamic', 'dynamic', 'clear', 'partly', 'overcast', 'lightSnow', 'snowfall', 'heavySnow', 'blizzard', 'fog'])
   cfg.timeOfDay = Math.round(r(6.5, 17) * 4) / 4

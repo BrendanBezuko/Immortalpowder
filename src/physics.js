@@ -35,6 +35,7 @@ function basePlayerState(cfg) {
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
     bal: 0, balV: 0, balT: 0, // balance: 0 centred, +-1 is a fall
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (-1 tail .. 1 nose)
+    gvy: null, // vertical speed over the snow last step (null just after landing)
     human: false, // only the player has to balance; the crew ride on rails
   }
 }
@@ -166,22 +167,29 @@ export function stepPlayer(p, input, cfg, dt) {
     const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt
     const g2 = gradAt(p.x, p.z, cfg)
     const vyT = p.vx * g2.gx + p.vz * g2.gz
-    const expectY = p.y + vyT * dt
+    // You leave the snow with the velocity you arrived with, not the slope of the drop you are going over: a
+    // pillow or a cliff edge throws you out flat instead of pasting you down its face. (Riding up a wall does
+    // not fire you off the top of it, hence the cap.)
+    const vyL = p.gvy == null ? vyT : Math.max(vyT, Math.min(p.gvy, 0.45 * speed) - G * dt)
+    const expectY = p.y + vyL * dt
     const ground = heightAt(nx, nz, cfg)
     p.x = nx
     p.z = nz
 
     if (pop > 0 && p.crashT <= 0) {
       p.grounded = false
-      p.vy = vyT + pop
+      p.vy = vyL + pop
+      p.gvy = null
       p.y = expectY + 0.05
       launch(p, events, true)
     } else if (expectY - ground > 0.3) {
       p.grounded = false
-      p.vy = vyT
+      p.vy = vyL
       p.y = expectY
+      p.gvy = null
       launch(p, events, false)
     } else {
+      p.gvy = (ground - p.y) / dt
       p.y = ground
     }
   } else {
@@ -215,7 +223,10 @@ export function stepPlayer(p, input, cfg, dt) {
       const lg = gradAt(p.x, p.z, cfg)
       const ls = surfaceAt(p.x, p.z, lg.gx, lg.gz, cfg, cfg.fresh || 0, ground)
       const lp = surfaceParams(ls, Math.hypot(p.vx, p.vz))
-      const impact = -p.vy * (1 - 0.45 * lp.landSoft + 0.18 * ls.hard)
+      // what hurts is the speed into the snow, not the speed downward: landing on a steep face is soft.
+      // (Clipping a rising bank after a short hop is no worse than riding into it, so it never counts for more.)
+      const vn = (p.vx * lg.gx + p.vz * lg.gz - p.vy) / Math.hypot(lg.gx, 1, lg.gz)
+      const impact = Math.min(-p.vy, vn) * (1 - 0.45 * lp.landSoft + 0.18 * ls.hard)
       const clean = errSpin < 0.8 && errFlip < 0.9 && impact < 30
       const ev = {
         type: 'land', airTime: p.airTime, spin: p.spin, flip: p.flip, clean, impact,

@@ -107,3 +107,9 @@ As the owner I want Dependabot to keep dependencies current, and safe (minor/pat
 As a player on a phone I want controls made for thumbs (a stick to steer, tuck and brake, buttons for jump, grab and
 spin), menus that fit the screen upright or sideways, and a low-resolution graphics mode that starts by itself, so
 the game runs smoothly without a keyboard. (`touch.js`, `quality.js`)
+
+## 37. Artificially steep, pillows everywhere
+As a rider I want the mountains steeper than real ones (45° by default, up to 58°) with pillows and mounds of
+powder all over them, not only in pillow fields, so every line is a staircase of drops. Snow holds on faces a real
+mountain would shed, pillows and cliff edges throw me out into the air, and landing on a steep face is soft.
+A slider sets how many pillows there are. (`moundAdd` in `features.js`)

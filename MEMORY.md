@@ -18,5 +18,6 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-22 — Artificially steep (45° default, to 58°), powder mounds everywhere (`pillows` setting, `moundAdd`), snow holds on steep faces, launches use arrival velocity, landings judged by speed into the slope.
 - 2026-12-21 — Steeper terrain with varied pitch, balance, board flex, couloirs/cornices/rock gardens/icefalls/lakes/caves, clipping fixes, per-snow spray and trench tracks, skating on flats, head-led camera, arms hidden.
 - 2026-12-21 — Realism pass: lighting, sky, snow shader, conifers, boulders, procedural ranges, bloom, longer view, first-person rig.
