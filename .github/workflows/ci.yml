@@ -15,3 +15,25 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm audit --audit-level=high
+
+  # Merge Dependabot minor/patch updates once tests pass, then redeploy.
+  # Major updates stay open for manual review.
+  dependabot-automerge:
+    needs: test-build
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v2
+      - if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
+        run: |
+          gh pr merge "${{ github.event.pull_request.number }}" --squash --match-head-commit "${{ github.event.pull_request.head.sha }}"
+          # Merges made with GITHUB_TOKEN don't trigger push workflows, so start the deploy here.
+          gh workflow run pages.yml --ref main
