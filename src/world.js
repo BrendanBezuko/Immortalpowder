@@ -7,7 +7,7 @@ import { PARK_RAILS, featurePropsInRect, icefallSize, CAVE } from './features.js
 const CHUNK = 40
 const SEGS = 32
 const FAR_SEGS = 12 // chunks past NEAR_RING are coarse: at that distance only the outline matters
-const NEAR_RING = 3
+const NEAR_RING = 3 // default; phones use fewer full-detail rings
 const CAP = 2500
 
 const NOISE_GLSL = /* glsl */ `
@@ -45,6 +45,13 @@ function snowMaterial(shared) {
           float nf = 1.0 - smoothstep(25.0, 110.0, wDist);
           vec2 q = vWPos.xz;
           // wind ripples run across the wind, grain is the soft pillowing of settled powder
+          #ifdef LITE
+          // phones: the two patterns you notice most, at a third of the noise lookups
+          vec2 g = wNoiseD(q * 1.3).yz * (0.09 + 0.1 * vSurf.x + 0.12 * vSurf.z)
+                 + wNoiseD(vec2(q.x * 0.8 + q.y * 0.45, q.y * 3.0 - q.x * 1.1)).yz * (0.05 + 0.2 * vSurf.y);
+          g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), vSurf.w);
+          g = mix(g * 6.0, g, snowM);
+          #else
           vec2 g = wNoiseD(vec2(q.x * 0.55 + q.y * 0.25, q.y * 2.2 - q.x * 0.5)).yz * 0.05
                  + wNoiseD(q * 1.3).yz * 0.07 + wNoiseD(q * 5.5).yz * 0.035 * nf;
           // each snow has its own skin: powder pillows, wind crust is carved into sastrugi, slush is pocked,
@@ -54,12 +61,13 @@ function snowMaterial(shared) {
           g += wNoiseD(q * 3.3).yz * 0.16 * vSurf.z;
           g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), vSurf.w);
           g = mix(g * 6.0 + wNoiseD(q * 11.0).yz * 0.25 * nf, g, snowM); // rock is rough, snow is smooth
+          #endif
           normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz * (0.35 + 0.65 * nf));
         }`)
       .replace('#include <opaque_fragment>', /* glsl */ `
         {
           // glitter: each tiny patch of snow has one crystal facet; it flashes when it mirrors the sun at you
-          #if NUM_DIR_LIGHTS > 0
+          #if NUM_DIR_LIGHTS > 0 && !defined(LITE)
           vec3 vv = normalize(vViewPosition);
           vec3 hv = normalize(directionalLights[0].direction + vv);
           float sun = dot(reflectedLight.directDiffuse, vec3(0.33));
@@ -128,6 +136,7 @@ export class World {
     this.cfg = null
     this.treeCenter = null
     this.radius = 4 // chunks drawn around the rider
+    this.near = NEAR_RING // rings of full-detail chunks
     this.range = 140 // metres of trees and rocks around the rider
     this.shared = { uTime: { value: 0 }, uWind: { value: 2 }, uSparkle: { value: 1 } }
     const mk = (geo, cap = CAP, sway = true) => {
@@ -168,9 +177,15 @@ export class World {
   }
 
   // how far the detailed world reaches; changing it takes effect on the next rebuild
-  setView(radius, range) {
+  // lite swaps in the cheaper snow shader
+  setView(radius, range, near = NEAR_RING, lite = false) {
     this.radius = radius
     this.range = range
+    this.near = near
+    if (lite === 'LITE' in this.mat.defines) return
+    if (lite) this.mat.defines.LITE = ''
+    else delete this.mat.defines.LITE
+    this.mat.needsUpdate = true
   }
 
   rebuild(cfg) {
@@ -306,7 +321,7 @@ export class World {
       const key = cx + ',' + cz
       const have = this.chunks.get(key)
       // one ring of slack before a chunk swaps detail level, so riding along a boundary doesn't rebuild every frame
-      const segs = have ? (ring <= NEAR_RING ? SEGS : ring > NEAR_RING + 1 ? FAR_SEGS : have.userData.segs) : ring <= NEAR_RING ? SEGS : FAR_SEGS
+      const segs = have ? (ring <= this.near ? SEGS : ring > this.near + 1 ? FAR_SEGS : have.userData.segs) : ring <= this.near ? SEGS : FAR_SEGS
       if (have && have.userData.segs === segs) continue
       if (built >= budget) continue
       if (have) this.disposeChunk(have)
