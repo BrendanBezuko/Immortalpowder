@@ -135,3 +135,19 @@ choose. A button does the same on a phone, X on a gamepad.
 ## 42. Ride switch
 As a rider I want to ride backwards: land a 180 or let go of a butter half way round and the board stays that way, the
 tail leading, until I turn it back myself. If I roll back down a bank I ride out of it switch. (`settleStance` in `physics.js`)
+
+## 43. Only powder swallows the board
+As a rider I want the board to sink in only where the snow is loose powder. Corduroy, hardpack and ice hold it up on
+the surface. (`settle` in `snow.js`)
+
+## 44. Grabs you can see, and more of them
+As a rider I want each grab to put the board in its own position (nose up for a nose grab, tweaked behind me for a
+method, pulled up and tucked for a japan) with a floating glove where the hand takes hold, and more grabs: letting
+go and grabbing again in the same air picks from a second set of nine. (`tricks.js`)
+
+## 45. Corks
+As a rider I want to throw a cork by holding W+A or W+D while I crouch with Space, then letting go: the off-axis spin carries
+itself round. It only starts when there is air enough to finish, and goes round again if I keep the keys down on big air.
+
+## 46. The whole board flexes
+As a rider I want the centre strip, bindings and boots to bend with the board.

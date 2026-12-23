@@ -101,11 +101,13 @@ export function surfaceParams(s, speed) {
   // drag: deep soft snow makes you plane up (sink at low speed), slush and bare ground drag hard
   const plane = Math.max(0, 1 - speed / 16)
   const drag = soft * (0.1 + 0.55 * plane) + s.wet * 0.45 + Math.max(0, 0.3 - s.depth) / 0.3 * 0.55
+  const pw = clamp((0.44 - s.hard) / 0.26), powdery = pw * pw * (3 - 2 * pw)
   return {
     grip, drag,
     chatter: Math.min(1, s.crust * 0.9 + (s.kind === 'crud' ? 0.35 : 0) + (s.kind === 'thin' ? 0.4 : 0)),
     catchRate: s.crust * 0.05, // crust catches per metre
     soft,
+    settle: soft * (0.04 + 0.96 * powdery * (1 - 0.7 * s.crust) * (1 - 0.7 * s.wet)), // how far a board sinks in: only loose powder lets it, corduroy and hardpack hold it up
     landSoft: soft, // how much a landing is absorbed
     sprayMul: s.kind === 'ice' ? 0.12 : s.kind === 'thin' ? 0.05 : 0.2 + 0.8 * soft + s.wet * 0.2,
     cloudMul: s.kind === 'ice' || s.kind === 'thin' ? 0.05 : 0.2 + 0.8 * soft,

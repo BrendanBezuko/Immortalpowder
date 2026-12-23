@@ -31,7 +31,8 @@ function basePlayerState(cfg) {
     grounded: true,
     edge: 0, // -1..1 board roll: sign = turn direction, magnitude = how hard it is on its edge
     spin: 0, flip: 0, flipOff: 0, yawOff: 0, butter: 0, charge: 0, landDip: 0,
-    grabTimes: {}, grabName: null, grind: null, surf: null, surfP: null, catchCd: 0, chatter: 0, scrape: 0,
+    cork: 0, corkOff: 0, corkDir: 1, corkRate: 0, corkArm: 0, corking: false, corkLock: false, // off-axis spin: how far round the tilted axis
+    grabTimes: {}, grabName: null, grabSet: 0, grind: null, surf: null, surfP: null, catchCd: 0, chatter: 0, scrape: 0,
     airTime: 0, grabTime: 0, peak: 0,
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
     bal: 0, balV: 0, balT: 0, // balance: 0 centred, +-1 is a fall
@@ -73,6 +74,7 @@ export function stepPlayer(p, input, cfg, dt) {
   p.treeCd = Math.max(0, p.treeCd - dt)
   p.yawOff *= Math.exp(-7 * dt)
   p.flipOff *= Math.exp(-7 * dt)
+  p.corkOff *= Math.exp(-7 * dt)
   p.landDip *= Math.exp(-9 * dt)
   p.catchCd = Math.max(0, p.catchCd - dt)
 
@@ -125,7 +127,7 @@ export function stepPlayer(p, input, cfg, dt) {
     p.scrape = sprm.scrape
     // Soft snow lets the board settle in: knee deep in bottomless powder at a standstill, floating once speed
     // makes it plane. Being down in it holds you back, which is how you get stuck on a flat.
-    p.sinkD += (sprm.soft * SINK_MAX * Math.max(0, 1 - speed / 13) - p.sinkD) * Math.min(1, 2.5 * dt)
+    p.sinkD += (sprm.settle * SINK_MAX * Math.max(0, 1 - speed / 13) - p.sinkD) * Math.min(1, 2.5 * dt)
     const k = G / (1 + gx * gx + gz * gz)
     p.vx -= gx * k * dt
     p.vz -= gz * k * dt
@@ -214,6 +216,12 @@ export function stepPlayer(p, input, cfg, dt) {
 
     // crouch while jump is held, pop on release
     if (input.jumpHeld && p.crashT <= 0) p.charge = Math.min(0.6, p.charge + dt)
+    // W + A/D held in the crouch winds up a cork; a moment's grace, as fingers rarely all lift together
+    p.corkArm = Math.max(0, p.corkArm - dt)
+    if (p.human && input.jumpHeld && corkHeld(input)) {
+      p.corkArm = 0.2
+      p.corkDir = corkHeld(input)
+    }
     let pop = 0
     if (!input.jumpHeld && p.charge > 0) {
       pop = 4.5 + 7.5 * Math.min(1, p.charge / 0.5)
@@ -238,7 +246,9 @@ export function stepPlayer(p, input, cfg, dt) {
       p.vy = vyL + pop
       p.gvy = null
       p.y = expectY + 0.05
+      const wound = p.corkArm > 0
       launch(p, events, true)
+      if (wound) startCork(p, cfg)
     } else if (expectY - ground > 0.3) {
       p.grounded = false
       p.vy = vyL
@@ -259,14 +269,17 @@ export function stepPlayer(p, input, cfg, dt) {
     p.airTime += dt
     p.peak = Math.max(p.peak, p.y)
     p.spin += ((input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)) * 7 * dt
+    if (p.corking) stepCork(p, input, cfg, dt)
+    if (!input.tuck) p.corkLock = false
+    if (input.jumpPressed && p.grabTime > 0) p.grabSet = 1 - p.grabSet // let go and grab again: the second set of grabs
     if (input.jumpHeld) {
       // grabbing: direction keys pick the grab instead of flipping
       p.grabTime += dt
-      const gn = grabName(input.grabX, input.grabY)
+      const gn = grabName(input.grabX, input.grabY, p.grabSet)
       p.grabName = gn
       p.grabTimes[gn] = (p.grabTimes[gn] || 0) + dt
     } else {
-      p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
+      if (!p.corking && !p.corkLock) p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
       p.grabName = null
     }
     if (p.vy <= 2) {
@@ -277,6 +290,7 @@ export function stepPlayer(p, input, cfg, dt) {
     if (p.y <= ground) {
       const errSpin = nearestMultipleErr(p.spin, Math.PI)
       const errFlip = nearestMultipleErr(p.flip, TAU)
+      const errCork = nearestMultipleErr(p.cork, TAU)
       const lg = gradAt(p.x, p.z, cfg)
       const ls = surfaceAt(p.x, p.z, lg.gx, lg.gz, cfg, cfg.fresh || 0, ground)
       const lp = surfaceParams(ls, Math.hypot(p.vx, p.vz))
@@ -284,9 +298,9 @@ export function stepPlayer(p, input, cfg, dt) {
       // (Clipping a rising bank after a short hop is no worse than riding into it, so it never counts for more.)
       const vn = (p.vx * lg.gx + p.vz * lg.gz - p.vy) / Math.hypot(lg.gx, 1, lg.gz)
       const impact = Math.min(-p.vy, vn) * (1 - 0.45 * lp.landSoft + 0.18 * ls.hard)
-      const clean = errSpin < 0.8 && errFlip < 0.9 && impact < 30
+      const clean = errSpin < 0.8 && errFlip < 0.9 && errCork < 0.9 && impact < 30
       const ev = {
-        type: 'land', airTime: p.airTime, spin: p.spin, flip: p.flip, clean, impact,
+        type: 'land', airTime: p.airTime, spin: p.spin, flip: p.flip, cork: p.cork, clean, impact,
         grab: p.airTime > 0 && p.grabTime / p.airTime > 0.4,
         grabName: bestGrab(p), surface: ls.kind,
         drop: Math.max(0, p.peak - ground),
@@ -295,7 +309,7 @@ export function stepPlayer(p, input, cfg, dt) {
       p.vy = 0
       p.grounded = true
       p.landDip = Math.min(0.45, Math.max(0, impact) * 0.018)
-      p.sinkD = Math.min(SINK_MAX, lp.landSoft * Math.max(0, impact) * 0.03) // you punch into soft snow
+      p.sinkD = Math.min(SINK_MAX, lp.settle * Math.max(0, impact) * 0.03) // you punch into powder
       const sp = Math.hypot(p.vx, p.vz)
       if (sp > 0) {
         const keep = Math.max(0.8, 1 - Math.max(0, impact) * 0.004)
@@ -306,6 +320,7 @@ export function stepPlayer(p, input, cfg, dt) {
       if (Math.hypot(p.vx, p.vz) > 2) p.h = Math.atan2(p.vx, -p.vz)
       settleStance(p, oldH + stanceYaw(p) + p.spin - p.h)
       p.flipOff = wrapPi(p.flip)
+      endCork(p)
       if (!clean) {
         p.vx *= 0.3; p.vz *= 0.3
         p.crashT = 1.5
@@ -345,7 +360,7 @@ function stepWalk(p, input, cfg, dt, events) {
   const sprm = surfaceParams(sf, 0)
   p.surf = sf
   p.surfP = sprm
-  p.sinkD += (sprm.soft * SINK_MAX * 0.8 - p.sinkD) * Math.min(1, 4 * dt) // post-holing
+  p.sinkD += (sprm.settle * SINK_MAX * 0.8 - p.sinkD) * Math.min(1, 4 * dt) // post-holing
   const move = (input.tuck ? 1 : 0) - (input.brake ? 1 : 0)
   const fx = Math.sin(p.h) * move, fz = -Math.cos(p.h) * move
   const rise = gx * fx + gz * fz // how steeply the way you are going climbs
@@ -401,7 +416,55 @@ export function stepBalance(p, steer, speed, ae, pressing, cfg, dt, events) {
   }
 }
 
+// Corks: a spin about an axis tipped well off vertical, so you go round and dip your head under at the same time.
+// Wound up on the ground, thrown by the pop, and it carries itself round; one turn always fits the air you have.
+// Keep the keys down and it goes round again if there is room for it.
+const corkHeld = (input) => {
+  const s = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
+  return input.tuck && Math.abs(s) > 0.4 ? Math.sign(s) : 0
+}
+const CORK_MIN_AIR = 0.65 // seconds: less air than this and the pop is just a pop
+function airLeft(p, cfg) {
+  let y = p.y, vy = p.vy
+  const s = 0.04
+  for (let t = s; t < 3; t += s) {
+    vy -= cfg.gravity * s
+    y += vy * s
+    if (y <= heightAt(p.x + p.vx * t, p.z + p.vz * t, cfg)) return t
+  }
+  return 3
+}
+function startCork(p, cfg) {
+  const air = airLeft(p, cfg)
+  if (air < CORK_MIN_AIR) return
+  p.corking = p.corkLock = true
+  p.corkRate = TAU / Math.min(1, air * 0.78)
+}
+function stepCork(p, input, cfg, dt) {
+  const turn = Math.floor(p.cork / TAU) + 1
+  const again = !input.jumpHeld && corkHeld(input) === p.corkDir
+  const left = turn * TAU - p.cork
+  p.cork += p.corkRate * (again ? 1 : Math.min(1, 0.35 + left / 0.9)) * dt // opens up to spot the landing
+  if (p.cork < turn * TAU) return
+  if (again) {
+    const air = airLeft(p, cfg)
+    if (air >= CORK_MIN_AIR) {
+      p.corkRate = TAU / Math.min(1, air * 0.78)
+      return
+    }
+  }
+  p.cork = turn * TAU
+  p.corking = false
+}
+function endCork(p) {
+  p.corkOff = wrapPi(p.cork)
+  p.cork = 0
+  p.corking = false
+}
+
 function launch(p, events, pop) {
+  p.cork = p.corkOff = p.corkArm = p.grabSet = 0
+  p.corking = p.corkLock = false
   p.grabTimes = {}
   p.airTime = 0
   p.grabTime = 0
@@ -444,6 +507,8 @@ function startGrind(p, rr, cfg, events) {
   let name = null
   if (Math.abs(m) < RAIL_ALIGN) name = '50-50'
   else if (Math.abs(Math.abs(m) - Math.PI / 2) < RAIL_ALIGN) name = 'Boardslide'
+  if (nearestMultipleErr(p.cork, TAU) > 0.9) name = null // still upside down
+  endCork(p)
   if (!name) {
     p.vx *= 0.3
     p.vz *= 0.3
@@ -489,6 +554,7 @@ function stepGrind(p, input, cfg, dt, events) {
     p.airTime = 0
     p.grabTime = 0
     p.grabTimes = {}
+    p.grabSet = 0
     p.peak = p.y
     events.push({ type: 'grind', name: g.name, time: g.time, kind: r.kind })
   }

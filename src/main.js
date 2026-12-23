@@ -4,6 +4,7 @@ import { loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt } from './terrain.js'
 import { createPlayer, stepPlayer, STOP_YAW, WALK_ENTER } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, airCallout, speedInk } from './scoring.js'
+import { GRABS } from './tricks.js'
 import { World } from './world.js'
 import { Crew } from './crew.js'
 import { Sound } from './audio.js'
@@ -13,7 +14,7 @@ import { FarTerrain } from './far.js'
 import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './dem.js'
-import { makeFirstPersonRig, makeHollowGeometry } from './models.js'
+import { makeFirstPersonRig, makeHollowGeometry, flexAt } from './models.js'
 import { Sky } from './sky.js'
 import { skyAt, lightDir, clock } from './daynight.js'
 import { readPad, rumble } from './gamepad.js'
@@ -55,7 +56,7 @@ lamp.target = lampTarget
 
 const boardMat = new THREE.MeshStandardMaterial({ roughness: 0.32 }) // glossy topsheet
 const accentMat = new THREE.MeshStandardMaterial({ roughness: 0.4 })
-const { rig, hands } = makeFirstPersonRig(boardMat, accentMat)
+const { rig, board, hands, mitts } = makeFirstPersonRig(boardMat, accentMat)
 rig.position.set(0, -EYE + 0.2, -2.1)
 camera.add(rig, hands)
 // The first-person rig always draws over the snow (never clipped by bumps ahead of you): its depth is squeezed
@@ -100,7 +101,9 @@ const powder = new Powder(scene)
 crew.powder = powder
 const weather = new Weather({ mode: cfg.weatherMode, pace: cfg.weatherPace })
 let wxTime = 0
-let fresh = 0, grabAmt = 0, grabSide = 0
+let fresh = 0
+const grab = { lift: 0, rx: 0, ry: 0, rz: 0, hold: [0, 0] } // where the board and the two gloves are now, easing towards the grab
+const corkAxis = new THREE.Vector3(), corkQ = new THREE.Quaternion()
 const snowfall = new Snowfall(scene)
 const skyDome = new Sky(scene)
 const sound = new Sound()
@@ -773,6 +776,13 @@ function frame(now) {
     roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + (p.skate || 0) * 0.02 + p.bal * 0.1,
     'YXZ'
   )
+  const corkA = p.cork + p.corkOff
+  if (corkA) {
+    // round an axis tipped 50 degrees off vertical, along the line of travel and a little across it
+    const f = 0.7, r = 0.3 * p.corkDir
+    corkAxis.set(fx * f + Math.cos(p.h) * r, 0.64, fz * f + Math.sin(p.h) * r).normalize()
+    camera.quaternion.premultiply(corkQ.setFromAxisAngle(corkAxis, -p.corkDir * corkA))
+  }
   // never let the eye go under the snow: not where it is, and not just ahead of it on a roll or a landing
   {
     const cx = camera.position.x, cz = camera.position.z
@@ -786,12 +796,28 @@ function frame(now) {
   el.bal.classList.toggle('show', showBal)
   el.bal.classList.toggle('danger', Math.abs(p.bal) > 0.65)
   el.balDot.style.left = 50 + Math.max(-1, Math.min(1, p.bal)) * 50 + '%'
-  const wantGrab = !p.grounded && !p.grind && p.grabName ? 1 : 0
-  if (p.grabName) grabSide = { Melon: -1, Mute: 1, Japan: -1, Method: 1, Stalefish: -1, 'Roast Beef': 1 }[p.grabName] || 0
-  grabAmt += (wantGrab - grabAmt) * Math.min(1, 10 * dt)
-  hands.position.set(grabSide * 0.18 * grabAmt, -0.5 * grabAmt, -0.45 * grabAmt)
-  rig.position.y = -EYE + 0.2 + grabAmt * 0.25
-  rig.rotation.x = grabAmt * 0.2 + p.press * 0.1
+  // grabs: the board is pulled up and tweaked into each one's own shape, with a glove where the hand takes hold
+  const g = !p.grounded && !p.grind ? GRABS[p.grabName] : null
+  const gk = Math.min(1, (g ? 11 : 8) * dt)
+  for (const k of ['lift', 'rx', 'ry', 'rz']) grab[k] += ((g ? g.pose[k] : 0) - grab[k]) * gk
+  board.rotation.set(grab.rx, grab.ry, grab.rz)
+  for (const o of board.children) if (o.userData.y0 != null) o.position.y = o.userData.y0 + flexAt(o.position.z, boardFlex.uFlex.value, boardFlex.uPress.value)
+  mitts.forEach((m, i) => {
+    const at = g && (i ? g.rear : g.lead)
+    if (at) {
+      const [x, z] = at, tip = Math.abs(z) > 0.6
+      const fresh = grab.hold[i] < 0.05
+      m.userData.x = fresh ? x : m.userData.x + (x - m.userData.x) * gk
+      m.userData.z = fresh ? z : m.userData.z + (z - m.userData.z) * gk
+      m.rotation.y = tip ? (z < 0 ? Math.PI / 2 : -Math.PI / 2) : x < 0 ? Math.PI : 0 // palm to the board, whichever edge it is on
+    }
+    grab.hold[i] += ((at ? 1 : 0) - grab.hold[i]) * gk
+    const h = grab.hold[i]
+    m.visible = h > 0.05
+    if (m.visible) m.position.set(m.userData.x, 0.01 + (1 - h) * 0.45 + (Math.abs(m.userData.z) > 0.6 ? 0.04 : 0) + flexAt(m.userData.z, boardFlex.uFlex.value, boardFlex.uPress.value), m.userData.z)
+  })
+  rig.position.y = -EYE + 0.2 + grab.lift
+  rig.rotation.x = p.press * 0.1
   rig.rotation.z = (-p.bal * 0.12 + boardEdge) * stance
   rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout

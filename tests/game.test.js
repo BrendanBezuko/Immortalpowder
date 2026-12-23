@@ -288,7 +288,7 @@ describe('tracks', () => {
   })
 })
 
-import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry, makeHollowGeometry } from '../src/models.js'
+import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry, makeHollowGeometry, STRIPE_GEO, flexAt } from '../src/models.js'
 
 describe('models', () => {
   it('every generated geometry is valid (a null geometry crashes the renderer)', () => {
@@ -304,7 +304,7 @@ describe('models', () => {
 
 import { surfaceAt, surfaceParams, CONDITIONS, REGIONS } from '../src/snow.js'
 import { PARK, PARK_JUMPS, PARK_RAILS, railAt, featureAdd, parkRelief, naturalInCell, NCELL } from '../src/features.js'
-import { grabName, GRAB_POINTS } from '../src/tricks.js'
+import { grabName, GRAB_POINTS, GRABS } from '../src/tricks.js'
 
 const surf = (c, x = 40, z = -120) => {
   const { gx, gz } = gradAt(x, z, c)
@@ -838,5 +838,91 @@ describe('riding switch', () => {
     stepPlayer(p, { walkPressed: true }, c, 1 / 60)
     stepPlayer(p, { walkPressed: true }, c, 1 / 60)
     expect(p.switch).toBe(false)
+  })
+})
+
+describe('sinking depends on the snow', () => {
+  const at = (hard, depth, more = {}) => surfaceParams({ hard, depth, crust: 0, wet: 0, kind: 'powder', ...more }, 0).settle * SINK_MAX
+  it('powder swallows the board, corduroy and hardpack hold it up', () => {
+    expect(at(0.08, 0.95)).toBeGreaterThan(0.4)
+    expect(at(0.52, 0.9, { kind: 'groomed', groomed: true })).toBeLessThan(0.02)
+    expect(at(0.6, 0.8, { kind: 'packed' })).toBeLessThan(0.02)
+    expect(at(0.2, 0.65, { kind: 'slush', wet: 1 })).toBeLessThan(at(0.2, 0.65) * 0.5)
+  })
+})
+
+describe('corks and the second set of grabs', () => {
+  const c = { ...DEFAULTS, slope: 0.5, bumpiness: 0, cliffs: 0, features: 0, park: 0, pillows: 0, treeDensity: 0, balance: 0, conditions: 'packed' }
+  const jump = (held, { crouch = 36, after = none, slope = 0.5, drop = 0 } = {}) => {
+    const cc = { ...c, slope }
+    const p = createPlayer(cc)
+    p.human = true
+    p.vx = 0; p.vz = -10
+    for (let i = 0; i < crouch; i++) stepPlayer(p, { ...held, jumpHeld: true }, cc, 1 / 60)
+    let maxFlip = 0
+    for (let i = 0; i < 400; i++) {
+      if (i === 1) p.y += drop // as if off a cliff
+      const land = stepPlayer(p, after, cc, 1 / 60).find((e) => e.type === 'land')
+      maxFlip = Math.max(maxFlip, Math.abs(p.flip))
+      if (land) return { land, p, maxFlip }
+    }
+    throw new Error('never landed')
+  }
+  it('W + a side in the crouch throws a cork that comes round clean on its own', () => {
+    for (const side of ['left', 'right']) {
+      const { land, p, maxFlip } = jump({ tuck: true, [side]: true })
+      expect(land.cork).toBeCloseTo(Math.PI * 2, 1)
+      expect(land.clean).toBe(true)
+      expect(p.corkDir).toBe(side === 'right' ? 1 : -1)
+      expect(maxFlip).toBe(0)
+      expect(scoreLanding(land, 0).name).toBe('Cork 360')
+    }
+  })
+  it('holding W on through the cork does not start a flip', () => {
+    const { land, maxFlip } = jump({ tuck: true, right: true }, { after: { tuck: true, right: true } })
+    expect(maxFlip).toBe(0)
+    expect(land.clean).toBe(true)
+  })
+  it('big air with the keys held goes round again', () => {
+    const { land } = jump({ tuck: true, right: true }, { after: { tuck: true, right: true }, drop: 14 })
+    expect(land.cork).toBeGreaterThan(Math.PI * 4 - 0.1)
+    expect(land.clean).toBe(true)
+    expect(scoreLanding(land, 0).name).toMatch(/^(Double|Triple) Cork/)
+  })
+  it('W alone, a side alone, or a tap with no air is just a pop', () => {
+    expect(jump({ tuck: true }).land.cork).toBe(0)
+    expect(jump({ right: true }).land.cork).toBe(0)
+    const small = jump({ tuck: true, right: true }, { crouch: 1, slope: 0 }).land
+    expect(small.cork).toBe(0)
+    expect(small.clean).toBe(true)
+  })
+  it('landing half way round a cork is a wipeout', () => {
+    const p = createPlayer(c)
+    Object.assign(p, { grounded: false, cork: Math.PI, vx: 0, vz: -12, vy: -12, y: p.y + 0.01 })
+    expect(stepPlayer(p, none, c, 1 / 60).find((e) => e.type === 'land').clean).toBe(false)
+  })
+  it('letting go and grabbing again picks from the second set', () => {
+    const p = createPlayer(c)
+    Object.assign(p, { grounded: false, vy: 14 })
+    const hold = { jumpHeld: true, grabX: 0, grabY: 1 }
+    stepPlayer(p, { ...hold, jumpPressed: true }, c, 1 / 60)
+    expect(p.grabName).toBe('Nose')
+    stepPlayer(p, hold, c, 1 / 60)
+    stepPlayer(p, none, c, 1 / 60)
+    stepPlayer(p, { ...hold, jumpPressed: true }, c, 1 / 60)
+    expect(p.grabName).toBe('Rocket Air')
+  })
+  it('every grab has its own board position and a hand on the board', () => {
+    const all = Object.values(GRABS)
+    expect(all.length).toBe(18)
+    expect(new Set(all.map((g) => JSON.stringify(g.pose))).size).toBe(18)
+    for (const g of all) expect(g.lead || g.rear, g.name).toBeTruthy()
+  })
+  it('the centre strip has the segments to bend, and presses lift one end only', () => {
+    const zs = new Set(Array.from({ length: STRIPE_GEO.attributes.position.count }, (_, i) => STRIPE_GEO.attributes.position.getZ(i).toFixed(3)))
+    expect(zs.size).toBeGreaterThan(20)
+    expect(flexAt(0.5, 0, 1)).toBeGreaterThan(0)
+    expect(flexAt(-0.5, 0, 1)).toBe(0)
+    expect(flexAt(0.5, 1, 0)).toBe(flexAt(-0.5, 1, 0))
   })
 })

@@ -7,17 +7,20 @@ export function scoreLanding(ev, combo) {
   const half = Math.round(Math.abs(ev.spin) / Math.PI)
   const flips = Math.round(Math.abs(ev.flip || 0) / (Math.PI * 2))
   let base = Math.round(ev.airTime * 40) + Math.round(ev.drop * 4)
+  const corks = Math.round(Math.abs(ev.cork || 0) / (Math.PI * 2))
   if (half > 0) base += half * 90
+  if (corks > 0) base += corks * 260
   if (flips > 0) base += flips * 160
   const gp = ev.grabName ? GRAB_POINTS[ev.grabName] || 60 : ev.grab ? 60 : 0
   base += gp
   const parts = []
   if (ev.grab) parts.push(ev.grabName || 'Grab')
   if (flips > 0) parts.push((ev.flip > 0 ? 'Front' : 'Back') + 'flip' + (flips > 1 ? ` x${flips}` : ''))
-  if (half > 0) parts.push(`${half * 180}`)
+  if (corks > 0) parts.push(`${corks > 2 ? 'Triple ' : corks > 1 ? 'Double ' : ''}Cork ${corks * 360 + half * 180}`)
+  else if (half > 0) parts.push(`${half * 180}`)
   const name = parts.length ? parts.join(' ') : 'Air'
   const points = Math.round(base * (1 + combo * 0.25))
-  const big = half >= 2 || flips >= 1 || ev.drop > 8 || ev.airTime > 1.5
+  const big = half >= 2 || flips >= 1 || corks >= 1 || ev.drop > 8 || ev.airTime > 1.5
   return { points, name, combo: combo + 1, good: true, crash: false, big }
 }
 
@@ -33,14 +36,16 @@ export function scoreGrind(ev, combo) {
 
 // Live readout while the trick is still in the air. Empty once the rider is down,
 // grinding, or has only just left the snow.
-export function airCallout({ grounded, airTime = 0, spin = 0, flip = 0, grabName = '', grind = false } = {}) {
+export function airCallout({ grounded, airTime = 0, spin = 0, flip = 0, cork = 0, grabName = '', grind = false } = {}) {
   if (grounded || grind || airTime < 0.15) return ''
   const parts = []
   if (grabName) parts.push(grabName)
   const flipDeg = Math.round(Math.abs(flip) * 180 / Math.PI)
   const spinDeg = Math.round(Math.abs(spin) * 180 / Math.PI)
   if (flipDeg >= 45) parts.push(`${flip > 0 ? 'Front' : 'Back'} ${flipDeg}°`)
-  if (spinDeg >= 45) parts.push(`${spinDeg}°`)
+  const corkDeg = Math.round(cork * 180 / Math.PI)
+  if (corkDeg >= 20) parts.push(`Cork ${corkDeg + (spinDeg >= 45 ? spinDeg : 0)}°`)
+  else if (spinDeg >= 45) parts.push(`${spinDeg}°`)
   const clock = `${airTime.toFixed(1)}s`
   return parts.length ? `${parts.join(' ')}  ${clock}` : clock
 }

@@ -137,6 +137,23 @@ export function makeRockGeometry() {
 
 // A real snowboard outline: wide tips, narrower waist (sidecut), tapered rounded nose/tail,
 // and rocker-camber profile with upturned tips. Lofted from cross-sections along the length.
+const boardProfile = (u) => { // camber in the middle, tips rolled up
+  const a = Math.abs(u)
+  return a < 0.72 ? 0.012 * Math.cos((a / 0.72) * Math.PI / 2) : 0.0595 * Math.pow((a - 0.72) / 0.28, 2.2)
+}
+// How far the bent board lifts at z along its length. The board's shader does the same sum (see main.js).
+export function flexAt(z, flex, press) {
+  const lifted = press > 0 ? Math.max(z, 0) : Math.max(-z, 0)
+  return flex * z * z * 0.2 + Math.abs(press) * lifted * lifted * 0.42
+}
+// The centre strip: a ribbon laid on the topsheet, with enough segments to bend with it.
+function stripeGeometry(length = 1.24, half = 0.79) {
+  const g = new THREE.PlaneGeometry(0.035, length, 1, 40).rotateX(-Math.PI / 2)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) p.setY(i, boardProfile(p.getZ(i) / half) + 0.0115)
+  g.computeVertexNormals()
+  return g
+}
 function boardGeometry(len = 1.58, waist = 0.25, tip = 0.292) {
   const N = 48, M = 7 // along length, across width
   const half = len / 2
@@ -145,10 +162,6 @@ function boardGeometry(len = 1.58, waist = 0.25, tip = 0.292) {
     const sidecut = waist / 2 + (tip - waist) / 2 * Math.pow(a, 2.2)
     const round = a > 0.88 ? Math.sqrt(Math.max(0, 1 - Math.pow((a - 0.88) / 0.12, 2))) : 1
     return sidecut * (0.18 + 0.82 * round)
-  }
-  const heightAt = (u) => { // camber in the middle, tips rolled up
-    const a = Math.abs(u)
-    return a < 0.72 ? 0.012 * Math.cos((a / 0.72) * Math.PI / 2) : 0.012 * 0 + 0.17 * Math.pow((a - 0.72) / 0.28, 2.2) * 0.35
   }
   const pos = [], idx = []
   const T = 0.028
@@ -159,7 +172,7 @@ function boardGeometry(len = 1.58, waist = 0.25, tip = 0.292) {
         const v = (m / M) * 2 - 1
         const x = v * widthAt(u)
         const edgeRoll = Math.pow(Math.abs(v), 3) * 0.012
-        const y = heightAt(u) + (k === 0 ? T - edgeRoll : 0)
+        const y = boardProfile(u) + (k === 0 ? T - edgeRoll : 0)
         pos.push(x, y, u * half)
       }
     }
@@ -190,12 +203,12 @@ function boardGeometry(len = 1.58, waist = 0.25, tip = 0.292) {
   return g
 }
 const BOARD_GEO = boardGeometry()
+export const STRIPE_GEO = stripeGeometry()
 
 export function makeBoard(boardMat, accentMat) {
   const g = new THREE.Group()
   const deck = new THREE.Mesh(BOARD_GEO, boardMat)
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.004, 1.1), accentMat)
-  stripe.position.y = 0.012
+  const stripe = new THREE.Mesh(STRIPE_GEO, accentMat)
   const dark = new THREE.MeshStandardMaterial({ color: 0x232936, roughness: 0.55 })
   for (const z of [-0.3, 0.3]) { // binding: base plate, heel cup and highback
     const plate = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.025, 0.17), dark)
@@ -265,6 +278,28 @@ export function makeFirstPersonRig(boardMat, accentMat) {
       board.add(st)
     }
   }
+  board.children.forEach((o) => { if (o.position.z) o.userData.y0 = o.position.y }) // boots and bindings ride on the flex
+  // Grabs: a glove with no arm, closed over the edge of the board. Fingers wrap under, the cuff points up at you.
+  const mitts = [0, 1].map(() => {
+    const m = new THREE.Group()
+    const skin = std(0x24262c, 0.7), trim = std(0xf2b632, 0.8)
+    const add = (geo, mat, x, y, z, rz = 0) => {
+      const o = new THREE.Mesh(geo, mat)
+      o.position.set(x, y, z)
+      o.rotation.z = rz
+      m.add(o)
+    }
+    const back = new THREE.SphereGeometry(0.062, 16, 12)
+    back.scale(0.8, 0.95, 1)
+    add(back, skin, 0.035, 0.05, 0)
+    for (let i = 0; i < 4; i++) add(new THREE.CapsuleGeometry(0.017, 0.06, 4, 8), skin, 0.032, -0.004, (i - 1.5) * 0.031, 0.35)
+    add(new THREE.CapsuleGeometry(0.019, 0.05, 4, 8), skin, -0.03, 0.04, -0.03, 1.2) // thumb on the topsheet
+    add(new THREE.CylinderGeometry(0.058, 0.046, 0.09, 14), trim, 0.052, 0.125, 0, -0.2)
+    m.scale.setScalar(1.45)
+    m.visible = false
+    board.add(m)
+    return m
+  })
   // Arms in a sideways stance, in the body's frame (board nose is -z, chest faces +x for a regular rider):
   // the lead arm reaches down the hill over the nose, the rear arm is carried forward over the toe edge. The
   // group turns part of the way with the board, since the shoulders stay more open to the hill than the feet.
@@ -294,7 +329,7 @@ export function makeFirstPersonRig(boardMat, accentMat) {
     hands.add(limb)
   }
   rig.userData.hands = hands
-  return { rig, board, hands }
+  return { rig, board, hands, mitts }
 }
 
 // Crew member: jointed rider in a sideways snowboard stance. root.userData.pose(crouch) re-poses the legs
