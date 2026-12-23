@@ -105,6 +105,7 @@ export function naturalInCell(ix, iz, c) {
   const cx = (ix + 0.5 + (hash2(ix, iz, c.seed + 702) - 0.5) * 0.3) * NCELL
   const cz = (iz + 0.5 + (hash2(ix, iz, c.seed + 703) - 0.5) * 0.3) * NCELL
   if (cx * cx + cz * cz < 45 * 45) return null // keep the start area clear
+  if (c.park && !c.dem && Math.abs(cx) < 46 + NCELL / 2 && -cz > PARK.s0 - NCELL && -cz < PARK.s1 + NCELL) return null // the park is shaped by its own features
   let r = hash2(ix, iz, c.seed + 701), type = NATURAL_TYPES[0]
   const allowed = c.dem ? DEM_TYPES : NATURAL_TYPES
   const w = c.dem ? DEM_W : NATURAL_W
@@ -153,11 +154,11 @@ function naturalAdd(f, x, z, c) {
       return av < Wr ? A * fa * Math.pow(1 - av / Wr, 2) : 0
     }
     case 'couloir': { // a slot between rock buttresses, steeper than the face around it
-      const Wc = 3.2 + f.r1 * 1.6, A = 7 + f.r2 * 5
+      const Wc = 3.2 + f.r1 * 1.6, A = 3.4 + f.r2 * 2.4
       const fa = smooth(-30, -18, du) * smooth(30, 18, du)
-      const wall = smooth(Wc, Wc + 2.2, av) * (1 - smooth(Wc + 6, Wc + 16, av))
+      const wall = smooth(Wc, Wc + 2.2, av) * (1 - smooth(Wc + 5, Wc + 24, av)) // rises beside the slot, then eases back into the face
       const slot = av < Wc ? -1.5 * (1 - av / Wc) : 0
-      const tilt = -(du / 30) * 3.5 * (1 - smooth(Wc + 6, Wc + 16, av)) // high entrance, low exit
+      const tilt = -(du / 30) * 3.5 * (1 - smooth(Wc + 5, Wc + 24, av)) // high entrance, low exit
       return fa * (A * wall + slot + tilt)
     }
     case 'cornice': { // wind-built roll along a ridge with a sheer lee face
@@ -198,7 +199,8 @@ function naturalAdd(f, x, z, c) {
 
 export const CAVE = { W: 8, D: 3.6, R: 7.2, L: 20 }
 export const icefallSize = (f) => ({ D: 7 + f.r1 * 5, W: 8 + f.r2 * 4 })
-export const lakeRadius = (f) => 13 + f.r1 * 5
+// A lake is level, so on a steep face a wide one would stand out of it like a shelf: the steeper, the smaller.
+export const lakeRadius = (f, c) => Math.min(13 + f.r1 * 5, Math.max(5, 7 / Math.max(0.1, c.slope)))
 export const GARDEN_R = 26
 
 // The natural feature whose cell contains (x, z), if any.
@@ -212,8 +214,8 @@ export function lakeAt(x, z, c) {
   if (c.dem) return null
   const f = naturalAt(x, z, c)
   if (!f || f.type !== 'lake') return null
-  const R = lakeRadius(f)
-  const m = 1 - smooth(R, R + 10, Math.hypot(x - f.cx, z - f.cz))
+  const R = lakeRadius(f, c)
+  const m = 1 - smooth(R, R + 14, Math.hypot(x - f.cx, z - f.cz))
   return m > 0 ? { m, cx: f.cx, cz: f.cz, R } : null
 }
 
@@ -267,7 +269,7 @@ export function moundInCell(ix, iz, c) {
     // shaped features keep their run-in, lip and landing clean; pillow fields and rock gardens just get more
     const f = naturalAt(cx, cz, c)
     if (f && f.type !== 'pillows' && f.type !== 'garden') {
-      if (f.type === 'lake' ? Math.hypot(cx - f.cx, cz - f.cz) < lakeRadius(f) + 16 : Math.abs(cx - f.cx) < 18 && Math.abs(cz - f.cz) < 32) return null
+      if (f.type === 'lake' ? Math.hypot(cx - f.cx, cz - f.cz) < lakeRadius(f, c) + 18 : Math.abs(cx - f.cx) < 18 && Math.abs(cz - f.cz) < 32) return null
     }
   }
   const r = hash2(ix, iz, c.seed + 744)
@@ -294,9 +296,13 @@ export function moundAdd(x, z, c) {
   return s
 }
 
+// Snow piles where mounds and pillows overlap would add up into towers. Past head height the pile only creeps up.
+const PILE = 1.9
+export const settlePile = (s) => (s <= PILE ? s : PILE + 1.3 * (1 - Math.exp((PILE - s) / 1.3)))
+
 // Total height added by features at (x, z).
 export function featureAdd(x, z, c) {
-  let h = 0
+  let h = 0, piles = moundAdd(x, z, c)
   if (c.park && !c.dem) {
     const a = -z
     if (a > PARK.s0 - 20 && a < PARK.s1 + 20 && x > -35 && x < 45) for (const j of PARK_JUMPS) h += jumpAdd(j, x, a)
@@ -304,9 +310,10 @@ export function featureAdd(x, z, c) {
   if ((c.features ?? 0) > 0) {
     const ix = Math.floor(x / NCELL), iz = Math.floor(z / NCELL)
     const f = naturalInCell(ix, iz, c)
-    if (f) h += naturalAdd(f, x, z, c)
+    if (f && (f.type === 'pillows' || f.type === 'garden')) piles += naturalAdd(f, x, z, c)
+    else if (f) h += naturalAdd(f, x, z, c)
   }
-  return h + moundAdd(x, z, c)
+  return h + settlePile(piles)
 }
 
 // ---------- rails ----------

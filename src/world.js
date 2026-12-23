@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { heightAt, gradAt, treesInRect, rocksInRect } from './terrain.js'
+import { heightAt, gradAt, bareRock, treesInRect, rocksInRect } from './terrain.js'
 import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
+import { ROCK_GLSL } from './rock.js'
 import { surfaceAt } from './snow.js'
 import { PARK_RAILS, featurePropsInRect, icefallSize, CAVE } from './features.js'
 
@@ -30,13 +31,21 @@ function snowMaterial(shared) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; attribute vec4 aSurf; varying vec4 vSurf;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz; vSurf = aSurf;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; float snowM; float iceM;' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; float snowM; float iceM; float rockH;' + NOISE_GLSL + ROCK_GLSL)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         snowM = smoothstep(0.42, 0.72, min(diffuseColor.r, diffuseColor.g));
         iceM = smoothstep(0.16, 0.3, diffuseColor.b - diffuseColor.r) * snowM;
         float wDist = length(vViewPosition);
-        float rockN = wNoiseD(vWPos.xz * 0.8 + vWPos.y * 1.9).x * 0.55 + wNoiseD(vWPos.xz * 5.0 + vWPos.y * 9.0).x * 0.45;
-        diffuseColor.rgb *= mix(0.5 + 0.9 * rockN, 1.0, snowM);
+        rockH = 0.0;
+        float bare = max(-vSurf.w, 0.0); // how much of the ground here is rock, not how dark the snow happens to be
+        if (bare > 0.02) {
+          vec4 rk = rockAt(vWPos, 0.4, wDist);
+          // snow lodges in the joints and on the ledges of a face, so where it thins out it breaks along the rock
+          float shows = smoothstep(0.3, 0.7, bare + (0.09 - rk.a) * 2.5);
+          rockH = rk.a * shows;
+          diffuseColor.rgb = mix(max(diffuseColor.rgb, vec3(0.7, 0.74, 0.8)), mix(rk.rgb, diffuseColor.rgb * rk.rgb * 9.0, 0.35), shows);
+          snowM = 1.0 - shows;
+        }
         // faint large-scale drifts so open snowfields are not one flat tone
         diffuseColor.rgb *= mix(1.0, 0.94 + 0.08 * wNoiseD(vWPos.xz * 0.07).x, snowM);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.22, iceM);\nroughnessFactor = mix(roughnessFactor, 0.38, vSurf.z * snowM); // wet snow shines')
@@ -49,8 +58,8 @@ function snowMaterial(shared) {
           // phones: the two patterns you notice most, at a third of the noise lookups
           vec2 g = wNoiseD(q * 1.3).yz * (0.09 + 0.1 * vSurf.x + 0.12 * vSurf.z)
                  + wNoiseD(vec2(q.x * 0.8 + q.y * 0.45, q.y * 3.0 - q.x * 1.1)).yz * (0.05 + 0.2 * vSurf.y);
-          g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), vSurf.w);
-          g = mix(g * 6.0, g, snowM);
+          g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), max(vSurf.w, 0.0));
+          g *= snowM;
           #else
           vec2 g = wNoiseD(vec2(q.x * 0.55 + q.y * 0.25, q.y * 2.2 - q.x * 0.5)).yz * 0.05
                  + wNoiseD(q * 1.3).yz * 0.07 + wNoiseD(q * 5.5).yz * 0.035 * nf;
@@ -59,10 +68,11 @@ function snowMaterial(shared) {
           g += wNoiseD(q * 0.4).yz * 0.14 * vSurf.x;
           g += wNoiseD(vec2(q.x * 0.8 + q.y * 0.45, q.y * 3.6 - q.x * 1.1)).yz * 0.22 * vSurf.y;
           g += wNoiseD(q * 3.3).yz * 0.16 * vSurf.z;
-          g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), vSurf.w);
-          g = mix(g * 6.0 + wNoiseD(q * 11.0).yz * 0.25 * nf, g, snowM); // rock is rough, snow is smooth
+          g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), max(vSurf.w, 0.0));
+          g *= snowM; // these are the skin of snow; rock has its own
           #endif
           normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz * (0.35 + 0.65 * nf));
+          normal = rockBump(normal, -vViewPosition, rockH, 1.0 - smoothstep(20.0, 90.0, wDist));
         }`)
       .replace('#include <opaque_fragment>', /* glsl */ `
         {
@@ -92,10 +102,35 @@ function snowMaterial(shared) {
   return mat
 }
 
-// Trees and rocks: smooth shaded, dark needles on the underside of snowy boughs, and tops that move in the wind.
-function propMaterial(shared, sway) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, side: sway ? THREE.DoubleSide : THREE.FrontSide })
-  if (!sway) return mat
+// Boulders: the same stone as the cliffs, with snow settled on whatever faces up.
+function rockMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 })
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWN; varying float vUp;')
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        vUp = position.y;
+        vWPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+        vWN = mat3(instanceMatrix) * objectNormal;`)
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWN; varying float vUp; float rockH; float capM;' + NOISE_GLSL + ROCK_GLSL)
+      .replace('#include <color_fragment>', /* glsl */ `
+        float wDist = length(vViewPosition);
+        vec3 wn = normalize(vWN);
+        vec4 rk = rockAt(vWPos * 1.6, wn.y, wDist);
+        // a cap on top, dust on the ledges, and snow banked up around the foot
+        capM = smoothstep(0.74, 0.86, wn.y + (rN(vWPos * 3.1) - 0.5) * 0.4 + (rk.a - 0.09) * 0.9);
+        capM = max(capM, smoothstep(0.02, -0.12, vUp + (rN(vWPos * 2.2) - 0.5) * 0.3));
+        rockH = rk.a * (1.0 - capM) + capM * 0.16;
+        diffuseColor.rgb = mix(rk.rgb, vec3(0.86, 0.9, 0.96), capM);`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = rockBump(normal, -vViewPosition, rockH, 0.62 * (1.0 - smoothstep(20.0, 90.0, wDist)));')
+  }
+  return mat
+}
+
+// Trees: smooth shaded, dark needles on the underside of snowy boughs, and tops that move in the wind.
+function propMaterial(shared) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, side: THREE.DoubleSide })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
     sh.uniforms.uWind = shared.uWind
@@ -139,8 +174,8 @@ export class World {
     this.near = NEAR_RING // rings of full-detail chunks
     this.range = 140 // metres of trees and rocks around the rider
     this.shared = { uTime: { value: 0 }, uWind: { value: 2 }, uSparkle: { value: 1 } }
-    const mk = (geo, cap = CAP, sway = true) => {
-      const m = new THREE.InstancedMesh(geo, propMaterial(this.shared, sway), cap)
+    const mk = (geo, cap = CAP, mat = propMaterial(this.shared)) => {
+      const m = new THREE.InstancedMesh(geo, mat, cap)
       m.count = 0
       m.frustumCulled = false
       m.castShadow = true
@@ -151,7 +186,8 @@ export class World {
     this.kinds = [mk(makePineGeometry()), mk(makeSpruceGeometry()), mk(makeAspenGeometry()), mk(makeJuhyoGeometry())]
     this.park = new THREE.Group()
     this.group.add(this.park)
-    this.rocks = mk(makeRockGeometry(), 1500, false)
+    this.rockMat = rockMaterial()
+    this.rocks = [0, 1, 2, 3].map((i) => mk(makeRockGeometry(i), 600, this.rockMat))
     // frozen waterfalls and cave arches: a handful in view at most
     const prop = (geo, mat) => {
       const m = new THREE.InstancedMesh(geo, mat, 24)
@@ -183,9 +219,12 @@ export class World {
     this.range = range
     this.near = near
     if (lite === 'LITE' in this.mat.defines) return
-    if (lite) this.mat.defines.LITE = ''
-    else delete this.mat.defines.LITE
-    this.mat.needsUpdate = true
+    for (const m of [this.mat, this.rockMat]) {
+      m.defines ||= {}
+      if (lite) m.defines.LITE = ''
+      else delete m.defines.LITE
+      m.needsUpdate = true
+    }
   }
 
   rebuild(cfg) {
@@ -250,7 +289,7 @@ export class World {
     const pos = new Float32Array(n * n * 3)
     const nor = new Float32Array(n * n * 3)
     const col = new Float32Array(n * n * 3)
-    const surf = new Float32Array(n * n * 4) // soft, crust, wet, groomed: what the shader needs to draw each kind of snow
+    const surf = new Float32Array(n * n * 4) // soft, crust, wet, and groomed (above 0) or bare rock (below 0)
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x4f4f52)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
@@ -270,10 +309,10 @@ export class World {
         const il = 1 / Math.hypot(gx, 1, gz)
         pos.set([x, rim ? y - 4 : y, z], i)
                 nor.set([-gx * il, il, -gz * il], i)
-        const steep = Math.min(1, Math.max(0, (1 - il - 0.42) / 0.16)) // snow holds to about 60 degrees, then it is rock
+        const steep = bareRock(gx, gz)
         c.copy(snow)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
-        surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 1 : 0], (i / 3) * 4)
+        surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 1 : sf.water ? 0 : -Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26)) * 0.9)], (i / 3) * 4)
         const stripe = 1
         if (sf.hard > 0.62) c.lerp(ice, Math.min(1, (sf.hard - 0.6) / 0.3) * 0.6)
         if (sf.crust > 0.15) c.lerp(crustC, Math.min(1, sf.crust) * 0.45)
@@ -363,19 +402,23 @@ export class World {
       if (m.instanceColor) m.instanceColor.needsUpdate = true
     })
     const rocks = rocksInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)
-    let n = 0
+    const nr = [0, 0, 0, 0]
     for (const r of rocks) {
-      if (n >= 1500) break
-      o.position.set(r.x, heightAt(r.x, r.z, this.cfg) - 0.15, r.z)
+      const pick = Math.abs(Math.floor(r.x * 7.7 + r.z * 3.3)) % 4
+      if (nr[pick] >= 600) continue
+      // bedded into the slope: its downhill side must not hang in the air
+      const at = (dx, dz) => heightAt(r.x + dx * r.s * 0.8, r.z + dz * r.s * 0.8, this.cfg)
+      const mid = at(0, 0), low = Math.min(at(1, 0), at(-1, 0), at(0, 1), at(0, -1))
+      o.position.set(r.x, mid - 0.15 - Math.min(r.s * 0.6, Math.max(0, mid - low) * 0.6), r.z)
       o.scale.setScalar(r.s)
       o.rotation.set(0, r.x * 5.3, 0)
       o.updateMatrix()
-      this.rocks.setMatrixAt(n, o.matrix)
-      this.rocks.setColorAt(n++, this.color.setRGB(1, 1, 1))
+      this.rocks[pick].setMatrixAt(nr[pick]++, o.matrix)
     }
-    this.rocks.count = n
-    this.rocks.instanceMatrix.needsUpdate = true
-    if (this.rocks.instanceColor) this.rocks.instanceColor.needsUpdate = true
+    this.rocks.forEach((m, i) => {
+      m.count = nr[i]
+      m.instanceMatrix.needsUpdate = true
+    })
     let nIce = 0, nCave = 0
     for (const f of featurePropsInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)) {
       o.rotation.set(0, 0, 0)

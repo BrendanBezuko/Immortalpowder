@@ -1,5 +1,8 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { cachedTiles } from './mini.js'
+import { savedTiles, clearTiles } from './tiles.js'
+import { Loading, painted } from './loading.js'
 import { PRESETS, randomPreset, loadDem, demHeight, isSeaLevel } from './dem.js'
 
 // World map picker. Leaflet is bundled, but no map tiles are requested until the player opts in,
@@ -10,6 +13,10 @@ export function setupMap(root, hooks) {
   const status = $('#map-status'), bar = $('#map-bar'), ride = $('#map-ride')
   let map = null, marker = null, pick = null, busy = false
   const pins = []
+  const loading = new Loading(document.getElementById('loading'), () => {
+    invalidateRide()
+    setStatus('Stopped. Pick a spot, or try again.')
+  })
   let rideGen = 0
   let pending = null
   let readySea = null // { key, dem } after a near-ocean pick, waiting for a second click
@@ -18,6 +25,7 @@ export function setupMap(root, hooks) {
   const pickKey = () => pick && `${pick.lat.toFixed(5)},${pick.lon.toFixed(5)}`
   function invalidateRide() {
     rideGen++
+    loading.hide()
     busy = false
     readySea = null
     bar.hidden = true
@@ -40,8 +48,7 @@ export function setupMap(root, hooks) {
   async function ensureMap() {
     if (map) return
     map = L.map(canvas, { worldCopyJump: true, minZoom: 2 }).setView([46.5, 8], 5)
-    L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
-      maxZoom: 15,
+    cachedTiles({
       attribution: 'Map data © OpenStreetMap contributors, SRTM | Style © OpenTopoMap (CC-BY-SA) | Elevation: Terrain Tiles (AWS Open Data)',
     }).addTo(map)
     map.on('click', (e) => setPick(e.latlng.lat, e.latlng.lng, 'Custom pick'))
@@ -78,7 +85,21 @@ export function setupMap(root, hooks) {
     setPick(p.lat, p.lon, p.name, p.region)
   }
 
+  // what is saved on this device, and a way to wipe it: saved tiles show where you have been looking
+  const saved = $('#map-saved')
+  async function showSaved() {
+    const n = await savedTiles().catch(() => 0)
+    saved.hidden = !n
+    saved.textContent = `Clear ${n} saved map tiles`
+  }
+  saved.addEventListener('click', async () => {
+    await clearTiles()
+    showSaved()
+    setStatus('Saved maps cleared from this device.')
+  })
+
   async function reveal() {
+    showSaved()
     consent.hidden = true
     body.hidden = false
     try {
@@ -126,12 +147,18 @@ export function setupMap(root, hooks) {
     ride.disabled = true
     bar.hidden = false
     bar.value = 0
-    setStatus(`Downloading elevation for ${pick.name}…`)
+    setStatus(`Loading elevation for ${pick.name}…`)
+    loading.show(pick.name)
     try {
       const dem = await loadDem(pick.lon, pick.lat, {
-        onProgress: (f) => { if (gen === rideGen) bar.value = f },
+        onProgress: (f) => {
+          if (gen !== rideGen) return
+          bar.value = f
+          loading.set(f * 0.9)
+        },
       })
       if (gen !== rideGen) return
+      showSaved()
       const elev = demHeight(dem, 0, 0)
       if (!Number.isFinite(elev)) {
         setStatus('Elevation for that spot came back empty. Try another mountain.')
@@ -143,6 +170,9 @@ export function setupMap(root, hooks) {
         setStatus(`Heads up: that spot is about ${Math.round(elev)} m, near sea level, so it will be flat. Ride anyway, or pick a mountain.`)
         return
       }
+      loading.set(1, 'Laying down the snow')
+      await painted()
+      if (gen !== rideGen) return
       hooks.onRide(dem, pick)
     } catch (e) {
       if (gen === rideGen) setStatus('Elevation download failed: ' + (e && e.message ? e.message : e))
@@ -151,6 +181,7 @@ export function setupMap(root, hooks) {
         busy = false
         ride.disabled = !pick
         bar.hidden = true
+        loading.hide()
       }
     }
   })

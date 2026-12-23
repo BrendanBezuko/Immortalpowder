@@ -147,3 +147,19 @@ faces steeper than about 55°, trees and boulders; F straps back in facing the v
 **Alternatives:** A teleport cursor to place the board (rejected: breaks the first-person feel and lets you skip
 terrain); sinking as a camera effect only (was already there, too subtle and had no effect on riding).
 **Decided by:** Owner request, design by Claude.
+
+### 2026-12-23 — Elevation tiles are decoded from the file, never through a canvas
+**Decision:** `png.js` unpacks the PNG bytes. The canvas is a fallback only, followed by a filter for lone bad pixels.
+**Rationale:** Privacy tools add random noise to canvas pixels. One step of red is 256 m, which put towers on real
+mountains (about 450 bad readings per tile in testing; none when decoded directly).
+**Alternatives:** Only filtering spikes (rejected: hides the damage instead of avoiding it).
+**Decided by:** Claude, from the owner's report.
+
+### 2026-12-23 — Maps are cached as viewed, not bundled
+**Decision:** Tiles go into the browser's Cache Storage as they are viewed (oldest dropped past 1,500), with a clear button
+and a setting to turn it off. Generated mountains draw their mini map locally with no network at all.
+**Rationale:** Owner asked for local maps. OpenTopoMap does not allow bulk downloading, and a useful offline copy of every
+mountain would be many gigabytes. Saved tiles reveal where someone has looked, hence the controls.
+**Alternatives:** Self-hosted map extracts for a few chosen mountains (possible later, needs approval and hosting).
+**Decided by:** Owner request, approach by Claude.
+

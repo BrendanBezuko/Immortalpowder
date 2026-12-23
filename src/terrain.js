@@ -71,7 +71,7 @@ export function heightAt(x, z, c) {
   }
   let h = procBase(x, z, c) + featureAdd(x, z, c)
   const lake = lakeAt(x, z, c)
-  if (lake) h += (procBase(lake.cx, lake.cz, c) - h) * lake.m // dead level ice, cut into the slope above and banked below
+  if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.6, c) - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
   return h
 }
 
@@ -103,6 +103,9 @@ export function gradAt(x, z, c) {
     gz: (heightAt(x, z + e, c) - heightAt(x, z - e, c)) / (2 * e),
   }
 }
+
+// How much bare rock shows for a slope's gradient: snow clings to about 60 degrees, and by 70 it has slid off.
+export const bareRock = (gx, gz) => Math.min(1, Math.max(0, (0.5 - 1 / Math.hypot(gx, 1, gz)) / 0.16))
 
 export const TREE_CELL = 7
 const CLEAR_START = 16

@@ -8,11 +8,12 @@ const TAU = Math.PI * 2
 export const wrapPi = (a) => a - TAU * Math.round(a / TAU)
 const nearestMultipleErr = (a, m) => Math.abs(a - m * Math.round(a / m))
 
-export function createPlayer(cfg) {
-  const p = basePlayerState(cfg)
-  if (cfg.dem) {
+// at: where to start (world metres); the top of the run when left out
+export function createPlayer(cfg, at = null) {
+  const p = basePlayerState(cfg, at || { x: 0, z: 0 })
+  if (cfg.dem || at) {
     // face straight down the fall line of the chosen mountain
-    const { gx, gz } = gradAt(0, 0, cfg)
+    const { gx, gz } = gradAt(p.x, p.z, cfg)
     if (Math.hypot(gx, gz) > 0.01) {
       p.h = Math.atan2(-gx, gz)
       p.vx = Math.sin(p.h) * 2
@@ -22,9 +23,19 @@ export function createPlayer(cfg) {
   return p
 }
 
-function basePlayerState(cfg) {
+// The nearest place to (x, z) with room to stand: not inside a tree or against a boulder.
+export function clearSpot(x, z, cfg) {
+  for (let i = 0; i < 90; i++) {
+    const a = i * 2.4, r = 1.3 * Math.sqrt(i) * (i ? 1.6 : 0)
+    const sx = x + Math.cos(a) * r, sz = z + Math.sin(a) * r
+    if (!treeHit(sx, sz, 1.6, cfg) && !rockHit(sx, sz, 1.6, cfg)) return { x: sx, z: sz }
+  }
+  return { x, z }
+}
+
+function basePlayerState(cfg, at) {
   return {
-    x: 0, z: 0, y: heightAt(0, 0, cfg),
+    x: at.x, z: at.z, y: heightAt(at.x, at.z, cfg),
     vx: 0, vz: -2, vy: 0,
     h: 0, // heading you ride and steer by; forward = (sin h, -cos h)
     switch: false, // riding switch: the tail leads, the board points the other way from h
@@ -180,8 +191,11 @@ export function stepPlayer(p, input, cfg, dt) {
     const spinIn = (input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)
     if (spinIn && speed > 3 && p.crashT <= 0 && p.charge === 0 && Math.abs(p.butter) < TAU * 1.1) {
       p.butter += spinIn * 5.5 * dt
-      fwd *= 1 - 0.5 * dt
-      p.skid = Math.max(p.skid, 0.5)
+      // one end is dug in and the base is dragging sideways: a press scrubs speed, more in soft snow
+      const scrub = Math.exp(-(1.1 + 0.8 * sprm.soft) * dt)
+      fwd *= scrub
+      lat *= scrub
+      p.skid = Math.max(p.skid, 0.7)
     } else if (p.butter !== 0) {
       const half = Math.round(p.butter / Math.PI)
       if (half !== 0 && speed > 2) events.push({ type: 'butter', half: Math.abs(half) })

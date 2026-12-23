@@ -33,6 +33,8 @@ export const DEFAULTS = {
   volume: 0.5,
   quality: 'high',
   touch: 'auto',
+  minimap: 1,
+  mapCache: 1,
 }
 
 // Phones and tablets: the main pointer is a finger.
@@ -75,6 +77,8 @@ export const SCHEMA = [
   { group: 'View & sound' },
   { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['low', 'Low (faster)'], ['mobile', 'Phone (low resolution)']], restart: true },
   { key: 'touch', label: 'Touch controls', type: 'select', options: [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']] },
+  { key: 'minimap', label: 'Mini map (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1 },
+  { key: 'mapCache', label: 'Save maps on this device (0 off)', type: 'range', min: 0, max: 1, step: 1 },
   { key: 'fov', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1 },
   { key: 'fovKick', label: 'Speed FOV kick', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'tracks', label: 'Snow tracks (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1 },

@@ -151,3 +151,26 @@ itself round. It only starts when there is air enough to finish, and goes round 
 
 ## 46. The whole board flexes
 As a rider I want the centre strip, bindings and boots to bend with the board.
+
+## 47. Butters cost speed
+As a rider I want a butter to scrub speed while I hold it, more in soft snow, so it is a choice and not free.
+
+## 48. Rock that looks like rock
+As a rider I want boulders and cliffs to look like broken stone: flat split faces, straight joints, layers, stains and
+lichen, with snow lodged on top. (`rock.js`)
+
+## 49. The board leaves an open trench
+As a rider I want the dent the board makes in powder to run on behind it as my trail, not close at the tail.
+
+## 50. Nothing sticks out of the mountain that should not
+As a rider I want no random towers or shelves: elevation tiles are decoded exactly (`png.js`), lone bad pixels are removed,
+lakes shrink and sit into steep faces, wild features stay out of the park, and overlapping mounds stop at head height.
+
+## 51. Mini map
+As a rider I want a topo map beside the slope showing where I am and the line I rode, where I can click a spot and drop in
+there: the same OpenTopoMap as the big map on real mountains, one drawn from the terrain on generated ones. N resizes it.
+(`mini.js`)
+
+## 52. Maps saved on my device, and a loading screen
+As a player I want map and elevation tiles I have viewed kept on my device, so a mountain opens fast and without a
+connection, with an animated loading screen while it arrives. I can clear them or turn saving off. (`tiles.js`, `loading.js`)

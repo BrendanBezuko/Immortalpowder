@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import './style.css'
 import { loadConfig, saveConfig, isPhone } from './config.js'
-import { heightAt, gradAt } from './terrain.js'
-import { createPlayer, stepPlayer, STOP_YAW, WALK_ENTER } from './physics.js'
+import { heightAt, gradAt, bareRock } from './terrain.js'
+import { MiniMap } from './mini.js'
+import { setTileCache } from './tiles.js'
+import { createPlayer, clearSpot, stepPlayer, STOP_YAW, WALK_ENTER } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, airCallout, speedInk } from './scoring.js'
 import { GRABS } from './tricks.js'
 import { World } from './world.js'
@@ -80,7 +82,16 @@ const flexing = (sh) => {
 }
 // In soft snow the board sits down in a hollow it has pressed for itself. It turns with the board but does not roll with it.
 const hollow = new THREE.Mesh(makeHollowGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.9, side: THREE.DoubleSide }))
-hollow.material.onBeforeCompile = inFront
+// The trail runs out behind it: every point of the rim that faces back the way you came is drawn out in that direction.
+const trailBack = { value: new THREE.Vector2() } // direction times length, in the hollow's own frame
+let trailLen = 0, backAng = 0
+hollow.material.onBeforeCompile = (sh) => {
+  inFront(sh)
+  sh.uniforms.uBack = trailBack
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec2 aOut; uniform vec2 uBack;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz += step(0.0001, dot(aOut, uBack)) * uBack;')
+}
 hollow.frustumCulled = false
 hollow.receiveShadow = true
 hollow.renderOrder = 5 // over the tracks and the slope
@@ -113,6 +124,7 @@ let lookBack = 0
 // ---------- state ----------
 let state = 'menu' // menu | playing | paused | map
 let player, score, combo, hour
+let origin = { x: 0, z: 0 } // where this ride began: distance counts from here
 let best = 0
 try {
   const savedBest = Number(localStorage.getItem('powder.best'))
@@ -155,6 +167,8 @@ function applyLive() {
   accentMat.color.set(cfg.boardAccent)
   sound.setVolume(cfg.volume)
   weather.pace = cfg.weatherPace
+  setTileCache(cfg.mapCache > 0)
+  $('mini').hidden = !(cfg.minimap > 0)
   crew.riders.forEach((r, i) => r.mesh.userData.jacketMat.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
 }
 
@@ -170,6 +184,8 @@ function newRun() {
   camera.updateProjectionMatrix()
   player = createPlayer(cfg)
   player.human = true // the player has to balance; the crew do not
+  origin = { x: 0, z: 0 }
+  mini.setRun(cfg)
   world.update(player.x, player.z, Infinity)
   crew.rebuild(cfg)
   crew.reset(player)
@@ -193,6 +209,26 @@ function newRun() {
   hud()
 }
 
+// Picked on the mini map: carry on from somewhere else on the same mountain, score and weather as they were.
+function dropAt(x, z) {
+  player = createPlayer(cfg, clearSpot(x, z, cfg))
+  player.human = true
+  origin = { x: player.x, z: player.z }
+  nextMilestone = 500
+  combo = 0
+  pitch = roll = shake = neck = trailLen = 0
+  world.update(player.x, player.z, Infinity)
+  crew.reset(player)
+  tracks.clear()
+  if (state === 'paused') state = 'playing'
+  keys.clear()
+  hud()
+}
+const mini = new MiniMap($('mini'), {
+  onDrop: dropAt,
+  onFar: (lat, lon) => openMap({ lat, lon, name: 'Custom pick', region: cfg.region }),
+})
+
 // ---------- HUD ----------
 const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), bal: $('balance'), balDot: $('balance-dot'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow'), mute: $('mute'), look: $('look'), hint: $('hint') }
 let trickTimer, chatTimer
@@ -202,14 +238,14 @@ function hud() {
   const kmh = Math.hypot(player.vx, player.vz) * 3.6
   el.speed.textContent = Math.round(kmh)
   el.speed.style.color = speedInk(kmh)
-  el.dist.textContent = Math.round(Math.hypot(player.x, player.z))
+  el.dist.textContent = Math.round(Math.hypot(player.x - origin.x, player.z - origin.z))
   el.score.textContent = score
   el.best.textContent = 'Best ' + best
   el.combo.textContent = combo > 1 ? `Combo x${(1 + combo * 0.25).toFixed(2)}` : ''
   el.clock.textContent = clock(hour)
   el.wx.textContent = weather.params.label
   el.snow.textContent = player.surf ? '❄ ' + (KIND_LABEL[player.surf.kind] || '') : ''
-  el.place.textContent = cfg.dem ? `${cfg.mountainName} · ${Math.round(player.y)} m` : 'Generated mountain'
+  el.place.textContent = cfg.dem ? `${cfg.mountainName} · ${Math.round(player.y / (cfg.relief || 1))} m` : 'Generated mountain'
 }
 function bank(add) {
   if (!(add > 0)) return
@@ -329,6 +365,7 @@ addEventListener('keydown', (e) => {
   }
   if (state === 'menu') return
   if (e.code === 'KeyG') return void openMap()
+  if (e.code === 'KeyN') return void mini.resize()
   if (e.code === 'KeyP' && settingsEl.hidden) {
     state = state === 'paused' ? 'playing' : 'paused'
     if (state !== 'playing') jumpPressed = false
@@ -651,7 +688,7 @@ function frame(now) {
     else tracks.lift()
     world.update(p.x, p.z)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.y < heightAt(p.x, p.z, cfg) - 80) newRun()
-    if (Math.hypot(p.x, p.z) > nextMilestone) {
+    if (Math.hypot(p.x - origin.x, p.z - origin.z) > nextMilestone) {
       const mark = nextMilestone
       bank(mark)
       flash(`${mark} m  +${mark}`)
@@ -662,7 +699,10 @@ function frame(now) {
     el.hint.classList.toggle('quiet', ridden > 7)
     hud()
   }
-  if (state === 'playing' || state === 'paused') showAir(player)
+  if (state === 'playing' || state === 'paused') {
+    showAir(player)
+    mini.update(player, dt)
+  }
   // ---------- weather ----------
   const wx = state === 'playing' ? weather.update(dt) : weather.params
   wxTime += dt
@@ -828,13 +868,21 @@ function frame(now) {
     rig.position.set(0.62 * w, rig.position.y * (1 - w) + (-0.5 + bob) * w, -2.1 + 1.15 * w)
     rig.rotation.set(rig.rotation.x * (1 - w) + (1.25 + sw) * w, rig.rotation.y * (1 - w) + 0.2 * w, rig.rotation.z * (1 - w) + 0.12 * w)
   } else rig.position.set(0, rig.position.y, -2.1)
-  const depth = sink * 0.42
+  const under = gradAt(p.x, p.z, cfg)
+  const depth = sink * 0.42 * (1 - bareRock(under.gx, under.gz)) // no snow to sink into on a bare face
   hollow.visible = rig.visible && p.grounded && walkAmt < 0.02 && depth > 0.012
   hollow.position.set(rig.position.x, rig.position.y - 0.035, rig.position.z)
   hollow.rotation.y = rig.rotation.y
+  if (speedNow > 0.4) backAng = Math.atan2(p.vx, -p.vz)
+  trailLen = p.grounded ? Math.min(3.6, trailLen + speedNow * dt) : 0 // a landing punches a fresh hole, then you ride out of it
+  {
+    const rel = backAng - (p.h + neck), bx = -Math.sin(rel) * trailLen, bz = Math.cos(rel) * trailLen
+    const c = Math.cos(hollow.rotation.y), s = Math.sin(hollow.rotation.y)
+    trailBack.value.set(c * bx - s * bz, s * bx + c * bz)
+  }
   hollow.scale.y = depth + 0.035
   hollow.material.opacity = Math.min(1, depth / 0.05)
-  hollow.material.color.set(cfg.snowColor)
+  hollow.material.color.set(cfg.snowColor).multiplyScalar(0.93)
   // shoulders follow the board about halfway; riding switch is the same stance seen from the other end
   let sh = boardRel % (Math.PI * 2)
   if (sh > Math.PI) sh -= Math.PI * 2
@@ -848,5 +896,5 @@ function frame(now) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg }
+if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg, hollow }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

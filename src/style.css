@@ -205,3 +205,35 @@ body.touch #paused:not([hidden]) ~ #hint { display: none; }
   body.touch #menu h1 { font-size: 28px; }
   body.touch .menu-shell header p { display: none; }
 }
+
+/* ----- mini map ----- */
+#mini { position: absolute; right: 18px; top: 112px; width: 220px; height: 244px; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; border: 1px solid #ffffff40; background: rgba(10,18,32,.82); box-shadow: 0 6px 24px rgba(0,0,0,.35); pointer-events: auto; text-shadow: none; }
+#mini.big { width: min(460px, 42vw); height: min(520px, 70vh); }
+#mini-canvas { flex: 1; min-height: 0; cursor: crosshair; }
+#mini .leaflet-container { background: #dfe6ee; font: inherit; }
+#mini .leaflet-control-attribution { font-size: 8px; line-height: 1.3; padding: 0 3px; }
+#mini > button { position: absolute; top: 6px; z-index: 1000; width: 26px; height: 26px; padding: 0; border-radius: 6px; background: rgba(10,18,32,.78); font-size: 14px; line-height: 1; }
+#mini-size { right: 6px; }
+#mini-me { right: 36px; }
+#mini-foot { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; font-size: 11px; }
+#mini-info { flex: 1; }
+#mini-go { padding: 4px 8px; font-size: 11px; font-weight: 700; border-radius: 6px; white-space: nowrap; }
+.mini-me { width: 18px; height: 18px; background: #ff4d2e; clip-path: polygon(50% 0, 92% 100%, 50% 76%, 8% 100%); }
+body.touch #mini { right: auto; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 64px); width: 200px; height: 200px; z-index: 3; }
+body.touch #paused[hidden] ~ #mini { display: none; } /* no room for it under two thumbs: it is there when you pause */
+button.link { background: none; padding: 0; font-size: 12px; text-align: left; text-decoration: underline; opacity: .75; }
+
+/* ----- loading a mountain ----- */
+#loading { position: fixed; inset: 0; z-index: 950; display: grid; place-items: center; background: linear-gradient(180deg, #0a1526f2, #17304bf5); text-align: center; }
+#loading .inner { width: min(420px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#loading svg { width: 100%; overflow: visible; }
+#loading path { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.ridge-bg { stroke: #ffffff26; }
+.ridge { stroke: #fff; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .35s ease-out; filter: drop-shadow(0 0 8px #9fd0ff90); }
+#loading h2 { margin: 6px 0 0; font-size: 24px; }
+#loading b { font-size: 34px; font-variant-numeric: tabular-nums; }
+#loading p { margin: 0 0 10px; opacity: .75; }
+.flakes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.flakes i { position: absolute; top: -10px; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: flake 6s linear infinite; }
+@keyframes flake { to { transform: translate(40px, 105vh); } }
+@media (prefers-reduced-motion: reduce) { .flakes { display: none; } .ridge { transition: none; } }

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 // All models are generated in code: no external assets, no licensing questions, fully editable.
 
@@ -105,33 +105,32 @@ export function makePineGeometry() {
   return conifer({ height: 9.6, radius: 2.9, tiers: 14, lobes: 7, droop: 0.58, trunkR: 0.4, trunkH: 1.3, taper: 1.05, inner: [0.012, 0.03, 0.016], tip: [0.04, 0.085, 0.04], snow: 0.62, seed: 11 })
 }
 
-// Boulder: rounded, lumpy, with fracture planes, and snow resting on whatever faces up.
-export function makeRockGeometry() {
-  let g = new THREE.IcosahedronGeometry(1, 4)
+// Boulder: a lump split along flat planes, the way rock breaks, with crisp edges between the faces. Colour, cracks
+// and the snow on top come from the shader (rock.js). shape picks which way it broke.
+export function makeRockGeometry(shape = 0) {
+  const planes = []
+  for (let i = 0; i < 13; i++) {
+    const y = hash(i, shape + 1) * 1.7 - 0.75, a = hash(i, shape + 2) * Math.PI * 2, r = Math.sqrt(Math.max(0, 1 - y * y))
+    planes.push([Math.cos(a) * r, y, Math.sin(a) * r, 0.6 + 0.3 * hash(i, shape + 3)])
+  }
+  let g = new THREE.IcosahedronGeometry(1, 9)
   const p = g.attributes.position
+  const sx = 1.05 + 0.35 * hash(shape, 5), sy = 0.75 + 0.35 * hash(shape, 6)
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
-    let k = 1 + 0.2 * Math.sin(x * 2.9 + 1.3) * Math.sin(y * 2.5 + 0.4) * Math.sin(z * 3.2 + 2.1) + 0.07 * Math.sin(x * 7.1 + y * 5.3) * Math.sin(z * 6.4 - y * 4.2)
-    for (const [nx, ny, nz, d] of [[0.7, 0.5, 0.5, 0.78], [-0.6, 0.3, 0.74, 0.8], [0.2, 0.2, -0.96, 0.74], [-0.8, 0.55, -0.2, 0.83]]) {
-      const along = x * nx + y * ny + z * nz // slice a flat face where the sphere pokes through a plane
+    let k = 1.05
+    for (const [nx, ny, nz, d] of planes) {
+      const along = x * nx + y * ny + z * nz
       if (along * k > d) k = d / along
     }
-    p.setXYZ(i, x * k * 1.2, y * k * 0.82, z * k)
+    k *= 1 + 0.035 * Math.sin(x * 9 + shape) * Math.sin(y * 8 + 1) * Math.sin(z * 10 + 2) // worn, not machined
+    p.setXYZ(i, x * k * sx, y * k * sy, z * k)
   }
-  g = smoothed(g)
-  const pos = g.attributes.position, nor = g.attributes.normal
-  const col = new Float32Array(pos.count * 3)
-  const c = new THREE.Color()
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
-    const grain = 0.75 + 0.5 * hash(Math.round(x * 5 + z * 3), Math.round(y * 9)) // faint strata
-    const lichen = Math.sin(x * 4.1 + z * 2.2) * Math.sin(y * 5.3 + x) > 0.55 ? 0.82 : 1
-    c.setRGB(0.15, 0.145, 0.14).multiplyScalar(grain * lichen)
-    c.lerp(SNOW, smoothstep(0.35, 0.68, nor.getY(i) + 0.12 * Math.sin(x * 6 + z * 5)) * smoothstep(-0.25, 0.15, y))
-    col.set([c.r, c.g, c.b], i * 3)
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
-  g.translate(0, 0.35, 0)
+  g.deleteAttribute('uv')
+  g.deleteAttribute('normal')
+  g = toCreasedNormals(mergeVertices(g, 1e-4), 0.42)
+  paint(g, (c) => c.setRGB(1, 1, 1))
+  g.translate(0, 0.3, 0)
   return g
 }
 
@@ -227,16 +226,17 @@ export function makeBoard(boardMat, accentMat) {
 // unit deep (scale y to the depth), floor at y = 0, fading out into the slope around it.
 export function makeHollowGeometry(N = 72) {
   const rings = [ // distance out from the board's edge, height, brightness, opacity
-    [-0.14, 0, 0.6, 1], [0.015, 0, 0.62, 1], [0.05, 0.4, 0.76, 1], [0.1, 0.85, 0.92, 1],
-    [0.17, 1.08, 1, 1], [0.27, 1.04, 1, 0.75], [0.46, 0.98, 1, 0],
+    [-0.15, 0, 0.6, 1], [0.015, 0, 0.62, 1], [0.05, 0.4, 0.76, 1], [0.1, 0.85, 0.92, 1],
+    [0.17, 1.04, 1, 0.9], [0.27, 1.02, 1, 0.5], [0.46, 1.01, 1, 0],
   ]
-  const half = 0.62, r = 0.15, pos = [], col = [], idx = []
+  const half = 0.62, r = 0.15, pos = [], col = [], idx = [], out = []
   rings.forEach(([d, h, c, a], k) => {
     for (let i = 0; i <= N; i++) {
       const t = (i / N) * Math.PI * 2, nx = Math.cos(t), nz = Math.sin(t)
-      const wob = k > 1 ? Math.sin(t * 5 + 1) * 0.35 + Math.sin(t * 11) * 0.25 : 0 // snow does not break in a perfect line
+      const wob = k > 1 && k < 4 ? Math.sin(t * 5 + 1) * 0.35 + Math.sin(t * 11) * 0.25 : 0 // snow does not break in a perfect line
       const o = r + d * (1 + 0.3 * wob)
       pos.push(nx * o, h * (1 + 0.08 * wob), nz * o + half * Math.max(-1, Math.min(1, nz * 3)))
+      out.push(nx, nz)
       col.push(c * (0.94 + 0.06 * c), c * (0.97 + 0.03 * c), c + (1 - c) * 0.12, a) // shade in the hollow is blue
     }
   })
@@ -245,9 +245,15 @@ export function makeHollowGeometry(N = 72) {
       const a = k * (N + 1) + i, b = a + N + 1
       idx.push(a, a + 1, b, a + 1, b + 1, b)
     }
+  // the innermost ring is folded flat along the middle; sewn across, it opens into the floor when the trail is drawn out sideways
+  for (let i = -N / 4; i < N / 4; i++) {
+    const at = (k) => (k + N) % N, over = (k) => at(N / 2 - k) // and the point across the board from it
+    idx.push(at(i), over(i), at(i + 1), at(i + 1), over(i), over(i + 1))
+  }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4))
+  g.setAttribute('aOut', new THREE.Float32BufferAttribute(out, 2)) // which way each point faces: the ones facing back are drawn out into the trail
   g.setIndex(idx)
   g.computeVertexNormals()
   return g

@@ -926,3 +926,104 @@ describe('corks and the second set of grabs', () => {
     expect(flexAt(0.5, 1, 0)).toBe(flexAt(-0.5, 1, 0))
   })
 })
+
+import { deflateSync } from 'node:zlib'
+import { decodePng } from '../src/png.js'
+import { despike } from '../src/dem.js'
+import { naturalAt, inParkZone, settlePile } from '../src/features.js'
+import { clearSpot } from '../src/physics.js'
+import { treeHit, rockHit } from '../src/terrain.js'
+
+describe('elevation is read exactly', () => {
+  // a tiny RGB PNG using every row filter
+  const png = (w, h, px) => {
+    const row = w * 3, raw = Buffer.alloc((row + 1) * h)
+    for (let y = 0; y < h; y++) {
+      const f = y % 5
+      raw[y * (row + 1)] = f
+      for (let i = 0; i < row; i++) {
+        const at = (yy, ii) => (yy < 0 || ii < 0 ? 0 : px[yy * row + ii])
+        const l = at(y, i - 3), u = at(y - 1, i), c = i < 3 ? 0 : at(y - 1, i - 3)
+        const q = l + u - c, da = Math.abs(q - l), db = Math.abs(q - u), dc = Math.abs(q - c)
+        const p = [0, l, u, (l + u) >> 1, da <= db && da <= dc ? l : db <= dc ? u : c][f]
+        raw[y * (row + 1) + 1 + i] = px[y * row + i] - p
+      }
+    }
+    const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length); b.write(t, 4, 'latin1'); d.copy(b, 8); return b }
+    const head = Buffer.alloc(13); head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+  }
+  it('decodes every pixel of a PNG, whichever way its rows are packed', async () => {
+    const px = Uint8Array.from({ length: 9 * 10 * 3 }, (_, i) => (i * 73 + (i >> 3) * 31) & 255)
+    const out = await decodePng(png(9, 10, px))
+    expect([out.width, out.height, out.bpp]).toEqual([9, 10, 3])
+    expect(Array.from(out.data)).toEqual(Array.from(px))
+    await expect(decodePng(new Uint8Array(50))).rejects.toThrow()
+  })
+  it('takes out a 256 m tower or pit and leaves a steep mountain alone', () => {
+    const n = 32, real = Float32Array.from({ length: n * n }, (_, i) => 3000 - 26 * Math.hypot((i % n) - 16, Math.floor(i / n) - 16))
+    const d = real.slice()
+    d[10 * n + 12] += 256
+    d[20 * n + 5] -= 256
+    d[0] += 256
+    expect(despike(d, n)).toBe(3)
+    for (let i = 0; i < d.length; i++) expect(Math.abs(d[i] - real[i])).toBeLessThan(40)
+    expect(despike(real, n)).toBe(0)
+  })
+})
+
+describe('nothing sticks out of the mountain', () => {
+  it('lakes sit into a steep face instead of standing out of it, and the park has no wild features in it', () => {
+    const N = 12, R = 16
+    let worst = 0, lakes = 0
+    for (const seed of [1, 3, 7]) {
+      const c = { ...DEFAULTS, seed }
+      const proud = (x, z) => {
+        let m = 0
+        for (let i = 0; i < N; i++) m += heightAt(x + Math.cos((i / N) * 6.2832) * R, z + Math.sin((i / N) * 6.2832) * R, c)
+        return heightAt(x, z, c) - m / N
+      }
+      for (let ix = -4; ix < 4; ix++) for (let iz = -20; iz < 0; iz++) {
+        const f = naturalInCell(ix, iz, c)
+        if (!f) continue
+        expect(inParkZone(f.cx, f.cz)).toBe(false)
+        if (f.type !== 'lake' && f.type !== 'couloir') continue
+        lakes++
+        for (let a = -28; a <= 28; a += 7) for (let b = -28; b <= 28; b += 7) worst = Math.max(worst, proud(f.cx + a, f.cz + b))
+      }
+    }
+    expect(lakes).toBeGreaterThan(5)
+    expect(worst).toBeLessThan(10) // was over 20
+  })
+  it('overlapping piles of snow stop growing at about head height', () => {
+    expect(settlePile(1.5)).toBe(1.5)
+    expect(settlePile(9)).toBeLessThan(3.3)
+    expect(settlePile(4)).toBeGreaterThan(settlePile(3))
+  })
+})
+
+describe('mini map drops and slower butters', () => {
+  const c = { ...DEFAULTS, treeDensity: 0.8 }
+  it('starts you where you picked, clear of trees and rocks, facing down', () => {
+    for (let i = 0; i < 30; i++) {
+      const s = clearSpot(40 + i * 17, -300 - i * 23, c)
+      expect(treeHit(s.x, s.z, 1.5, c) || rockHit(s.x, s.z, 1.5, c)).toBeNull()
+      expect(Math.hypot(s.x - 40 - i * 17, s.z + 300 + i * 23)).toBeLessThan(21)
+    }
+    const p = createPlayer(c, { x: 50, z: -400 })
+    expect([p.x, p.z, p.y]).toEqual([50, -400, heightAt(50, -400, c)])
+    const g = gradAt(50, -400, c)
+    expect(p.vx * g.gx + p.vz * g.gz).toBeLessThan(0)
+  })
+  it('a butter costs you speed, more in powder', () => {
+    const lose = (conditions, spin) => {
+      const cc = { ...DEFAULTS, slope: 0, bumpiness: 0, cliffs: 0, features: 0, park: 0, pillows: 0, treeDensity: 0, balance: 0, conditions }
+      const p = createPlayer(cc)
+      p.vx = 0; p.vz = -14
+      for (let i = 0; i < 32; i++) stepPlayer(p, { spinR: spin }, cc, 1 / 60)
+      return 14 - Math.hypot(p.vx, p.vz)
+    }
+    expect(lose('packed', true)).toBeGreaterThan(lose('packed', false) + 4)
+    expect(lose('powder', true)).toBeGreaterThan(lose('packed', true))
+  })
+})

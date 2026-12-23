@@ -1,5 +1,8 @@
 // Real-world elevation: AWS "Terrarium" terrain tiles (public, no key, CORS-enabled).
 // Only tile coordinates are requested. No identity, no cookies, nothing stored remotely.
+import { tileBlob } from './tiles.js'
+import { decodePng } from './png.js'
+
 export const TILE_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`
 
 export function lonLatToTile(lon, lat, z) {
@@ -26,20 +29,46 @@ export const decodeTerrarium = (r, g, b) => r * 256 + g + b / 256 - 32768
 // Rough tree line (metres) by latitude. Approximation only; used for forest/rock placement.
 export const treelineAt = (lat) => Math.max(300, 2000 + (60 - Math.abs(lat)) * 40)
 
-function loadTile(z, x, y) {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => {
-      const c = document.createElement('canvas')
-      c.width = c.height = 256
-      const cx = c.getContext('2d', { willReadFrequently: true })
-      cx.drawImage(img, 0, 0)
-      resolve(cx.getImageData(0, 0, 256, 256).data)
+// Pixels of one tile: { data, bpp }. Decoded from the file itself (see png.js); the canvas is only a last resort.
+async function loadTile(z, x, y) {
+  const blob = await tileBlob(TILE_URL(z, x, y))
+  try {
+    return await decodePng(await blob.arrayBuffer())
+  } catch {
+    const bm = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+    const c = document.createElement('canvas')
+    c.width = c.height = 256
+    const cx = c.getContext('2d', { willReadFrequently: true })
+    cx.drawImage(bm, 0, 0)
+    return { data: cx.getImageData(0, 0, 256, 256).data, bpp: 4 }
+  }
+}
+
+// Takes out single bad pixels: anything standing far above or below every neighbour's middle value. Real summits
+// are never this sharp (the steepest true pixel in the tiles is a few tens of metres from its neighbours).
+export function despike(data, size, limit = 60) {
+  let fixed = 0
+  const n = new Float32Array(8)
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x, h = data[i]
+      const l = data[x ? i - 1 : i + 1], r = data[x < size - 1 ? i + 1 : i - 1]
+      if (Math.abs(h - (l + r) / 2) < limit) continue
+      let k = 0
+      for (let b = -1; b <= 1; b++)
+        for (let a = -1; a <= 1; a++) {
+          if (!a && !b) continue
+          const yy = Math.min(size - 1, Math.max(0, y + b)), xx = Math.min(size - 1, Math.max(0, x + a))
+          n[k++] = data[yy * size + xx]
+        }
+      n.sort()
+      const mid = (n[3] + n[4]) / 2
+      if (Math.abs(h - mid) > limit) {
+        data[i] = mid
+        fixed++
+      }
     }
-    img.onerror = () => reject(new Error(`elevation tile ${z}/${x}/${y} failed to load`))
-    img.src = TILE_URL(z, x, y)
-  })
+  return fixed
 }
 
 // Builds a (2r+1)^2-tile mosaic centred on the pick. World origin (0,0) = the pick; +x east, +z south.
@@ -60,18 +89,20 @@ export async function loadDem(lon, lat, { z = 13, radius = 1, onProgress = () =>
   for (let j = 0; j < tiles; j++)
     for (let i = 0; i < tiles; i++)
       jobs.push(
-        cachedTile(wrapTileX(tx - radius + i, z), clampTileY(ty - radius + j, z)).then((px) => {
+        cachedTile(wrapTileX(tx - radius + i, z), clampTileY(ty - radius + j, z)).then(({ data: px, bpp }) => {
           for (let y = 0; y < 256; y++)
             for (let x = 0; x < 256; x++) {
-              const k = (y * 256 + x) * 4
+              const k = (y * 256 + x) * bpp
               data[(j * 256 + y) * size + i * 256 + x] = decodeTerrarium(px[k], px[k + 1], px[k + 2])
             }
           onProgress(++done / jobs.length)
         })
       )
   await Promise.all(jobs)
+  despike(data, size)
   return {
-    data, size, res: metersPerPixel(lat, z), lat, lon,
+    data, size, res: metersPerPixel(lat, z), lat, lon, z,
+    gx: t.x * 256, gy: t.y * 256, // pick position on the whole web map, in pixels at zoom z
     px0: (t.x - (tx - radius)) * 256, // pick position inside the mosaic, in pixels
     pz0: (t.y - (ty - radius)) * 256,
     treeline: treelineAt(lat),

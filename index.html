@@ -22,6 +22,12 @@
       <div id="balance" aria-hidden="true"><i id="balance-dot"></i><span class="keys">Balance · A/D to hold a press, edge or tuck at speed</span><span class="thumbs">Balance · steer against the drift</span></div>
       <div id="vignette"></div>
       <div id="hint" class="hint"><span class="thumbs">Left thumb: steer, push up to tuck, pull down to brake<br />Hold Jump to crouch, let go to pop. In the air, hold it to grab</span><span class="keys">A/D steer · W tuck (hold on a flat to push) · Z/X hockey stop · F step off and walk (stopped) · Hold Space to crouch, release to pop · air: Q/E spin, W/S flip, hold Space to grab · ground: Q/E butter (hold balance with A/D) · P pause · C hold: look back · G map · R restart · M mute · O settings · gamepad supported</span></div>
+      <div id="mini" hidden>
+        <div id="mini-canvas"></div>
+        <button id="mini-size" title="Bigger or smaller (N)" aria-label="Resize the mini map">⤢</button>
+        <button id="mini-me" title="Back to me" aria-label="Centre on me">◎</button>
+        <div id="mini-foot"><span id="mini-info"></span><button id="mini-go" hidden>Drop in here</button></div>
+      </div>
       <div id="touch" hidden>
         <div id="stick-zone"><div id="stick"><i></i></div></div>
         <button id="touch-pause" aria-label="Pause">II</button>
@@ -68,13 +74,13 @@
                 <li>Air: <kbd>Q</kbd><kbd>E</kbd> spin, <kbd>W</kbd><kbd>S</kbd> flip, hold <kbd>Space</kbd> to grab (+<kbd>A</kbd><kbd>D</kbd><kbd>W</kbd><kbd>S</kbd> picks Indy, Melon, Mute, Nose, Tail, Japan, Method, Stalefish, Roast Beef). Let go and hold <kbd>Space</kbd> again for nine more: Truck Driver, Seatbelt, Crail, Rocket Air, Bloody Dracula, Taipan, Nuclear, Chicken Salad, Canadian Bacon</li>
                 <li>Cork: crouch with <kbd>Space</kbd> while holding <kbd>W</kbd>+<kbd>A</kbd> or <kbd>W</kbd>+<kbd>D</kbd>, let go of <kbd>Space</kbd>. Keep the keys down on big air for a double</li>
                 <li>Ground: <kbd>Q</kbd><kbd>E</kbd> butter (let go half way round to ride switch; landing a 180 does the same) &nbsp; Rails: land aligned (50-50) or sideways (boardslide)</li>
-                <li><kbd>C</kbd> look back &nbsp; <kbd>G</kbd> map &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>O</kbd> settings</li>
+                <li><kbd>C</kbd> look back &nbsp; <kbd>G</kbd> map &nbsp; <kbd>N</kbd> mini map size (click it to pick where to ride) &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>O</kbd> settings</li>
                 <li>Gamepad works too.</li>
               </ul>
             </details>
           </section>
         </div>
-        <small>Privacy: no accounts, no tracking. The only network use is the optional world map (map tiles from opentopomap.org, elevation from AWS Open Data). Sounds are synthesized, never recorded. Settings and best score stay in your browser.</small>
+        <small>Privacy: no accounts, no tracking. The only network use is the optional world map (map tiles from opentopomap.org, elevation from AWS Open Data), and tiles you have viewed are kept on this device until you clear them. Sounds are synthesized, never recorded. Settings and best score stay in your browser.</small>
       </div>
     </div>
 
@@ -91,7 +97,7 @@
       <div id="map-consent" class="card">
         <h1>Immortal Powder</h1>
         <h2>Pick any mountain on Earth</h2>
-        <p>Opening the map downloads map tiles from <b>opentopomap.org</b> and elevation tiles from <b>AWS Open Data</b>. Those servers see which area you view (like any web map). Nothing else is sent: no account, no analytics.</p>
+        <p>Opening the map downloads map tiles from <b>opentopomap.org</b> and elevation tiles from <b>AWS Open Data</b>. Those servers see which area you view (like any web map). Nothing else is sent: no account, no analytics. Tiles you view are saved on this device so they open faster and work offline; you can clear them any time or turn saving off in Settings.</p>
         <button id="map-consent-ok" class="primary">Load the map</button>
         <button id="map-cancel" class="alt">Play offline (generated mountain)</button>
       </div>
@@ -114,11 +120,26 @@
           </div>
           <span id="map-status">Pick a pin, or anywhere on the map.</span>
           <progress id="map-bar" max="1" value="0" hidden></progress>
+          <button id="map-saved" class="link" hidden></button>
           <button id="map-cancel2" class="alt">Back</button>
         </aside>
         <div id="map-canvas"></div>
       </div>
     </section>
+
+    <div id="loading" hidden role="status">
+      <div class="flakes" aria-hidden="true"></div>
+      <div class="inner">
+        <svg viewBox="0 0 400 150" aria-hidden="true">
+          <path class="ridge-bg" d="M4 142 L58 96 L82 110 L132 48 L152 70 L196 14 L226 56 L246 42 L292 100 L318 82 L396 142" />
+          <path class="ridge" pathLength="1" d="M4 142 L58 96 L82 110 L132 48 L152 70 L196 14 L226 56 L246 42 L292 100 L318 82 L396 142" />
+        </svg>
+        <h2></h2>
+        <b>0%</b>
+        <p></p>
+        <button class="alt">Cancel</button>
+      </div>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>
