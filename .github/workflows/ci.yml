@@ -31,7 +31,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - id: meta
-        uses: dependabot/fetch-metadata@v2
+        uses: dependabot/fetch-metadata@v3
       - if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
         run: |
           gh pr merge "${{ github.event.pull_request.number }}" --squash --match-head-commit "${{ github.event.pull_request.head.sha }}"
