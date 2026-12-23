@@ -210,6 +210,36 @@ export function makeBoard(boardMat, accentMat) {
   return g
 }
 
+// The hollow the board presses into soft snow: floor, walls and a soft rim around the outline of the board. One
+// unit deep (scale y to the depth), floor at y = 0, fading out into the slope around it.
+export function makeHollowGeometry(N = 72) {
+  const rings = [ // distance out from the board's edge, height, brightness, opacity
+    [-0.14, 0, 0.6, 1], [0.015, 0, 0.62, 1], [0.05, 0.4, 0.76, 1], [0.1, 0.85, 0.92, 1],
+    [0.17, 1.08, 1, 1], [0.27, 1.04, 1, 0.75], [0.46, 0.98, 1, 0],
+  ]
+  const half = 0.62, r = 0.15, pos = [], col = [], idx = []
+  rings.forEach(([d, h, c, a], k) => {
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI * 2, nx = Math.cos(t), nz = Math.sin(t)
+      const wob = k > 1 ? Math.sin(t * 5 + 1) * 0.35 + Math.sin(t * 11) * 0.25 : 0 // snow does not break in a perfect line
+      const o = r + d * (1 + 0.3 * wob)
+      pos.push(nx * o, h * (1 + 0.08 * wob), nz * o + half * Math.max(-1, Math.min(1, nz * 3)))
+      col.push(c * (0.94 + 0.06 * c), c * (0.97 + 0.03 * c), c + (1 - c) * 0.12, a) // shade in the hollow is blue
+    }
+  })
+  for (let k = 0; k < rings.length - 1; k++)
+    for (let i = 0; i < N; i++) {
+      const a = k * (N + 1) + i, b = a + N + 1
+      idx.push(a, a + 1, b, a + 1, b + 1, b)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
 // What you see in first person: board, boots in their bindings, and gloved hands.
 export function makeFirstPersonRig(boardMat, accentMat) {
   const rig = new THREE.Group()

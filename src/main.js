@@ -13,7 +13,7 @@ import { FarTerrain } from './far.js'
 import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './dem.js'
-import { makeFirstPersonRig } from './models.js'
+import { makeFirstPersonRig, makeHollowGeometry } from './models.js'
 import { Sky } from './sky.js'
 import { skyAt, lightDir, clock } from './daynight.js'
 import { readPad, rumble } from './gamepad.js'
@@ -77,12 +77,15 @@ const flexing = (sh) => {
         transformed.y += uFlex * bz * bz * 0.2 + abs(uPress) * lifted * lifted * 0.42;
       }`)
 }
-const UP = new THREE.Vector3(0, 1, 0)
-const sinkPlane = new THREE.Plane(UP.clone(), 100)
-renderer.localClippingEnabled = true
+// In soft snow the board sits down in a hollow it has pressed for itself. It turns with the board but does not roll with it.
+const hollow = new THREE.Mesh(makeHollowGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.9, side: THREE.DoubleSide }))
+hollow.material.onBeforeCompile = inFront
+hollow.frustumCulled = false
+hollow.receiveShadow = true
+hollow.renderOrder = 5 // over the tracks and the slope
+camera.add(hollow)
 for (const g of [rig, hands]) g.traverse((o) => {
   if (!o.isMesh) return
-  for (const m of [].concat(o.material)) m.clippingPlanes = [sinkPlane]
   o.castShadow = false
   o.frustumCulled = false
   for (const m of [].concat(o.material)) m.onBeforeCompile = m === boardMat || m === accentMat ? flexing : inFront
@@ -116,7 +119,7 @@ let nextMilestone = 500
 const keys = new Set()
 let jumpPressed = false
 let walkPressed = false
-let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0, boardEdge = 0, walkAmt = 0
+let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0, boardEdge = 0, walkAmt = 0, stance = 1
 
 // Crisp shadows over a wide area are a big share of the cost, so each graphics level sets its own.
 function setShadows({ shadow, shadowSpan: s }) {
@@ -262,6 +265,8 @@ function handle(ev) {
     combo = r.combo
     bank(r.points)
     flash(`${r.name}  +${r.points}`)
+  } else if (ev.type === 'fakie') {
+    neck -= Math.PI // the heading swapped ends: the head turns round to it instead of the view jumping
   } else if (ev.type === 'catch') {
     shake = Math.max(shake, 0.4)
     sound.thump(0.5)
@@ -711,7 +716,7 @@ function frame(now) {
     camera.position.set(p.x + Math.sin(a) * 15, p.y + 5.2 + Math.sin(t * 0.2) * 0.8, p.z + Math.cos(a) * 15)
     camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z, cfg) + 2.5) // on a steep face the orbit would dip into the slope
     camera.lookAt(p.x, p.y + 1.3, p.z)
-    rig.visible = hands.visible = false
+    rig.visible = hands.visible = hollow.visible = false
     post.render(glare)
     return
   }
@@ -742,13 +747,14 @@ function frame(now) {
   const stopAmt = p.grounded ? p.stop : 0
   // the board rolls onto its edge: the inside edge in a carve (more the faster you go), the uphill edge in a stop
   const edgeT = p.grounded ? -p.edge * 0.55 * Math.min(1, 0.25 + speedNow / 12) * (1 - Math.abs(stopAmt)) - stopAmt * 0.5 : 0
+  stance += ((p.switch ? -1 : 1) - stance) * Math.min(1, 14 * dt) // riding switch the board rolls the other way in its own frame
   boardEdge += (edgeT - boardEdge) * Math.min(1, 12 * dt)
   shake = Math.max(0, shake - dt * 2)
   // Head and neck. You stand sideways and look where you are going, so the view holds on the line of travel
   // while the board turns underneath (butters, spins). The neck and shoulders only twist so far: once the
   // chest is turned well away from the view, the head has to whip round, which is the blind part of a spin.
   const NECK = 2.6
-  const bodyOff = (p.grounded ? p.butter : p.spin) + p.yawOff
+  const bodyOff = (p.switch ? Math.PI : 0) + (p.grounded ? p.butter : p.spin) + p.yawOff
   let chest = (bodyOff + Math.PI / 2) % (Math.PI * 2)
   if (chest > Math.PI) chest -= Math.PI * 2
   else if (chest < -Math.PI) chest += Math.PI * 2
@@ -774,7 +780,7 @@ function frame(now) {
     camera.position.y = Math.max(camera.position.y, heightAt(cx, cz, cfg) + 0.6, Math.min(ahead, camera.position.y + 0.5))
   }
   boardFlex.uFlex.value = Math.max(-0.6, Math.min(1.4, p.flex))
-  boardFlex.uPress.value = p.press
+  boardFlex.uPress.value = p.press * stance
   // balance meter: only there when it matters
   const showBal = state === 'playing' && p.grounded && (Math.abs(p.bal) > 0.12 || p.butter !== 0)
   el.bal.classList.toggle('show', showBal)
@@ -786,12 +792,7 @@ function frame(now) {
   hands.position.set(grabSide * 0.18 * grabAmt, -0.5 * grabAmt, -0.45 * grabAmt)
   rig.position.y = -EYE + 0.2 + grabAmt * 0.25
   rig.rotation.x = grabAmt * 0.2 + p.press * 0.1
-  rig.rotation.z = -p.bal * 0.12 + boardEdge
-  // Sunk in powder, the snow closes over the board: everything below the snow line is cut away, so at a
-  // standstill in deep snow you see your boots and no board. (The rig hangs from the camera, which has already
-  // dropped by the same depth.)
-  camera.updateMatrixWorld()
-  sinkPlane.set(UP, walkAmt > 0.02 ? 100 : -(rig.position.y - 0.05 + sink * 0.42)).applyMatrix4(camera.matrixWorld)
+  rig.rotation.z = (-p.bal * 0.12 + boardEdge) * stance
   rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
   rig.rotation.y = -boardRel - stopAmt * STOP_YAW + (p.grounded ? -p.steerVis * 0.25 * (1 - Math.abs(stopAmt)) : 0)
@@ -801,6 +802,13 @@ function frame(now) {
     rig.position.set(0.62 * w, rig.position.y * (1 - w) + (-0.5 + bob) * w, -2.1 + 1.15 * w)
     rig.rotation.set(rig.rotation.x * (1 - w) + (1.25 + sw) * w, rig.rotation.y * (1 - w) + 0.2 * w, rig.rotation.z * (1 - w) + 0.12 * w)
   } else rig.position.set(0, rig.position.y, -2.1)
+  const depth = sink * 0.42
+  hollow.visible = rig.visible && p.grounded && walkAmt < 0.02 && depth > 0.012
+  hollow.position.set(rig.position.x, rig.position.y - 0.035, rig.position.z)
+  hollow.rotation.y = rig.rotation.y
+  hollow.scale.y = depth + 0.035
+  hollow.material.opacity = Math.min(1, depth / 0.05)
+  hollow.material.color.set(cfg.snowColor)
   // shoulders follow the board about halfway; riding switch is the same stance seen from the other end
   let sh = boardRel % (Math.PI * 2)
   if (sh > Math.PI) sh -= Math.PI * 2

@@ -124,10 +124,14 @@ way a snowboarder actually stops: a wall of snow ahead, a board-wide swath behin
 steep face. Ice gives the edge less to bite. (S, the gamepad brake and the phone stick stop on the side I am leaning.)
 
 ## 40. Actually sink into the powder
-As a rider I want to settle down into deep snow when I slow or stop (the board disappears under it, only my boots
-show), float back up as speed makes the board plane, punch in on soft landings, and feel it hold me back.
+As a rider I want to settle down into deep snow when I slow or stop (the board stays in view, sitting down in a
+hollow it has pressed, never covered over), float back up as speed makes the board plane, punch in on soft landings, and feel it hold me back.
 
 ## 41. Walk out of a flat spot
 As a rider stuck on a flat or in a hollow I want to step off the board (F when stopped), walk with it under my arm
 (W/S walk, A/D turn, slower in deep snow and uphill, not up walls or through trees) and strap back in where I
 choose. A button does the same on a phone, X on a gamepad.
+
+## 42. Ride switch
+As a rider I want to ride backwards: land a 180 or let go of a butter half way round and the board stays that way, the
+tail leading, until I turn it back myself. If I roll back down a bank I ride out of it switch. (`settleStance` in `physics.js`)

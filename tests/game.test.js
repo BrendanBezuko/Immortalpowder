@@ -288,11 +288,11 @@ describe('tracks', () => {
   })
 })
 
-import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry } from '../src/models.js'
+import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry, makeHollowGeometry } from '../src/models.js'
 
 describe('models', () => {
   it('every generated geometry is valid (a null geometry crashes the renderer)', () => {
-    for (const make of [makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry]) {
+    for (const make of [makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry, makeHollowGeometry]) {
       const g = make()
       expect(g, make.name).toBeTruthy()
       expect(g.attributes.position.count, make.name).toBeGreaterThan(30)
@@ -780,5 +780,63 @@ describe('sinking into powder and walking out', () => {
     stepPlayer(w, { walkPressed: true }, wall, 1 / 60)
     for (let i = 0; i < 120; i++) stepPlayer(w, { tuck: true }, wall, 1 / 60)
     expect(w.z).toBeLessThan(0.01)
+  })
+})
+
+describe('riding switch', () => {
+  const c = { ...DEFAULTS, slope: 0.3, bumpiness: 0, cliffs: 0, features: 0, park: 0, pillows: 0, treeDensity: 0, balance: 0, conditions: 'packed' }
+  const land = (spin, sw = false) => {
+    const p = createPlayer(c)
+    Object.assign(p, { grounded: false, switch: sw, spin, vx: 0, vz: -12, vy: -8, y: p.y + 0.01 })
+    stepPlayer(p, none, c, 1 / 60)
+    expect(p.grounded).toBe(true)
+    return p
+  }
+  it('a 180 lands switch, either way round, and stays there; a 360 does not', () => {
+    for (const s of [1, -1]) {
+      const p = land(s * Math.PI)
+      expect(p.switch).toBe(true)
+      expect(Math.abs(p.yawOff)).toBeLessThan(0.05) // nothing left to swing back
+      for (let i = 0; i < 180; i++) stepPlayer(p, none, c, 1 / 60)
+      expect(p.switch).toBe(true)
+      expect(p.vz).toBeLessThan(-5)
+    }
+    expect(land(Math.PI * 2).switch).toBe(false)
+    expect(land(Math.PI, true).switch).toBe(false) // a 180 out of switch comes back to regular
+    expect(land(0, true).switch).toBe(true)
+  })
+  it('a butter let go half way round leaves you switch, a small one does not', () => {
+    const butter = (steps) => {
+      const p = createPlayer(c)
+      p.vx = 0; p.vz = -12
+      for (let i = 0; i < steps; i++) stepPlayer(p, { spinR: true }, c, 1 / 60)
+      stepPlayer(p, none, c, 1 / 60)
+      return p.switch
+    }
+    expect(butter(34)).toBe(true)
+    expect(butter(8)).toBe(false)
+  })
+  it('steers the same way riding switch', () => {
+    const p = land(0, true)
+    const h = p.h
+    for (let i = 0; i < 40; i++) stepPlayer(p, { right: true }, c, 1 / 60)
+    expect(p.h).toBeGreaterThan(h + 0.1)
+  })
+  it('rolling back down a bank tail first turns into riding switch, without turning the board or losing speed', () => {
+    const p = createPlayer(c)
+    p.h = Math.PI; p.vx = 0; p.vz = -3 // facing uphill, sliding down
+    let swaps = 0
+    for (let i = 0; i < 120; i++) swaps += stepPlayer(p, none, c, 1 / 60).filter((e) => e.type === 'fakie').length
+    expect(swaps).toBe(1)
+    expect(p.switch).toBe(true)
+    expect(Math.cos(p.h)).toBeGreaterThan(0.95)
+    expect(p.vz).toBeLessThan(-3)
+  })
+  it('strapping back in starts you regular', () => {
+    const p = createPlayer(c)
+    Object.assign(p, { switch: true, vx: 0, vz: 0 })
+    stepPlayer(p, { walkPressed: true }, c, 1 / 60)
+    stepPlayer(p, { walkPressed: true }, c, 1 / 60)
+    expect(p.switch).toBe(false)
   })
 })

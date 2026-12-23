@@ -26,7 +26,8 @@ function basePlayerState(cfg) {
   return {
     x: 0, z: 0, y: heightAt(0, 0, cfg),
     vx: 0, vz: -2, vy: 0,
-    h: 0, // board heading; forward = (sin h, -cos h)
+    h: 0, // heading you ride and steer by; forward = (sin h, -cos h)
+    switch: false, // riding switch: the tail leads, the board points the other way from h
     grounded: true,
     edge: 0, // -1..1 board roll: sign = turn direction, magnitude = how hard it is on its edge
     spin: 0, flip: 0, flipOff: 0, yawOff: 0, butter: 0, charge: 0, landDip: 0,
@@ -54,6 +55,15 @@ export const SINK_MAX = 0.6 // metres: how deep bottomless powder lets you settl
 export const WALK_ENTER = 4 // m/s: you can only step off the board when you are barely moving
 export const WALK_SPEED = 3 // m/s on firm level snow
 export const SKATE_MAX = 4.5 // m/s: above this you are riding, not pushing
+
+// Which end leads after a spin. rel: where the nose points relative to the heading. Past sideways the tail leads
+// and you ride on switch; only what is left over (yawOff) eases out, so the board never swings itself back round.
+function settleStance(p, rel) {
+  const r = wrapPi(rel)
+  p.switch = Math.abs(r) > Math.PI / 2
+  p.yawOff = p.switch ? wrapPi(r - Math.PI) : r
+}
+const stanceYaw = (p) => (p.switch ? Math.PI : 0)
 
 export function stepPlayer(p, input, cfg, dt) {
   const events = []
@@ -173,12 +183,20 @@ export function stepPlayer(p, input, cfg, dt) {
     } else if (p.butter !== 0) {
       const half = Math.round(p.butter / Math.PI)
       if (half !== 0 && speed > 2) events.push({ type: 'butter', half: Math.abs(half) })
-      p.yawOff += wrapPi(p.butter)
+      settleStance(p, stanceYaw(p) + p.yawOff + p.butter)
       p.butter = 0
     }
 
     p.vx = fx * fwd + rx * lat
     p.vz = fz * fwd + rz * lat
+
+    // rolling back down tail first (a stall on a bank, a landing up a wall): the board stays as it is and you look
+    // over the other shoulder and ride on, the other end leading
+    if (fwd < -2 && -fwd > Math.abs(lat) && !stopIn && Math.abs(p.stop) < 0.2 && p.butter === 0 && p.crashT <= 0) {
+      p.h = wrapPi(p.h + Math.PI)
+      p.switch = !p.switch
+      events.push({ type: 'fakie' })
+    }
 
     const pressing = p.butter !== 0
     p.press += ((pressing ? Math.sign(p.butter) : 0) - p.press) * Math.min(1, 9 * dt)
@@ -286,7 +304,7 @@ export function stepPlayer(p, input, cfg, dt) {
       }
       const oldH = p.h
       if (Math.hypot(p.vx, p.vz) > 2) p.h = Math.atan2(p.vx, -p.vz)
-      p.yawOff = wrapPi(oldH + p.spin - p.h)
+      settleStance(p, oldH + stanceYaw(p) + p.spin - p.h)
       p.flipOff = wrapPi(p.flip)
       if (!clean) {
         p.vx *= 0.3; p.vz *= 0.3
@@ -343,7 +361,7 @@ function stepWalk(p, input, cfg, dt, events) {
   p.grounded = true
   p.walkT += sp * dt
   if (input.walkPressed) {
-    Object.assign(p, { walking: false, vx: 0, vz: 0, gvy: null })
+    Object.assign(p, { walking: false, switch: false, yawOff: 0, vx: 0, vz: 0, gvy: null })
     events.push({ type: 'walk', on: false })
   }
 }
@@ -465,7 +483,7 @@ function stepGrind(p, input, cfg, dt, events) {
     p.grounded = false
     p.vy = input.jumpPressed ? 5.5 : 1.2
     if (Math.hypot(p.vx, p.vz) > 1) p.h = Math.atan2(p.vx, -p.vz)
-    p.yawOff = wrapPi(oldH + p.spin - p.h)
+    settleStance(p, oldH + stanceYaw(p) + p.spin - p.h)
     p.spin = 0
     p.flip = 0
     p.airTime = 0
