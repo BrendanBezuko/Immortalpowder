@@ -136,3 +136,14 @@ edge in a stop, and the view leans further into turns.
 **Alternatives:** Rotating the heading itself into the stop (rejected: you would lose your line and the camera
 would swing 90°).
 **Decided by:** Owner request, design by Claude.
+
+### 2026-12-22 — Powder sink in the physics, walk mode on F
+**Decision:** `p.sinkD` (metres, up to 0.6) is part of the rider state: it follows snow softness and falls to zero
+as speed approaches 47 km/h, jumps on soft landings, adds drag, lowers the eye and the crew models, and drives a
+clip plane that cuts the first-person board off at the snow line. Walk mode (`p.walking`, `stepWalk`) is entered
+with F only under 4 m/s: no gravity slide, 3 m/s on firm level snow, slower in soft snow and uphill, blocked by
+faces steeper than about 55°, trees and boulders; F straps back in facing the view. Hold-W skating stays.
+**Rationale:** Owner asked to really sink into powder and for a way to carry the board out of flat spots.
+**Alternatives:** A teleport cursor to place the board (rejected: breaks the first-person feel and lets you skip
+terrain); sinking as a camera effect only (was already there, too subtle and had no effect on riding).
+**Decided by:** Owner request, design by Claude.

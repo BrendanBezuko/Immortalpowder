@@ -147,6 +147,7 @@ body.touch button { touch-action: manipulation; }
 #touch-spin-l { right: calc(env(safe-area-inset-right) + 126px); bottom: calc(env(safe-area-inset-bottom) + 32px); }
 #touch-spin-r { right: calc(env(safe-area-inset-right) + 72px); bottom: calc(env(safe-area-inset-bottom) + 128px); }
 #touch-pause { left: 50%; margin-left: -23px; top: calc(env(safe-area-inset-top) + 10px); width: 46px; height: 46px; font-size: 15px; }
+#touch #touch-walk { right: calc(env(safe-area-inset-right) + 14px); top: calc(env(safe-area-inset-top) + 142px); width: auto; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 12px; }
 #touch #touch-look { right: calc(env(safe-area-inset-right) + 14px); top: calc(env(safe-area-inset-top) + 96px); width: auto; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 12px; }
 body.touch .stat { top: calc(env(safe-area-inset-top) + 10px); font-size: 13px; }
 body.touch .stat b { font-size: 24px; }
@@ -189,6 +190,7 @@ body.touch #map-consent { margin: max(16px, 8vh) auto 16px; width: calc(100% - 3
   body.touch #map-consent { margin-top: 12px; }
   body.touch #map-consent h1 { font-size: 26px; }
   body.touch #touch-look { top: calc(env(safe-area-inset-top) + 80px); }
+  body.touch #touch-walk { top: calc(env(safe-area-inset-top) + 124px); }
 }
 body.touch #paused:not([hidden]) ~ #hint { display: none; }
 .pause-actions button.alt { background: rgba(10,18,32,.78); }
