@@ -113,3 +113,12 @@ As a rider I want the mountains steeper than real ones (45° by default, up to 5
 powder all over them, not only in pillow fields, so every line is a staircase of drops. Snow holds on faces a real
 mountain would shed, pillows and cliff edges throw me out into the air, and landing on a steep face is soft.
 A slider sets how many pillows there are. (`moundAdd` in `features.js`)
+
+## 38. The board leans into a carve
+As a rider I want to see the board roll onto its edge when I turn, more the faster I go, with my view leaning
+into the turn with it.
+
+## 39. A real hockey stop
+As a rider I want Z and X to throw the board sideways across my line (heel side, toe side) and set the edge, the
+way a snowboarder actually stops: a wall of snow ahead, a board-wide swath behind, a dead stop that holds on a
+steep face. Ice gives the edge less to bite. (S, the gamepad brake and the phone stick stop on the side I am leaning.)

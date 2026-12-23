@@ -35,6 +35,7 @@ function basePlayerState(cfg) {
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
     bal: 0, balV: 0, balT: 0, // balance: 0 centred, +-1 is a fall
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (-1 tail .. 1 nose)
+    stop: 0, // hockey stop: -1 heel side (Z) .. 1 toe side (X), how far the board is thrown across the line
     gvy: null, // vertical speed over the snow last step (null just after landing)
     human: false, // only the player has to balance; the crew ride on rails
   }
@@ -46,6 +47,7 @@ function basePlayerState(cfg) {
 // capped by lateral grip); grip grows with edge angle, so a flat board drifts and a hard edge bites.
 // Holding jump on the ground crouches, releasing pops (longer hold = bigger pop). Q/E on the ground
 // butters (spins the board on its nose/tail); in the air they spin, and W/S flip.
+export const STOP_YAW = 1.45 // radians the board swings across the line of travel in a hockey stop (about 83 degrees)
 export const SKATE_MAX = 4.5 // m/s: above this you are riding, not pushing
 
 export function stepPlayer(p, input, cfg, dt) {
@@ -77,6 +79,7 @@ export function stepPlayer(p, input, cfg, dt) {
     p.bal *= Math.exp(-4 * dt)
     p.balV *= Math.exp(-4 * dt)
     p.press *= Math.exp(-8 * dt)
+    p.stop *= Math.exp(-10 * dt)
   }
 
   if (p.grind) {
@@ -106,7 +109,13 @@ export function stepPlayer(p, input, cfg, dt) {
     const fx = Math.sin(p.h), fz = -Math.cos(p.h), rx = Math.cos(p.h), rz = Math.sin(p.h)
     let fwd = p.vx * fx + p.vz * fz
     let lat = p.vx * rx + p.vz * rz
-    const gripRate = cfg.grip * (0.5 + 4 * ae * ae) * (input.brake ? 0.45 : 1) * sprm.grip
+    // Hockey stop: the board is thrown across the line of travel and set on its uphill edge. Z is one side, X the
+    // other; a plain brake (S, gamepad, touch) picks the side you are already leaning to.
+    const stopIn = p.crashT > 0 ? 0 : input.stopR ? 1 : input.stopL ? -1 : input.brake ? Math.sign(p.stop) || Math.sign(p.edge) || 1 : 0
+    p.stop += (stopIn - p.stop) * Math.min(1, 12 * dt)
+    if (!stopIn && Math.abs(p.stop) < 0.01) p.stop = 0
+    const as = Math.abs(p.stop)
+    const gripRate = cfg.grip * (0.5 + 4 * ae * ae) * (1 - 0.55 * as) * sprm.grip
     lat *= Math.exp(-gripRate * dt)
     // rough snow (crust, crud, thin cover) chatters the board and sometimes catches
     p.chatter = sprm.chatter * Math.min(1, speed / 18)
@@ -118,17 +127,23 @@ export function stepPlayer(p, input, cfg, dt) {
       p.catchCd = 0.6
       events.push({ type: 'catch' })
     }
-    p.skid = Math.min(1, Math.abs(lat) / 6)
+    p.skid = Math.max(Math.min(1, Math.abs(lat) / 6), as * Math.min(1, speed / 5))
     const sp = Math.hypot(fwd, lat)
     const kd = 0.0072 * (p.tuck ? 0.55 : 1)
-    const f = Math.max(0, 1 - (kd * sp + 0.05 + 0.06 * ae + (input.brake ? 0.9 : 0) + p.skid * 0.12 + sprm.drag) * dt)
+    const f = Math.max(0, 1 - (kd * sp + 0.05 + 0.06 * ae + as * 2.2 + p.skid * 0.12 + sprm.drag) * dt)
     fwd *= f
     lat *= f
+    if (as > 0 && sp > 0) {
+      // the edge bites: a steady pull that brings you to a dead stop and holds you on a steep face. Ice gives it little to bite.
+      const k2 = Math.max(0, 1 - (as * 8.5 * Math.min(1.3, sprm.grip) * dt) / sp)
+      fwd *= k2
+      lat *= k2
+    }
 
     // flats: with next to no speed, holding tuck skates (back foot out, rhythmic pushes), so you are never
     // stranded on a bench or in a hollow. It tops out at a walking-pace glide and fades as you pick up speed.
     p.skate = 0
-    if (input.tuck && !input.brake && fwd < SKATE_MAX && fwd > -1.5 && p.crashT <= 0) {
+    if (input.tuck && !stopIn && fwd < SKATE_MAX && fwd > -1.5 && p.crashT <= 0) {
       p.skateT = (p.skateT || 0) + dt
       const stride = Math.max(0, Math.sin(p.skateT * 5.5))
       fwd += (1.6 + 5.2 * stride) * dt
@@ -153,7 +168,7 @@ export function stepPlayer(p, input, cfg, dt) {
 
     const pressing = p.butter !== 0
     p.press += ((pressing ? Math.sign(p.butter) : 0) - p.press) * Math.min(1, 9 * dt)
-    stepBalance(p, steer, speed, ae, pressing, cfg, dt, events)
+    stepBalance(p, steer, speed, Math.max(ae, as), pressing, cfg, dt, events)
 
     // crouch while jump is held, pop on release
     if (input.jumpHeld && p.crashT <= 0) p.charge = Math.min(0.6, p.charge + dt)

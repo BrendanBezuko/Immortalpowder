@@ -124,3 +124,15 @@ big-mountain freeride games. No art, names or levels from any other game are use
 (cheaper but no distinct pillows or drop faces).
 **Cost:** heightAt goes from about 0.15 to 0.3 µs per call.
 **Decided by:** Owner request, design by Claude.
+
+### 2026-12-22 — Hockey stop on Z/X, visible edge lean
+**Decision:** Braking is a hockey stop: `p.stop` (-1 heel side on Z, +1 toe side on X) swings the board about 83°
+across the line of travel. It adds a speed-proportional drag plus a steady edge bite scaled by snow grip, so it
+reaches a dead stop and holds on a 45° face (on ice it slides). The heading stays the line of travel; only the
+board, tracks, spray and crew model turn. S, the gamepad brake and the phone stick still work and pick the side
+you are leaning to. The first-person board rolls onto its edge in a carve (up to about 30°) and onto the uphill
+edge in a stop, and the view leans further into turns.
+**Rationale:** Owner asked for turns that visibly carve and a brake that works like a real snowboard stop.
+**Alternatives:** Rotating the heading itself into the stop (rejected: you would lose your line and the camera
+would swing 90°).
+**Decided by:** Owner request, design by Claude.

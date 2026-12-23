@@ -3,7 +3,7 @@ import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
 import { makeRider } from './models.js'
 import { Tracks } from './tracks.js'
 import { snowFx, trackShape } from './snow.js'
-import { createPlayer, stepPlayer, wrapPi } from './physics.js'
+import { createPlayer, stepPlayer, wrapPi, STOP_YAW } from './physics.js'
 
 const SHOUTS = ['Yeeew!', 'Send it!', 'Hoooo!', 'Sick!', 'Look at that line!', 'Stomped it!', 'Pow day!']
 const OOPS = ['Ohhh!', 'You okay?!', 'Tree!', 'Yard sale!', 'Brutal!']
@@ -142,11 +142,11 @@ export class Crew {
       const slope = p.grounded ? Math.atan(gx * Math.sin(p.h) + gz * -Math.cos(p.h)) : Math.atan2(p.vy, Math.max(1, sp)) * 0.7
       m.position.set(p.x, p.y - p.landDip * 0.5, p.z)
       m.rotation.order = 'YXZ'
-      m.rotation.set(slope * 0.85, -(p.h + p.spin + p.yawOff), -p.edge * 0.5 * Math.min(1, sp / 14))
+      m.rotation.set(slope * 0.85, -(p.h + p.spin + p.yawOff + p.stop * STOP_YAW), -p.edge * 0.5 * Math.min(1, sp / 14))
       m.userData.pose(clamp(0.25 + p.landDip * 1.5 + (p.tuck ? 0.25 : 0) + (p.grounded ? 0 : 0.25) + Math.abs(p.edge) * 0.2, 0, 1), this.t, p.edge)
       if (p.crashT > 0) m.rotation.z += Math.sin(this.t * 14) * 0.15 * Math.min(1, p.crashT)
       r.tracks.mesh.visible = cfg.tracks > 0
-      const shape = p.grounded ? trackShape(p.vx, p.vz, p.h, p.edge) : null
+      const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.stop * STOP_YAW, p.edge) : null
       if (shape) r.tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
       else r.tracks.lift()
       this.powder?.carve('c' + r.phase, p, dt)
