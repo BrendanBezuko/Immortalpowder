@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import './style.css'
 import { loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt } from './terrain.js'
-import { createPlayer, stepPlayer } from './physics.js'
+import { createPlayer, stepPlayer, STOP_YAW } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, airCallout, speedInk } from './scoring.js'
 import { World } from './world.js'
 import { Crew } from './crew.js'
@@ -111,7 +111,7 @@ try {
 let nextMilestone = 500
 const keys = new Set()
 let jumpPressed = false
-let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0
+let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0, boardEdge = 0
 
 // Crisp shadows over a wide area are a big share of the cost, so each graphics level sets its own.
 function setShadows({ shadow, shadowSpan: s }) {
@@ -289,7 +289,7 @@ function handle(ev) {
 }
 
 // ---------- input ----------
-const MAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', Space: 'jump', KeyQ: 'spinL', KeyE: 'spinR' }
+const MAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', KeyZ: 'stopL', KeyX: 'stopR', Space: 'jump', KeyQ: 'spinL', KeyE: 'spinR' }
 // C (hold) = look back at your line
 const settingsEl = $('settings')
 addEventListener('keydown', (e) => {
@@ -626,8 +626,8 @@ function frame(now) {
     if (idle) say(idle)
     powder.carve('player', p, dt, true)
     tracks.mesh.visible = cfg.tracks > 0
-    const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter, p.edge) : null
-    if (shape) tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
+    const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
+    if (shape) tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
     else tracks.lift()
     world.update(p.x, p.z)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.y < heightAt(p.x, p.z, cfg) - 80) newRun()
@@ -722,7 +722,12 @@ function frame(now) {
   }
   lookBack += ((lookHeld ? 1 : 0) - lookBack) * Math.min(1, 9 * dt)
   el.look.hidden = lookBack < 0.45
-  roll += (-p.steerVis * 0.14 * Math.min(1, speedNow / 15) - roll) * Math.min(1, 6 * dt)
+  // you lean into a carve with the board, and sit back against the edge in a stop
+  roll += (-p.steerVis * 0.24 * Math.min(1, speedNow / 12) - roll) * Math.min(1, 6 * dt)
+  const stopAmt = p.grounded ? p.stop : 0
+  // the board rolls onto its edge: the inside edge in a carve (more the faster you go), the uphill edge in a stop
+  const edgeT = p.grounded ? -p.edge * 0.55 * Math.min(1, 0.25 + speedNow / 12) * (1 - Math.abs(stopAmt)) - stopAmt * 0.5 : 0
+  boardEdge += (edgeT - boardEdge) * Math.min(1, 12 * dt)
   shake = Math.max(0, shake - dt * 2)
   // Head and neck. You stand sideways and look where you are going, so the view holds on the line of travel
   // while the board turns underneath (butters, spins). The neck and shoulders only twist so far: once the
@@ -737,10 +742,10 @@ function frame(now) {
   const boardRel = bodyOff - neck // where the board points, relative to where you are looking
   // soft snow lets the board settle in until speed makes it plane; you ride lower in powder at a crawl
   sink += ((p.grounded && p.surfP ? p.surfP.soft * 0.16 * Math.max(0, 1 - speedNow / 14) : 0) - sink) * Math.min(1, 3 * dt)
-  const dip = p.landDip + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 - (p.skate || 0) * 0.05 + sink
+  const dip = p.landDip + Math.abs(stopAmt) * 0.12 + Math.abs(boardEdge) * 0.1 + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 - (p.skate || 0) * 0.05 + sink
   camera.position.set(p.x, p.y + EYE - dip + Math.sin(t * 40) * 0.01 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
-    pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake,
+    pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07,
     -(p.h + neck) + Math.PI * lookBack,
     roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + (p.skate || 0) * 0.02 + p.bal * 0.1,
     'YXZ'
@@ -764,10 +769,10 @@ function frame(now) {
   hands.position.set(grabSide * 0.18 * grabAmt, -0.5 * grabAmt, -0.45 * grabAmt)
   rig.position.y = -EYE + 0.2 + grabAmt * 0.25
   rig.rotation.x = grabAmt * 0.2 + p.press * 0.1
-  rig.rotation.z = -p.bal * 0.12
+  rig.rotation.z = -p.bal * 0.12 + boardEdge
   rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
-  rig.rotation.y = -boardRel + (p.grounded ? -p.steerVis * 0.25 : 0)
+  rig.rotation.y = -boardRel - stopAmt * STOP_YAW + (p.grounded ? -p.steerVis * 0.25 * (1 - Math.abs(stopAmt)) : 0)
   // shoulders follow the board about halfway; riding switch is the same stance seen from the other end
   let sh = boardRel % (Math.PI * 2)
   if (sh > Math.PI) sh -= Math.PI * 2

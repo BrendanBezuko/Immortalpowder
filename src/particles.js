@@ -102,6 +102,22 @@ export class Powder {
           : { life: (0.45 + Math.random() * 0.5) * f.life, s0: 0.25 * f.size, s1: (0.8 + Math.random() * 0.5) * f.size, alpha: f.alpha, drag: 1.4, grav: f.grav, shade: f.shade, hard: 0 }
       )
     }
+    // hockey stop: the whole length of the board ploughs a wall of snow out ahead of you
+    const stop = Math.abs(p.stop || 0)
+    if (stop > 0.15) {
+      const nWall = this.count(key + 'w', stop * (60 + speed * 22) * f.rate, dt)
+      for (let i = 0; i < nWall; i++) {
+        const along = (Math.random() - 0.5) * 1.5, out = 2.5 + speed * (0.25 + Math.random() * 0.35)
+        const chip = Math.random() < f.hard
+        this.emit(
+          p.x + rx * along + dnx * 0.2, p.y + 0.12, p.z + rz * along + dnz * 0.2,
+          dnx * out + (Math.random() - 0.5) * 1.5, (1.2 + Math.random() * (2 + speed * 0.16)) * f.up, dnz * out + (Math.random() - 0.5) * 1.5,
+          chip
+            ? { life: (0.35 + Math.random() * 0.35) * f.life * 1.4, s0: 0.1 + Math.random() * 0.16 * f.size, s1: 0.08, alpha: 1, drag: 0.5, grav: f.grav * 1.1, shade: f.shade, hard: 1 }
+            : { life: (0.5 + Math.random() * 0.6) * f.life, s0: 0.3 * f.size, s1: (1 + Math.random() * 0.7) * f.size, alpha: f.alpha, drag: 1.6, grav: f.grav, shade: f.shade, hard: 0 }
+        )
+      }
+    }
     // the cloud that hangs behind you: only dry, loose snow makes one
     const nCloud = this.count(key + 'c', (speed * 1.2 + p.skid * 30) * f.cloud, dt)
     for (let i = 0; i < nCloud; i++) {

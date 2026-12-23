@@ -663,3 +663,49 @@ describe('steep mountains and powder mounds', () => {
     expect(air).toBeGreaterThan(0) // pillows throw you
   })
 })
+
+import { STOP_YAW } from '../src/physics.js'
+import { trackShape } from '../src/snow.js'
+
+describe('carving and the hockey stop', () => {
+  const c = { ...DEFAULTS, treeDensity: 0, cliffs: 0, features: 0, park: 0, pillows: 0, bumpiness: 0, conditions: 'packed', balance: 0 }
+  const ride = (input, steps, v = 20) => {
+    const p = createPlayer(c)
+    p.z = -200; p.y = heightAt(0, -200, c); p.vx = 0; p.vz = -v
+    for (let i = 0; i < steps; i++) stepPlayer(p, input, c, 1 / 60)
+    return p
+  }
+  it('Z and X throw the board across the line, one to each side, and it comes back when released', () => {
+    expect(ride({ stopL: true }, 30).stop).toBeLessThan(-0.95)
+    expect(ride({ stopR: true }, 30).stop).toBeGreaterThan(0.95)
+    const p = ride({ stopR: true }, 30)
+    for (let i = 0; i < 60; i++) stepPlayer(p, none, c, 1 / 60)
+    expect(p.stop).toBe(0)
+    expect(STOP_YAW).toBeGreaterThan(1.2)
+  })
+  it('stops dead from 72 km/h on a 45 degree face within three seconds and holds there', () => {
+    const p = ride({ stopL: true }, 180)
+    expect(Math.hypot(p.vx, p.vz)).toBeLessThan(0.5)
+    const z = p.z
+    for (let i = 0; i < 120; i++) stepPlayer(p, { stopL: true }, c, 1 / 60)
+    expect(Math.abs(p.z - z)).toBeLessThan(1.5)
+    expect(Math.hypot(ride(none, 180).vx, ride(none, 180).vz)).toBeGreaterThan(15)
+  })
+  it('a stop skids hard and ploughs a board-length swath; ice gives the edge less to bite', () => {
+    const p = ride({ stopR: true }, 20)
+    expect(p.skid).toBeGreaterThan(0.8)
+    expect(trackShape(p.vx, p.vz, p.h + p.stop * STOP_YAW, p.edge).hw).toBeGreaterThan(0.6)
+    const dist = (conditions) => {
+      const cc = { ...c, conditions }
+      const q = createPlayer(cc)
+      q.z = -200; q.y = heightAt(0, -200, cc); q.vx = 0; q.vz = -20
+      for (let i = 0; i < 120; i++) stepPlayer(q, { stopR: true }, cc, 1 / 60)
+      return -200 - q.z
+    }
+    expect(dist('icy')).toBeGreaterThan(dist('packed'))
+  })
+  it('a plain brake stops on the side you are leaning to', () => {
+    expect(ride({ brake: true, steer: -1 }, 30).stop).toBeLessThan(-0.9)
+    expect(ride({ brake: true, steer: 1 }, 30).stop).toBeGreaterThan(0.9)
+  })
+})
