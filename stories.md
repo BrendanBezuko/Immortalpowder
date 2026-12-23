@@ -122,3 +122,12 @@ into the turn with it.
 As a rider I want Z and X to throw the board sideways across my line (heel side, toe side) and set the edge, the
 way a snowboarder actually stops: a wall of snow ahead, a board-wide swath behind, a dead stop that holds on a
 steep face. Ice gives the edge less to bite. (S, the gamepad brake and the phone stick stop on the side I am leaning.)
+
+## 40. Actually sink into the powder
+As a rider I want to settle down into deep snow when I slow or stop (the board disappears under it, only my boots
+show), float back up as speed makes the board plane, punch in on soft landings, and feel it hold me back.
+
+## 41. Walk out of a flat spot
+As a rider stuck on a flat or in a hollow I want to step off the board (F when stopped), walk with it under my arm
+(W/S walk, A/D turn, slower in deep snow and uphill, not up walls or through trees) and strap back in where I
+choose. A button does the same on a phone, X on a gamepad.

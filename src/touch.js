@@ -95,6 +95,7 @@ export class Touch {
       ...stickOutput(this.stick ? this.stick.dx : 0, this.stick ? this.stick.dy : 0),
       jumpHeld: on('jump'),
       jumpPressed: !!this.tapped.jump,
+      walkPressed: !!this.tapped.walk,
       spinL: on('spinL'),
       spinR: on('spinR'),
       look: on('look'),

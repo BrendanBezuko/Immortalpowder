@@ -12,7 +12,7 @@ export function readPad() {
   const b = (i) => !!p.buttons[i]?.pressed
   const v = (i) => p.buttons[i]?.value || 0
   const rx = dz(p.axes[2] || 0)
-  const cur = { jump: b(0), start: b(9), restart: b(3), back: b(8) }
+  const cur = { jump: b(0), start: b(9), restart: b(3), back: b(8), walk: b(2) }
   const edge = (k) => cur[k] && !prev[k]
   const out = {
     steer: dz(p.axes[0] || 0) || (b(14) ? -1 : b(15) ? 1 : 0),
@@ -20,6 +20,7 @@ export function readPad() {
     brake: v(6) > 0.3 || b(1) || b(13),
     jumpHeld: cur.jump,
     jumpPressed: edge('jump'),
+    walkPressed: edge('walk'),
     spinL: b(4) || rx < -0.4,
     spinR: b(5) || rx > 0.4,
     look: b(11) || b(10),

@@ -35,6 +35,8 @@ function basePlayerState(cfg) {
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
     bal: 0, balV: 0, balT: 0, // balance: 0 centred, +-1 is a fall
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (-1 tail .. 1 nose)
+    sinkD: 0, // metres the board (or your boots) are down in the snow
+    walking: false, walkT: 0, // on foot, board under your arm
     stop: 0, // hockey stop: -1 heel side (Z) .. 1 toe side (X), how far the board is thrown across the line
     gvy: null, // vertical speed over the snow last step (null just after landing)
     human: false, // only the player has to balance; the crew ride on rails
@@ -48,6 +50,9 @@ function basePlayerState(cfg) {
 // Holding jump on the ground crouches, releasing pops (longer hold = bigger pop). Q/E on the ground
 // butters (spins the board on its nose/tail); in the air they spin, and W/S flip.
 export const STOP_YAW = 1.45 // radians the board swings across the line of travel in a hockey stop (about 83 degrees)
+export const SINK_MAX = 0.6 // metres: how deep bottomless powder lets you settle
+export const WALK_ENTER = 4 // m/s: you can only step off the board when you are barely moving
+export const WALK_SPEED = 3 // m/s on firm level snow
 export const SKATE_MAX = 4.5 // m/s: above this you are riding, not pushing
 
 export function stepPlayer(p, input, cfg, dt) {
@@ -80,6 +85,12 @@ export function stepPlayer(p, input, cfg, dt) {
     p.balV *= Math.exp(-4 * dt)
     p.press *= Math.exp(-8 * dt)
     p.stop *= Math.exp(-10 * dt)
+    p.sinkD *= Math.exp(-12 * dt)
+  }
+
+  if (p.walking) {
+    stepWalk(p, input, cfg, dt, events)
+    return events
   }
 
   if (p.grind) {
@@ -102,6 +113,9 @@ export function stepPlayer(p, input, cfg, dt) {
     p.surf = sf
     p.surfP = sprm
     p.scrape = sprm.scrape
+    // Soft snow lets the board settle in: knee deep in bottomless powder at a standstill, floating once speed
+    // makes it plane. Being down in it holds you back, which is how you get stuck on a flat.
+    p.sinkD += (sprm.soft * SINK_MAX * Math.max(0, 1 - speed / 13) - p.sinkD) * Math.min(1, 2.5 * dt)
     const k = G / (1 + gx * gx + gz * gz)
     p.vx -= gx * k * dt
     p.vz -= gz * k * dt
@@ -130,7 +144,7 @@ export function stepPlayer(p, input, cfg, dt) {
     p.skid = Math.max(Math.min(1, Math.abs(lat) / 6), as * Math.min(1, speed / 5))
     const sp = Math.hypot(fwd, lat)
     const kd = 0.0072 * (p.tuck ? 0.55 : 1)
-    const f = Math.max(0, 1 - (kd * sp + 0.05 + 0.06 * ae + as * 2.2 + p.skid * 0.12 + sprm.drag) * dt)
+    const f = Math.max(0, 1 - (kd * sp + 0.05 + 0.06 * ae + as * 2.2 + p.skid * 0.12 + sprm.drag + p.sinkD * 0.7) * dt)
     fwd *= f
     lat *= f
     if (as > 0 && sp > 0) {
@@ -169,6 +183,16 @@ export function stepPlayer(p, input, cfg, dt) {
     const pressing = p.butter !== 0
     p.press += ((pressing ? Math.sign(p.butter) : 0) - p.press) * Math.min(1, 9 * dt)
     stepBalance(p, steer, speed, Math.max(ae, as), pressing, cfg, dt, events)
+
+    // unstrap and walk: only from (nearly) a standstill
+    if (input.walkPressed && p.crashT <= 0) {
+      if (speed < WALK_ENTER) {
+        Object.assign(p, { walking: true, vx: 0, vz: 0, edge: 0, edgeV: 0, stop: 0, butter: 0, charge: 0, skid: 0, bal: 0, balV: 0, press: 0 })
+        events.push({ type: 'walk', on: true })
+        return events
+      }
+      events.push({ type: 'walk', denied: true })
+    }
 
     // crouch while jump is held, pop on release
     if (input.jumpHeld && p.crashT <= 0) p.charge = Math.min(0.6, p.charge + dt)
@@ -253,6 +277,7 @@ export function stepPlayer(p, input, cfg, dt) {
       p.vy = 0
       p.grounded = true
       p.landDip = Math.min(0.45, Math.max(0, impact) * 0.018)
+      p.sinkD = Math.min(SINK_MAX, lp.landSoft * Math.max(0, impact) * 0.03) // you punch into soft snow
       const sp = Math.hypot(p.vx, p.vz)
       if (sp > 0) {
         const keep = Math.max(0.8, 1 - Math.max(0, impact) * 0.004)
@@ -289,6 +314,38 @@ export function stepPlayer(p, input, cfg, dt) {
     }
   }
   return events
+}
+
+// On foot with the board under your arm. A/D turn, W walks, S backs up. Deep snow and climbing are slow, a face
+// steeper than about 55 degrees cannot be climbed, trees and boulders are in the way. The walk key straps you
+// back in, facing the way you are looking.
+function stepWalk(p, input, cfg, dt, events) {
+  const steer = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
+  p.h += steer * 2.4 * dt
+  const { gx, gz } = gradAt(p.x, p.z, cfg)
+  const sf = surfaceAt(p.x, p.z, gx, gz, cfg, cfg.fresh || 0, p.y)
+  const sprm = surfaceParams(sf, 0)
+  p.surf = sf
+  p.surfP = sprm
+  p.sinkD += (sprm.soft * SINK_MAX * 0.8 - p.sinkD) * Math.min(1, 4 * dt) // post-holing
+  const move = (input.tuck ? 1 : 0) - (input.brake ? 1 : 0)
+  const fx = Math.sin(p.h) * move, fz = -Math.cos(p.h) * move
+  const rise = gx * fx + gz * fz // how steeply the way you are going climbs
+  let sp = move === 0 || rise > 1.45 ? 0 : (move > 0 ? WALK_SPEED : WALK_SPEED * 0.6) * (1 - 0.45 * sprm.soft) * Math.min(1.3, Math.max(0.25, 1 - rise * 0.55))
+  const nx = p.x + fx * sp * dt, nz = p.z + fz * sp * dt
+  if (sp > 0 && (treeHit(nx, nz, 0.4, cfg) || rockHit(nx, nz, 0.4, cfg))) sp = 0
+  p.x += fx * sp * dt
+  p.z += fz * sp * dt
+  p.y = heightAt(p.x, p.z, cfg)
+  p.vx = fx * sp
+  p.vz = fz * sp
+  p.vy = 0
+  p.grounded = true
+  p.walkT += sp * dt
+  if (input.walkPressed) {
+    Object.assign(p, { walking: false, vx: 0, vz: 0, gvy: null })
+    events.push({ type: 'walk', on: false })
+  }
 }
 
 // Balance. Standing on a board is an inverted pendulum that the rider keeps upright without thinking, until

@@ -140,7 +140,7 @@ export class Crew {
       const sp = Math.hypot(p.vx, p.vz)
       const { gx, gz } = gradAt(p.x, p.z, cfg)
       const slope = p.grounded ? Math.atan(gx * Math.sin(p.h) + gz * -Math.cos(p.h)) : Math.atan2(p.vy, Math.max(1, sp)) * 0.7
-      m.position.set(p.x, p.y - p.landDip * 0.5, p.z)
+      m.position.set(p.x, p.y - p.landDip * 0.5 - p.sinkD * 0.8, p.z)
       m.rotation.order = 'YXZ'
       m.rotation.set(slope * 0.85, -(p.h + p.spin + p.yawOff + p.stop * STOP_YAW), -p.edge * 0.5 * Math.min(1, sp / 14))
       m.userData.pose(clamp(0.25 + p.landDip * 1.5 + (p.tuck ? 0.25 : 0) + (p.grounded ? 0 : 0.25) + Math.abs(p.edge) * 0.2, 0, 1), this.t, p.edge)

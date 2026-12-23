@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import './style.css'
 import { loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt } from './terrain.js'
-import { createPlayer, stepPlayer, STOP_YAW } from './physics.js'
+import { createPlayer, stepPlayer, STOP_YAW, WALK_ENTER } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, airCallout, speedInk } from './scoring.js'
 import { World } from './world.js'
 import { Crew } from './crew.js'
@@ -77,8 +77,12 @@ const flexing = (sh) => {
         transformed.y += uFlex * bz * bz * 0.2 + abs(uPress) * lifted * lifted * 0.42;
       }`)
 }
+const UP = new THREE.Vector3(0, 1, 0)
+const sinkPlane = new THREE.Plane(UP.clone(), 100)
+renderer.localClippingEnabled = true
 for (const g of [rig, hands]) g.traverse((o) => {
   if (!o.isMesh) return
+  for (const m of [].concat(o.material)) m.clippingPlanes = [sinkPlane]
   o.castShadow = false
   o.frustumCulled = false
   for (const m of [].concat(o.material)) m.onBeforeCompile = m === boardMat || m === accentMat ? flexing : inFront
@@ -111,7 +115,8 @@ try {
 let nextMilestone = 500
 const keys = new Set()
 let jumpPressed = false
-let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0, boardEdge = 0
+let walkPressed = false
+let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0, boardEdge = 0, walkAmt = 0
 
 // Crisp shadows over a wide area are a big share of the cost, so each graphics level sets its own.
 function setShadows({ shadow, shadowSpan: s }) {
@@ -245,7 +250,9 @@ function crashFx() {
 }
 
 function handle(ev) {
-  if (ev.type === 'tree') {
+  if (ev.type === 'walk') {
+    flash(ev.denied ? `Stop first (under ${Math.round(WALK_ENTER * 3.6)} km/h) to step off` : ev.on ? 'On foot · W/S walk · A/D turn · F to strap in' : 'Strapped in')
+  } else if (ev.type === 'tree') {
     combo = 0
     flash(ev.what || 'TREE!', true)
     crashFx()
@@ -326,6 +333,7 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'KeyR') return void newRun()
+  if (e.code === 'KeyF' && state === 'playing' && !e.repeat) walkPressed = true
   if (e.code === 'Space') {
     e.preventDefault()
     if (state === 'playing' && !keys.has('Space')) jumpPressed = true
@@ -344,6 +352,8 @@ function readInput(pad) {
   i.jumpHeld = !!i.jump
   i.jumpPressed = jumpPressed
   jumpPressed = false
+  i.walkPressed = walkPressed
+  walkPressed = false
   if (pad) {
     if (pad.steer) i.steer = pad.steer // analog stick wins over keys when used
     i.tuck ||= pad.tuck
@@ -352,6 +362,7 @@ function readInput(pad) {
     i.spinR ||= pad.spinR
     i.jumpHeld ||= pad.jumpHeld
     i.jumpPressed ||= pad.jumpPressed
+    i.walkPressed ||= pad.walkPressed
   }
   // which grab: Space + direction (A/D side, W/S nose/tail)
   const sx = pad && pad.steer ? Math.sign(pad.steer) * (Math.abs(pad.steer) > 0.4 ? 1 : 0) : 0
@@ -624,9 +635,10 @@ function frame(now) {
     const speed = Math.hypot(p.vx, p.vz)
     const idle = crew.idle(dt, speed)
     if (idle) say(idle)
-    powder.carve('player', p, dt, true)
+    if (!p.walking) powder.carve('player', p, dt, true)
     tracks.mesh.visible = cfg.tracks > 0
-    const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
+    // on foot you break a narrow trail instead of a board track
+    const shape = p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
     if (shape) tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
     else tracks.lift()
     world.update(p.x, p.z)
@@ -707,7 +719,10 @@ function frame(now) {
   // ---------- camera ----------
   const fx = Math.sin(p.h), fz = -Math.cos(p.h)
   let targetPitch
-  if (p.grounded) {
+  if (p.walking) {
+    const { gx, gz } = gradAt(p.x, p.z, cfg)
+    targetPitch = Math.atan(gx * fx + gz * fz) * 0.5 - 0.1 // on foot you look more level than the slope
+  } else if (p.grounded) {
     const { gx, gz } = gradAt(p.x, p.z, cfg)
     targetPitch = Math.atan(gx * fx + gz * fz) - 0.12
   } else {
@@ -741,8 +756,10 @@ function frame(now) {
   neck += (neckT - neck) * Math.min(1, 11 * dt)
   const boardRel = bodyOff - neck // where the board points, relative to where you are looking
   // soft snow lets the board settle in until speed makes it plane; you ride lower in powder at a crawl
-  sink += ((p.grounded && p.surfP ? p.surfP.soft * 0.16 * Math.max(0, 1 - speedNow / 14) : 0) - sink) * Math.min(1, 3 * dt)
-  const dip = p.landDip + Math.abs(stopAmt) * 0.12 + Math.abs(boardEdge) * 0.1 + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 - (p.skate || 0) * 0.05 + sink
+  sink = p.sinkD
+  walkAmt += ((p.walking ? 1 : 0) - walkAmt) * Math.min(1, 7 * dt)
+  const bob = p.walking ? Math.abs(Math.sin(p.walkT * 2.6)) * 0.05 : 0
+  const dip = p.landDip + Math.abs(stopAmt) * 0.12 + Math.abs(boardEdge) * 0.1 + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 - (p.skate || 0) * 0.05 + sink + bob
   camera.position.set(p.x, p.y + EYE - dip + Math.sin(t * 40) * 0.01 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07,
@@ -770,9 +787,20 @@ function frame(now) {
   rig.position.y = -EYE + 0.2 + grabAmt * 0.25
   rig.rotation.x = grabAmt * 0.2 + p.press * 0.1
   rig.rotation.z = -p.bal * 0.12 + boardEdge
+  // Sunk in powder, the snow closes over the board: everything below the snow line is cut away, so at a
+  // standstill in deep snow you see your boots and no board. (The rig hangs from the camera, which has already
+  // dropped by the same depth.)
+  camera.updateMatrixWorld()
+  sinkPlane.set(UP, walkAmt > 0.02 ? 100 : -(rig.position.y - 0.05 + sink * 0.42)).applyMatrix4(camera.matrixWorld)
   rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
   rig.rotation.y = -boardRel - stopAmt * STOP_YAW + (p.grounded ? -p.steerVis * 0.25 * (1 - Math.abs(stopAmt)) : 0)
+  if (walkAmt > 0.001) {
+    // on foot the board is carried upright under the right arm, swinging a little with each step
+    const w = walkAmt, sw = Math.sin(p.walkT * 2.6) * 0.04
+    rig.position.set(0.62 * w, rig.position.y * (1 - w) + (-0.5 + bob) * w, -2.1 + 1.15 * w)
+    rig.rotation.set(rig.rotation.x * (1 - w) + (1.25 + sw) * w, rig.rotation.y * (1 - w) + 0.2 * w, rig.rotation.z * (1 - w) + 0.12 * w)
+  } else rig.position.set(0, rig.position.y, -2.1)
   // shoulders follow the board about halfway; riding switch is the same stance seen from the other end
   let sh = boardRel % (Math.PI * 2)
   if (sh > Math.PI) sh -= Math.PI * 2

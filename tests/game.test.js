@@ -709,3 +709,76 @@ describe('carving and the hockey stop', () => {
     expect(ride({ brake: true, steer: 1 }, 30).stop).toBeGreaterThan(0.9)
   })
 })
+
+import { SINK_MAX, WALK_SPEED } from '../src/physics.js'
+
+describe('sinking into powder and walking out', () => {
+  const flat = { ...DEFAULTS, slope: 0, bumpiness: 0, cliffs: 0, features: 0, park: 0, pillows: 0, treeDensity: 0, balance: 0 }
+  const settle = (c, v) => {
+    const p = createPlayer(c)
+    for (let i = 0; i < 240; i++) { p.vx = 0; p.vz = -v; stepPlayer(p, none, c, 1 / 60) }
+    return p
+  }
+  it('you settle deep into powder at a standstill, float at speed, and barely mark hardpack', () => {
+    const pow = { ...flat, conditions: 'powder' }
+    expect(settle(pow, 0).sinkD).toBeGreaterThan(0.35)
+    expect(settle(pow, 0).sinkD).toBeLessThanOrEqual(SINK_MAX)
+    expect(settle(pow, 20).sinkD).toBeLessThan(0.02)
+    expect(settle({ ...flat, conditions: 'icy' }, 0).sinkD).toBeLessThan(0.15)
+  })
+  it('being sunk in holds you back', () => {
+    const pow = { ...flat, conditions: 'powder' }
+    const coast = (sinkD) => {
+      const p = createPlayer(pow)
+      p.vx = 0; p.vz = -6; p.sinkD = sinkD
+      stepPlayer(p, none, pow, 1 / 60)
+      return Math.hypot(p.vx, p.vz)
+    }
+    expect(coast(0.5)).toBeLessThan(coast(0))
+  })
+  it('the walk key steps off the board only when you are nearly stopped', () => {
+    const p = createPlayer(flat)
+    p.vx = 0; p.vz = -15
+    expect(stepPlayer(p, { walkPressed: true }, flat, 1 / 60).find((e) => e.type === 'walk').denied).toBe(true)
+    expect(p.walking).toBe(false)
+    p.vz = -1
+    expect(stepPlayer(p, { walkPressed: true }, flat, 1 / 60).find((e) => e.type === 'walk').on).toBe(true)
+    expect(p.walking).toBe(true)
+  })
+  it('on foot you walk where you look, slower in deep snow, and strap back in where you stand', () => {
+    const walk = (c, input, steps = 120) => {
+      const p = createPlayer(c)
+      p.vx = p.vz = 0
+      stepPlayer(p, { walkPressed: true }, c, 1 / 60)
+      for (let i = 0; i < steps; i++) stepPlayer(p, input, c, 1 / 60)
+      return p
+    }
+    const firm = { ...flat, conditions: 'packed' }
+    const a = walk(firm, { tuck: true })
+    expect(-a.z).toBeGreaterThan(WALK_SPEED * 2 * 0.6)
+    expect(-a.z).toBeLessThanOrEqual(WALK_SPEED * 2 + 0.01)
+    expect(-walk({ ...flat, conditions: 'powder' }, { tuck: true }).z).toBeLessThan(-a.z)
+    expect(walk(firm, { brake: true }).z).toBeGreaterThan(0)
+    expect(walk(firm, { right: true }, 30).h).toBeGreaterThan(0.5)
+    expect(walk(firm, none).z).toBe(0) // no sliding while on foot, even with no input
+    const ev = stepPlayer(a, { walkPressed: true }, firm, 1 / 60)
+    expect(ev.find((e) => e.type === 'walk').on).toBe(false)
+    expect(a.walking).toBe(false)
+    expect(Math.hypot(a.vx, a.vz)).toBe(0)
+  })
+  it('you can walk up out of a hollow but not up a wall, and gravity does not move you on foot', () => {
+    const hill = { ...flat, slope: 0.5, conditions: 'packed' }
+    const up = createPlayer(hill)
+    up.vx = up.vz = 0; up.h = Math.PI // face uphill
+    stepPlayer(up, { walkPressed: true }, hill, 1 / 60)
+    for (let i = 0; i < 120; i++) stepPlayer(up, { tuck: true }, hill, 1 / 60)
+    expect(up.z).toBeGreaterThan(1.5)
+    expect(up.y).toBeGreaterThan(heightAt(0, 0, hill))
+    const wall = { ...flat, slope: 1.6, conditions: 'packed' }
+    const w = createPlayer(wall)
+    w.vx = w.vz = 0; w.h = Math.PI
+    stepPlayer(w, { walkPressed: true }, wall, 1 / 60)
+    for (let i = 0; i < 120; i++) stepPlayer(w, { tuck: true }, wall, 1 / 60)
+    expect(w.z).toBeLessThan(0.01)
+  })
+})
