@@ -13,16 +13,16 @@ const COMMON = /* glsl */ `
 export class Tracks {
   constructor(parent, { segments = 1600, opacity = 1 } = {}) {
     this.n = segments
-    const V = segments * 4
+    const V = segments * 6 // left, middle and right, at the back and the front of each strip: it folds over the snow it lies on
     this.pos = new Float32Array(V * 3)
-    this.across = new Float32Array(V * 3) // u (-1..1 across the strip), distance along, unused
+    this.across = new Float32Array(V * 3) // u (-1..1 across the strip), distance along, 0 where a line ends and fades out
     this.right = new Float32Array(V * 3)
     this.style = new Float32Array(V * 3) // depth, berm, ragged
     this.col = new Float32Array(V * 3)
     const nor = new Float32Array(V * 3)
     for (let i = 1; i < nor.length; i += 3) nor[i] = 1
-    const idx = new Uint32Array(segments * 6)
-    for (let s = 0; s < segments; s++) idx.set([s * 4, s * 4 + 1, s * 4 + 2, s * 4 + 1, s * 4 + 3, s * 4 + 2], s * 6)
+    const idx = new Uint32Array(segments * 12)
+    for (let s = 0; s < segments; s++) idx.set([0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 4].map((i) => s * 6 + i), s * 12)
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3))
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
@@ -48,7 +48,7 @@ export class Tracks {
           vec3 rim = vec3(0.9, 0.93, 0.98);
           diffuseColor.rgb = mix(rim, diffuseColor.rgb * (1.0 - 0.42 * vStyle.x), floorM);
           diffuseColor.rgb *= 0.93 + 0.14 * tNoise(vec2(vAcross.x * 22.0, vAcross.y * 0.7));
-          diffuseColor.a *= tEdge * mix(0.6, 1.0, vStyle.x);`)
+          diffuseColor.a *= tEdge * mix(0.6, 1.0, vStyle.x) * smoothstep(0.0, 1.0, vAcross.z);`)
         .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
           {
             // cross-section slope, rising outward: up the wall, over the berm, back down to the slope
@@ -89,21 +89,25 @@ export class Tracks {
   add(x, z, rx, rz, hw, cfg, fx = { depth: 0.5, berm: 0.5, ragged: 0.3, floor: [0.8, 0.85, 0.93] }, bite = 0) {
     const w = hw * 1.9 // the strip also carries the walls and berms either side of the contact patch
     const lx = x - rx * w, lz = z - rz * w, qx = x + rx * w, qz = z + rz * w
-    const cur = [lx, heightAt(lx, lz, cfg) + 0.1, lz, qx, heightAt(qx, qz, cfg) + 0.1, qz, x, z, rx, rz]
+    const cur = { p: [lx, heightAt(lx, lz, cfg) + 0.1, lz, x, heightAt(x, z, cfg) + 0.1, z, qx, heightAt(qx, qz, cfg) + 0.1, qz], x, z, rx, rz, end: 0 }
     const prev = this.prev
     if (!prev) {
       this.prev = cur
       return
     }
-    const step = Math.hypot(x - prev[6], z - prev[7])
+    const step = Math.hypot(x - prev.x, z - prev.z)
     if (step < 0.4) return
-    const o = this.head * 12
-    this.pos.set([prev[0], prev[1], prev[2], prev[3], prev[4], prev[5], cur[0], cur[1], cur[2], cur[3], cur[4], cur[5]], o)
+    const o = this.head * 18
+    this.pos.set(prev.p, o)
+    this.pos.set(cur.p, o + 9)
+    if (prev.end) for (let v = 0; v < 3; v++) this.across[prev.end + v * 3 + 2] = 1 // the line goes on: no longer its end
     const d0 = this.dist, d1 = (this.dist += step)
-    this.across.set([-1, d0, 0, 1, d0, 0, -1, d1, 0, 1, d1, 0], o)
-    this.right.set([prev[8], 0, prev[9], prev[8], 0, prev[9], rx, 0, rz, rx, 0, rz], o)
+    const on = prev.end ? 1 : 0
+    this.across.set([-1, d0, on, 0, d0, on, 1, d0, on, -1, d1, 0, 0, d1, 0, 1, d1, 0], o)
+    for (let v = 0; v < 6; v++) this.right.set(v < 3 ? [prev.rx, 0, prev.rz] : [rx, 0, rz], o + v * 3)
+    cur.end = o + 9
     const depth = Math.min(1, fx.depth * (0.75 + 0.5 * bite))
-    for (let v = 0; v < 4; v++) {
+    for (let v = 0; v < 6; v++) {
       this.style.set([depth, fx.berm, fx.ragged], o + v * 3)
       this.col.set(fx.floor, o + v * 3)
     }

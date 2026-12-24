@@ -256,6 +256,9 @@ export function makeHollowGeometry(N = 72) {
   g.setAttribute('aOut', new THREE.Float32BufferAttribute(out, 2)) // which way each point faces: the ones facing back are drawn out into the trail
   g.setIndex(idx)
   g.computeVertexNormals()
+  const nor = g.attributes.normal // light scatters about inside snow: the shaded wall is dim, not dark
+  for (let i = 0; i < nor.count; i++) nor.setXYZ(i, nor.getX(i) * 0.4, nor.getY(i), nor.getZ(i) * 0.4)
+  g.normalizeNormals()
   return g
 }
 

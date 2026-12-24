@@ -174,3 +174,12 @@ there: the same OpenTopoMap as the big map on real mountains, one drawn from the
 ## 52. Maps saved on my device, and a loading screen
 As a player I want map and elevation tiles I have viewed kept on my device, so a mountain opens fast and without a
 connection, with an animated loading screen while it arrives. I can clear them or turn saving off. (`tiles.js`, `loading.js`)
+
+## 53. The powder dent stays on the snow
+As a rider I want the trench I press into powder to follow the slope, never running out into the air: board and hollow lie on
+the slope that is really there, the track is cut where the board is seen to touch, and its ends fade out.
+
+## 54. Bumps and drops throw me
+As a rider I want to free fall off a bump or drop with the speed I came in with, not be glued to its far side, at any frame
+rate. Knees soak up ripples (`LEG_REACH`), and letting go of a crouch just after the edge still pops. Holding W or S over a
+bump keeps tucking or braking; a flip needs a fresh press in the air, or a jump you popped yourself.

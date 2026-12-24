@@ -1027,3 +1027,73 @@ describe('mini map drops and slower butters', () => {
     expect(lose('powder', true)).toBeGreaterThan(lose('packed', true))
   })
 })
+
+describe('gravity is all that holds you to the snow', () => {
+  const c = { ...DEFAULTS, treeDensity: 0, balance: 0, crewCount: 0 }
+  const ride = (seed, fps, seconds = 40) => {
+    const cc = { ...c, seed }, p = createPlayer(cc)
+    let air = 0, on = 0, stuck = 0, y = null, v = null
+    for (let i = 0; i < seconds * fps; i++) {
+      stepPlayer(p, {}, cc, 1 / fps)
+      if (!p.grounded) { air++; y = v = null; continue }
+      on++
+      if (y !== null) {
+        const nv = (p.y - y) * fps
+        if (v !== null && (nv - v) * fps < -1.5 * cc.gravity) stuck++ // pulled down harder than you can fall
+        v = nv
+      }
+      y = p.y
+    }
+    return { air: air / (seconds * fps), stuck: stuck / on }
+  }
+  it('rolls and drops throw you, instead of dragging you down their far side', () => {
+    for (const seed of [7, 42, 300]) {
+      const r = ride(seed, 60)
+      expect(r.air).toBeGreaterThan(0.2)
+      expect(r.stuck).toBeLessThan(0.06) // the ripples your knees soak up
+    }
+  })
+  it('gives the same air at 120 frames a second as at 60', () => {
+    const mean = (fps) => [7, 42, 300].reduce((s, seed) => s + ride(seed, fps).air, 0) / 3
+    expect(Math.abs(mean(120) - mean(60))).toBeLessThan(0.12)
+  })
+  it('a smooth face never bounces you', () => {
+    const cc = { ...c, bumpiness: 0, cliffs: 0, features: 0, pillows: 0, park: 0 }
+    const p = createPlayer(cc)
+    let air = 0
+    for (let i = 0; i < 600; i++) { stepPlayer(p, { steer: Math.sin(i / 40) }, cc, 1 / 60); if (!p.grounded) air++ }
+    expect(air / 600).toBeLessThan(0.05)
+  })
+  it('tucking over a bump does not flip you; pressing again in the air does', () => {
+    const p = createPlayer(c)
+    for (let i = 0; i < 1200 && !(p.airTime > 0.1 && !p.grounded); i++) stepPlayer(p, { tuck: true }, c, 1 / 60)
+    expect(p.grounded).toBe(false)
+    expect(p.flip).toBe(0)
+    stepPlayer(p, {}, c, 1 / 60)
+    stepPlayer(p, { tuck: true }, c, 1 / 60)
+    expect(p.flip).toBeGreaterThan(0)
+  })
+  it('letting go of a crouch just after the edge still pops; much later does not', () => {
+    const late = (airTime) => {
+      const p = createPlayer(c)
+      Object.assign(p, { grounded: false, y: p.y + 5, vy: 0, charge: 0.5, airTime })
+      stepPlayer(p, {}, c, 1 / 60)
+      return p
+    }
+    expect(late(0.05).vy).toBeGreaterThan(8)
+    expect(late(0.5).vy).toBeLessThan(0)
+    expect(late(0.5).charge).toBe(0) // and it does not go off on landing
+  })
+})
+
+describe('a track lies on the snow', () => {
+  it('folds over the slope and fades out only at its ends', () => {
+    const t = new Tracks(new Group(), { segments: 10 })
+    for (let i = 0; i < 4; i++) t.add(30, -60 - i, 1, 0, 0.8, cfg)
+    for (let v = 0; v < 18; v++) expect(t.pos[v * 3 + 1] - heightAt(t.pos[v * 3], t.pos[v * 3 + 2], cfg)).toBeCloseTo(0.1, 2)
+    const fade = [...Array(18)].map((_, v) => t.across[v * 3 + 2])
+    expect(fade.slice(0, 3)).toEqual([0, 0, 0])
+    expect(fade.slice(3, 15).every((a) => a === 1)).toBe(true)
+    expect(fade.slice(15)).toEqual([0, 0, 0])
+  })
+})

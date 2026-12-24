@@ -68,6 +68,10 @@ const inFront = (sh) => {
 }
 // The board bends: both tips lift when the middle is loaded (crouch, landing), one end lifts in a press.
 const boardFlex = { uFlex: { value: 0 }, uPress: { value: 0 } }
+// the hollow gets the sliver behind that one: over the slope, never over the board or boots
+const behindRig = (sh) => {
+  sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = gl_Position.z * 0.01 - 0.97 * gl_Position.w;')
+}
 const flexing = (sh) => {
   inFront(sh)
   Object.assign(sh.uniforms, boardFlex)
@@ -83,14 +87,23 @@ const flexing = (sh) => {
 // In soft snow the board sits down in a hollow it has pressed for itself. It turns with the board but does not roll with it.
 const hollow = new THREE.Mesh(makeHollowGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.9, side: THREE.DoubleSide }))
 // The trail runs out behind it: every point of the rim that faces back the way you came is drawn out in that direction.
-const trailBack = { value: new THREE.Vector2() } // direction times length, in the hollow's own frame
+const trailBack = { value: new THREE.Vector3() } // from the board to the far end, in the hollow's own frame
 let trailLen = 0, backAng = 0
+// Board and hollow lie on the slope that is really there, whatever the camera is doing. lay: 1 on the snow, 0 in the air.
+const snowUp = new THREE.Vector3(0, 1, 0), layQ = new THREE.Quaternion(), tmpQ = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0)
+const boardAt = new THREE.Vector3(), trailEnd = new THREE.Vector3()
+let lay = 0
+let cutAt = 1.2 // metres in front of you that the board is seen to touch the snow: where the track is cut
 hollow.material.onBeforeCompile = (sh) => {
-  inFront(sh)
+  behindRig(sh)
   sh.uniforms.uBack = trailBack
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute vec2 aOut; uniform vec2 uBack;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz += step(0.0001, dot(aOut, uBack)) * uBack;')
+    .replace('#include <common>', '#include <common>\nattribute vec2 aOut; uniform vec3 uBack; varying float vTrail;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrail = step(0.0001, dot(aOut, uBack.xz)); transformed += vTrail * uBack;')
+  // and it melts into the slope towards the far end
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vTrail;')
+    .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= 1.0 - smoothstep(0.1, 0.95, vTrail);')
 }
 hollow.frustumCulled = false
 hollow.receiveShadow = true
@@ -684,7 +697,7 @@ function frame(now) {
     tracks.mesh.visible = cfg.tracks > 0
     // on foot you break a narrow trail instead of a board track
     const shape = p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
-    if (shape) tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
+    if (shape) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
     else tracks.lift()
     world.update(p.x, p.z)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.y < heightAt(p.x, p.z, cfg) - 80) newRun()
@@ -871,16 +884,43 @@ function frame(now) {
   const under = gradAt(p.x, p.z, cfg)
   const depth = sink * 0.42 * (1 - bareRock(under.gx, under.gz)) // no snow to sink into on a bare face
   hollow.visible = rig.visible && p.grounded && walkAmt < 0.02 && depth > 0.012
-  hollow.position.set(rig.position.x, rig.position.y - 0.035, rig.position.z)
-  hollow.rotation.y = rig.rotation.y
-  if (speedNow > 0.4) backAng = Math.atan2(p.vx, -p.vz)
-  trailLen = p.grounded ? Math.min(3.6, trailLen + speedNow * dt) : 0 // a landing punches a fresh hole, then you ride out of it
-  {
-    const rel = backAng - (p.h + neck), bx = -Math.sin(rel) * trailLen, bz = Math.cos(rel) * trailLen
-    const c = Math.cos(hollow.rotation.y), s = Math.sin(hollow.rotation.y)
-    trailBack.value.set(c * bx - s * bz, s * bx + c * bz)
+  hollow.userData.yaw = rig.rotation.y
+  hollow.rotation.set(0, rig.rotation.y, 0)
+  camera.updateMatrixWorld()
+  boardAt.copy(rig.position).applyMatrix4(camera.matrixWorld)
+  if (lookBack < 0.02 && p.grounded && !p.walking) {
+    // follow the line of sight through the board to the surface
+    tmpV.copy(boardAt).sub(camera.position)
+    const over = (k) => camera.position.y + tmpV.y * k - heightAt(camera.position.x + tmpV.x * k, camera.position.z + tmpV.z * k, cfg)
+    let lo = 0, hi = 1.6
+    for (let i = 0; i < 6; i++) { const k = (lo + hi) / 2; if (over(k) > 0) lo = k; else hi = k }
+    cutAt += (Math.hypot(tmpV.x, tmpV.z) * lo - cutAt) * Math.min(1, 10 * dt)
   }
+  {
+    const wasUp = lay > 0.02
+    lay += ((p.grounded && !p.walking ? 1 : 0) - lay) * Math.min(1, 14 * dt)
+    const g = gradAt(boardAt.x, boardAt.z, cfg)
+    tmpV.set(-g.gx, 1, -g.gz).normalize()
+    snowUp.lerp(tmpV, wasUp ? Math.min(1, 16 * dt) : 1).normalize()
+    tmpV.copy(snowUp).applyQuaternion(tmpQ.copy(camera.quaternion).invert())
+    layQ.identity().slerp(tmpQ.setFromUnitVectors(UP, tmpV), lay)
+    rig.quaternion.premultiply(layQ)
+    hollow.quaternion.premultiply(layQ)
+  }
+  hollow.position.set(0, -0.035, 0).applyQuaternion(layQ).add(rig.position)
+  if (speedNow > 0.4) backAng = Math.atan2(p.vx, -p.vz)
+  trailLen = p.grounded ? Math.min(2.4, trailLen + speedNow * dt) : 0 // a landing punches a fresh hole, then you ride out of it
   hollow.scale.y = depth + 0.035
+  {
+    // the far end follows the lie of the snow behind the board, not the camera's own flat plane
+    const len = trailLen * (1 - 0.45 * Math.abs(Math.sin(backAng - p.h - neck + hollow.userData.yaw))) // broadside it is as wide as the board is long
+    const bx = -Math.sin(backAng) * len, bz = Math.cos(backAng) * len
+    trailEnd.set(bx, heightAt(boardAt.x + bx, boardAt.z + bz, cfg) - heightAt(boardAt.x, boardAt.z, cfg), bz)
+    trailEnd.addScaledVector(snowUp, -Math.max(0, trailEnd.dot(snowUp))) // never up over the tail of the board
+    trailEnd.applyQuaternion(tmpQ.copy(camera.quaternion).invert())
+    trailBack.value.copy(trailEnd).applyQuaternion(tmpQ.copy(hollow.quaternion).invert())
+    trailBack.value.y /= hollow.scale.y
+  }
   hollow.material.opacity = Math.min(1, depth / 0.05)
   hollow.material.color.set(cfg.snowColor).multiplyScalar(0.93)
   // shoulders follow the board about halfway; riding switch is the same stance seen from the other end

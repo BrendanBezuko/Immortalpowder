@@ -43,6 +43,7 @@ function basePlayerState(cfg, at) {
     edge: 0, // -1..1 board roll: sign = turn direction, magnitude = how hard it is on its edge
     spin: 0, flip: 0, flipOff: 0, yawOff: 0, butter: 0, charge: 0, landDip: 0,
     cork: 0, corkOff: 0, corkDir: 1, corkRate: 0, corkArm: 0, corking: false, corkLock: false, // off-axis spin: how far round the tilted axis
+    flipHeld: false, // W/S still down from before a bump threw you
     grabTimes: {}, grabName: null, grabSet: 0, grind: null, surf: null, surfP: null, catchCd: 0, chatter: 0, scrape: 0,
     airTime: 0, grabTime: 0, peak: 0,
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
@@ -247,9 +248,9 @@ export function stepPlayer(p, input, cfg, dt) {
     const g2 = gradAt(p.x, p.z, cfg)
     const vyT = p.vx * g2.gx + p.vz * g2.gz
     // You leave the snow with the velocity you arrived with, not the slope of the drop you are going over: a
-    // pillow or a cliff edge throws you out flat instead of pasting you down its face. (Riding up a wall does
-    // not fire you off the top of it, hence the cap.)
-    const vyL = p.gvy == null ? vyT : Math.max(vyT, Math.min(p.gvy, 0.45 * speed) - G * dt)
+    // pillow or a cliff edge throws you out flat instead of pasting you down its face. (The cap keeps a near
+    // vertical wall from firing you straight up.)
+    const vyL = p.gvy == null ? vyT : Math.max(vyT, Math.min(p.gvy, 0.8 * speed) - G * dt)
     const expectY = p.y + vyL * dt
     const ground = heightAt(nx, nz, cfg)
     p.x = nx
@@ -262,13 +263,16 @@ export function stepPlayer(p, input, cfg, dt) {
       p.y = expectY + 0.05
       const wound = p.corkArm > 0
       launch(p, events, true)
+      p.flipHeld = false
+      p.corkArm = 0
       if (wound) startCork(p, cfg)
-    } else if (expectY - ground > 0.3) {
+    } else if (expectY > ground && fallsClear(nx, expectY, nz, p.vx, vyL, p.vz, p.butter ? 0.8 : LEG_REACH, cfg, dt)) {
       p.grounded = false
       p.vy = vyL
       p.y = expectY
       p.gvy = null
       launch(p, events, false)
+      p.flipHeld = true
     } else {
       p.gvy = (ground - p.y) / dt
       p.y = ground
@@ -281,10 +285,22 @@ export function stepPlayer(p, input, cfg, dt) {
     p.y += p.vy * dt
     p.z += p.vz * dt
     p.airTime += dt
+    // crouched for a jump when the snow dropped away: letting go just after the edge still pops
+    if (p.charge > 0 && !input.jumpHeld) {
+      if (p.airTime < LATE_POP) {
+        p.vy += 4.5 + 7.5 * Math.min(1, p.charge / 0.5)
+        p.flipHeld = false
+        if (p.corkArm > 0) startCork(p, cfg)
+        events.push({ type: 'launch', pop: true })
+      }
+      p.charge = 0
+    }
     p.peak = Math.max(p.peak, p.y)
     p.spin += ((input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)) * 7 * dt
     if (p.corking) stepCork(p, input, cfg, dt)
     if (!input.tuck) p.corkLock = false
+    // thrown by a bump while tucking or braking: that is not asking for a flip until you press again
+    if (!input.tuck && !input.brake) p.flipHeld = false
     if (input.jumpPressed && p.grabTime > 0) p.grabSet = 1 - p.grabSet // let go and grab again: the second set of grabs
     if (input.jumpHeld) {
       // grabbing: direction keys pick the grab instead of flipping
@@ -293,7 +309,7 @@ export function stepPlayer(p, input, cfg, dt) {
       p.grabName = gn
       p.grabTimes[gn] = (p.grabTimes[gn] || 0) + dt
     } else {
-      if (!p.corking && !p.corkLock) p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
+      if (!p.corking && !p.corkLock && !p.flipHeld) p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
       p.grabName = null
     }
     if (p.vy <= 2) {
@@ -331,8 +347,9 @@ export function stepPlayer(p, input, cfg, dt) {
         p.vz *= keep
       }
       const oldH = p.h
-      if (Math.hypot(p.vx, p.vz) > 2) p.h = Math.atan2(p.vx, -p.vz)
-      settleStance(p, oldH + stanceYaw(p) + p.spin - p.h)
+      // a short hop with no spin lands as it left, still in the same turn; anything bigger lines up with where you are going
+      if (Math.hypot(p.vx, p.vz) > 2 && (p.airTime > 0.35 || Math.abs(p.spin) > 0.3)) p.h = Math.atan2(p.vx, -p.vz)
+      settleStance(p, oldH + stanceYaw(p) + p.yawOff + p.spin - p.h)
       p.flipOff = wrapPi(p.flip)
       endCork(p)
       if (!clean) {
@@ -476,8 +493,22 @@ function endCork(p) {
   p.corking = false
 }
 
+// Nothing holds you to the snow but gravity. When it drops away faster than you fall, you are in the air. The knees
+// soak up ripples, so it only counts if the free fall from here opens a real gap before it meets the snow again.
+// Judged over time and not per step, so it is the same at any frame rate.
+const LEG_REACH = 0.4 // metres
+const LATE_POP = 0.15 // seconds
+function fallsClear(x, y, z, vx, vy, vz, reach, cfg, dt) {
+  for (let t = dt; t < 0.6; t += 0.07) {
+    const gap = y + vy * t - 0.5 * cfg.gravity * t * (t + dt) - heightAt(x + vx * t, z + vz * t, cfg)
+    if (gap > reach) return true
+    if (gap < 0) return false
+  }
+  return false
+}
+
 function launch(p, events, pop) {
-  p.cork = p.corkOff = p.corkArm = p.grabSet = 0
+  p.cork = p.corkOff = p.grabSet = 0
   p.corking = p.corkLock = false
   p.grabTimes = {}
   p.airTime = 0
