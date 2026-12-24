@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import './style.css'
 import { loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt, bareRock } from './terrain.js'
+import { plastered } from './alpine.js'
 import { MiniMap } from './mini.js'
 import { setTileCache } from './tiles.js'
 import { createPlayer, clearSpot, stepPlayer, STOP_YAW, WALK_ENTER } from './physics.js'
@@ -882,7 +883,7 @@ function frame(now) {
     rig.rotation.set(rig.rotation.x * (1 - w) + (1.25 + sw) * w, rig.rotation.y * (1 - w) + 0.2 * w, rig.rotation.z * (1 - w) + 0.12 * w)
   } else rig.position.set(0, rig.position.y, -2.1)
   const under = gradAt(p.x, p.z, cfg)
-  const depth = sink * 0.42 * (1 - bareRock(under.gx, under.gz)) // no snow to sink into on a bare face
+  const depth = sink * 0.42 * (1 - bareRock(under.gx, under.gz) * (1 - plastered(p.x, p.z, cfg))) // no snow to sink into on a bare face
   hollow.visible = rig.visible && p.grounded && walkAmt < 0.02 && depth > 0.012
   hollow.userData.yaw = rig.rotation.y
   hollow.rotation.set(0, rig.rotation.y, 0)

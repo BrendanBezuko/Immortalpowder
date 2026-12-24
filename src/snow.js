@@ -59,6 +59,10 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   }
   // pillows and mounds are where the powder piles up
   const mound = Math.min(1, moundAdd(x, z, c) / 1.2)
+  const deep = plastered(x, z, c) // spines and pillow ridges: steep, and deep powder all the same
+  depth += deep * (0.25 + Math.max(0, steep - 1.6) * 0.6)
+  hard -= deep * (0.3 + Math.max(0, steep - 1.8) * 0.25)
+  crust *= 1 - deep * 0.8
   depth += mound * 0.3
   hard -= mound * 0.3
   crust *= 1 - mound * 0.7
@@ -157,3 +161,4 @@ export function surfaceNoise(x, z, seed) {
 
 // kept here to avoid a cycle with features.js
 import { inParkZone, lakeAt, naturalAt, moundAdd } from './features.js'
+import { plastered } from './alpine.js'

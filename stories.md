@@ -200,3 +200,14 @@ the trees, with open slope between fields.
 
 ## 58. Rock is a wall
 As a rider I want sheer rock to stop me (and a hard hit to drop me), not to carry me up it like a ramp.
+
+## 59. Alaskan spine lines
+As a rider I want steep walls fluted with sharp snow spines, crest beside crest, splitting in two on the way down, deep
+powder on all of it: pick a spine, or drop off its side into the gully. (`alpine.js`, kind `spines`)
+
+## 60. Powdery pillow ridge lines
+As a rider I want super steep ridge lines with fat pillows stacked down the crest and clean gullies between them, up high
+and now and then lower down. (`alpine.js`, kind `ridge`; `pillows.js`)
+
+## 61. Something big right below the start
+As a rider I want every generated run to drop into one of the big faces (rock and couloirs, spines, or a pillow ridge).

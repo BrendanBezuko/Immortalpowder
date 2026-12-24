@@ -4,6 +4,7 @@
 // Coordinates: "a" is distance down the fall line (a = -z); v is the lateral offset (x).
 import { hash2, fbm } from './terrain.js'
 import { alpineAt, inMassif, massifAdd } from './alpine.js'
+import { pillowTops } from './pillows.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -130,26 +131,11 @@ function makeNatural(ix, iz, c) {
   return { type, cx, cz, r1: hash2(ix, iz, c.seed + 710), r2: hash2(ix, iz, c.seed + 711), ix, iz }
 }
 
-// Fat pillows shoulder to shoulder, each on its own boulder: flat on top, steep at the sides, a crease between neighbours.
 export const FIELD_R = 34
 function pillowField(f, x, z, c) {
-  const S = f.type === 'garden' ? 7.5 : 9 // from one to the next
   const dx = x - f.cx, dz = z - f.cz
   const edge = smooth(FIELD_R, FIELD_R - 7, Math.hypot(dx * 1.15, dz))
-  if (edge <= 0) return 0
-  const iz0 = Math.floor(dz / S)
-  let top = 0
-  for (let iz = iz0 - 1; iz <= iz0 + 1; iz++) {
-    const shift = iz & 1 ? 0.5 : 0, ix0 = Math.floor(dx / S - shift)
-    for (let ix = ix0 - 1; ix <= ix0 + 1; ix++) {
-      const h = (n) => hash2(f.ix * 97 + ix, f.iz * 89 + iz, c.seed + n)
-      const px = (ix + 0.5 + shift + (h(720) - 0.5) * 0.3) * S, pz = (iz + 0.5 + (h(721) - 0.5) * 0.3) * S
-      const R = S * (0.6 + 0.12 * h(723)), A = 2.2 + 2 * h(722)
-      const ex = (dx - px) / R, ez = (dz - pz) / (dz > pz ? R * 1.15 : R * 0.95), d2 = ex * ex + ez * ez
-      if (d2 < 1) top = Math.max(top, A * (1 - d2 * d2))
-    }
-  }
-  return top * edge
+  return edge > 0 ? edge * pillowTops(-dz, dx, f.type === 'garden' ? 7.5 : 9, f.ix, f.iz, c.seed) : 0
 }
 
 function naturalAdd(f, x, z, c) {

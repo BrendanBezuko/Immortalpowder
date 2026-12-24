@@ -1169,14 +1169,14 @@ describe('companions', () => {
   })
 })
 
-import { alpineAt, massifIn, massifAt, massifAdd, inMassif } from '../src/alpine.js'
+import { alpineAt, massifIn, massifAt, massifAdd, inMassif, plastered } from '../src/alpine.js'
 import { FIELD_R } from '../src/features.js'
 
 describe('the alpine', () => {
   const c = { ...DEFAULTS }
-  const massifs = (cc) => {
+  const massifs = (cc, kind) => {
     const out = []
-    for (let ix = -8; ix < 8; ix++) for (let iz = -14; iz < 0; iz++) { const m = massifIn(ix, iz, cc); if (m) out.push(m) }
+    for (let ix = -8; ix < 8; ix++) for (let iz = -14; iz < 0; iz++) { const m = massifIn(ix, iz, cc); if (m && (!kind || m.kind === kind)) out.push(m) }
     return out
   }
   it('a run starts high, drops into the trees by the park, and comes over high ground again later', () => {
@@ -1191,7 +1191,7 @@ describe('the alpine', () => {
     expect(at(1500)).toBe(0)
   })
   it('massive rock stands up there with chutes through it, and nowhere else', () => {
-    const all = [1, 7, 42].flatMap((seed) => massifs({ ...c, seed }).map((m) => [m, { ...c, seed }]))
+    const all = [1, 7, 42].flatMap((seed) => massifs({ ...c, seed }, 'rock').map((m) => [m, { ...c, seed }]))
     expect(all.length).toBeGreaterThan(20)
     let tall = 0, chutes = 0
     for (const [m, cc] of all) {
@@ -1210,7 +1210,7 @@ describe('the alpine', () => {
     }
     expect(tall / all.length).toBeGreaterThan(0.7)
     expect(chutes / all.length).toBeGreaterThan(0.7)
-    expect(massifAt(0, -900, c)).toBeNull()
+    expect(massifAt(0, -900, c)).toBeNull() // the park
     expect(massifAdd(0, -330, { ...c, features: 0 })).toBe(0)
   })
   it('its rock is steep but never torn', () => {
@@ -1239,7 +1239,7 @@ describe('the alpine', () => {
     expect(all.length).toBeGreaterThan(10)
     for (const m of all) {
       expect(m.fx).toBeCloseTo(1, 1)
-      expect(2600 - m.cx * 0.8).toBeGreaterThan(1750)
+      if (m.kind !== 'ridge') expect(2600 - m.cx * 0.8).toBeGreaterThan(1750)
     }
   })
   it('loose boulders are a lower mountain thing', () => {
@@ -1277,7 +1277,7 @@ describe('the alpine', () => {
   })
   it('sheer rock stops you instead of letting you ride up it', () => {
     let walls = 0
-    for (const seed of [7, 42]) for (const m of massifs({ ...c, seed })) for (const side of [1, -1]) {
+    for (const seed of [7, 42]) for (const m of massifs({ ...c, seed }, 'rock')) for (const side of [1, -1]) {
       const cc = { ...c, seed, treeDensity: 0 }, p = createPlayer(cc, { x: m.cx - side * 30, z: m.cz + 5 })
       Object.assign(p, { vx: side * 14, vz: 0, h: side * Math.PI / 2, y: heightAt(p.x, p.z, cc) })
       let y = p.y
@@ -1289,5 +1289,48 @@ describe('the alpine', () => {
       }
     }
     expect(walls).toBeGreaterThan(0)
+  })
+  it('there is a big face straight below the start of every run, and all three kinds turn up', () => {
+    const kinds = {}
+    for (let seed = 1; seed <= 60; seed++) {
+      const m = massifAt(0, -330, { ...c, seed })
+      expect(m && m.cx === 0).toBe(true)
+      kinds[m.kind] = (kinds[m.kind] || 0) + 1
+    }
+    for (const k of ['rock', 'spines', 'ridge']) expect(kinds[k]).toBeGreaterThan(5)
+  })
+  it('a spine wall is a steep face of sharp ridges, plastered with powder', () => {
+    for (const seed of [1, 7, 42]) for (const m of massifs({ ...c, seed }, 'spines')) {
+      const cc = { ...c, seed }
+      let crests = 0
+      const h = (v) => massifAdd(m.cx + v, m.cz - 15, cc)
+      for (let v = -60; v <= 60; v++) if (h(v) > h(v - 4) + 1.5 && h(v) > h(v + 4) + 1.5 && h(v) >= h(v - 1) && h(v) > h(v + 1)) crests++
+      expect(crests).toBeGreaterThanOrEqual(3)
+      let drop = 0
+      for (let v = -40; v <= 40; v += 2) drop += (massifAdd(m.cx + v, m.cz + 30, cc) - massifAdd(m.cx + v, m.cz - 50, cc)) / 41
+      expect(drop).toBeGreaterThan(m.lift * 0.6) // the whole face, crests and gullies alike, is steeper than the slope around it
+      expect(plastered(m.cx, m.cz, cc)).toBe(1)
+      const { gx, gz } = gradAt(m.cx, m.cz, cc)
+      expect(surfaceAt(m.cx, m.cz, gx, gz, cc).depth).toBeGreaterThan(0.6)
+    }
+  })
+  it('a pillow ridge stands well above its gullies', () => {
+    for (const seed of [1, 7, 42]) for (const m of massifs({ ...c, seed }, 'ridge')) {
+      const cc = { ...c, seed }, hs = []
+      for (let v = -45; v <= 45; v++) hs.push(massifAdd(m.cx + v, m.cz - 10, cc))
+      expect(Math.max(...hs) - Math.min(...hs)).toBeGreaterThan(8)
+    }
+  })
+  it('you can ride both from top to bottom', () => {
+    let rides = 0, stuck = 0
+    for (const kind of ['spines', 'ridge']) for (const seed of [1, 7, 42]) for (const m of massifs({ ...c, seed }, kind).slice(0, 8)) {
+      const cc = { ...c, seed, treeDensity: 0 }, p = createPlayer(cc, { x: m.cx, z: m.cz + 70 })
+      let i = 0
+      while (p.z > m.cz - 80 && i < 60 * 40) { stepPlayer(p, {}, cc, 1 / 60); i++ }
+      rides++
+      if (p.z > m.cz - 80) stuck++
+    }
+    expect(rides).toBeGreaterThan(20)
+    expect(stuck / rides).toBeLessThan(0.08) // hands off the controls: a bench now and then is the mountain's own
   })
 })

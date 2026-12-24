@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { heightAt, gradAt, bareRock, treesInRect, rocksInRect } from './terrain.js'
+import { plastered } from './alpine.js'
 import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
 import { ROCK_GLSL } from './rock.js'
 import { surfaceAt } from './snow.js'
@@ -309,7 +310,7 @@ export class World {
         const il = 1 / Math.hypot(gx, 1, gz)
         pos.set([x, rim ? y - 4 : y, z], i)
                 nor.set([-gx * il, il, -gz * il], i)
-        const steep = bareRock(gx, gz)
+        const steep = bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg))
         c.copy(snow)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
         surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 1 : sf.water ? 0 : -Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26)) * 0.9)], (i / 3) * 4)

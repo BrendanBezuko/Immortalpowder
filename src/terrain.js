@@ -1,7 +1,7 @@
 // Pure, deterministic terrain + tree functions (no three.js) so they are unit-testable.
 import { demHeight } from './dem.js'
 import { featureAdd, parkRelief, lakeAt, naturalAt, keepClear, GARDEN_R } from './features.js'
-import { alpineAt, inMassif } from './alpine.js'
+import { alpineAt, inMassif, plastered } from './alpine.js'
 
 export function hash2(x, z, seed) {
   let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041)) | 0
@@ -70,14 +70,15 @@ export function heightAt(x, z, c) {
     const rough = (fbm(x * 0.05, z * 0.05, c.seed + 7, 2) - 0.5) * c.bumpiness * 0.6
     return demHeight(c.dem, x, z) * (c.relief ?? 1) + fine + rough + featureAdd(x, z, c)
   }
-  let h = procBase(x, z, c) + featureAdd(x, z, c)
+  let h = procBase(x, z, c, plastered(x, z, c)) + featureAdd(x, z, c)
   const lake = lakeAt(x, z, c)
   if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.6, c) - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
   return h
 }
 
 // The generated mountain before features: the fall line, pitches, rolls and cliff bands.
-function procBase(x, z, c) {
+// even: 1 spreads the cliff bands out into plain steepness, so no rock step cuts across a spine wall or a pillow ridge
+export function procBase(x, z, c, even = 0) {
   const base = z * c.slope + parkRelief(z, c)
   // Real faces are not one angle: benches where you coast, headwalls where it drops away. This swings the local
   // pitch between roughly 0.4x and 1.6x the average without ever running uphill for long.
@@ -92,7 +93,7 @@ function procBase(x, z, c) {
     const frac = t - k
     // no ledge in the first band so the start is gentle
     const kk = Math.max(k, 0)
-    ledge = -c.cliffs * 11 * (kk + (k >= 0 ? smoothstep(0.88, 0.935, frac) : 0))
+    ledge = -c.cliffs * 11 * (kk + (k >= 0 ? smoothstep(0.88, 0.935, frac) * (1 - even) + frac * even : 0))
   }
   return base + pitch + rolling + fine + ledge
 }
