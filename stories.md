@@ -183,3 +183,8 @@ the slope that is really there, the track is cut where the board is seen to touc
 As a rider I want to free fall off a bump or drop with the speed I came in with, not be glued to its far side, at any frame
 rate. Knees soak up ripples (`LEG_REACH`), and letting go of a crouch just after the edge still pops. Holding W or S over a
 bump keeps tucking or braking; a flip needs a fresh press in the air, or a jump you popped yourself.
+
+## 55. Companions that look and ride like riders
+As a rider I want my crew to look like real snowboarders (one smooth body in loose clothes, boots strapped in, helmets,
+beanies, goggles) and to do tricks: spins, flips, corks, every grab with the hand on the board, butters, and a fist up when
+they stomp one. They only throw what fits the air they have. (`rider.js`, `crewtricks.js`)

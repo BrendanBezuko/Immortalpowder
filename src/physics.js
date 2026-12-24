@@ -455,7 +455,7 @@ const corkHeld = (input) => {
   return input.tuck && Math.abs(s) > 0.4 ? Math.sign(s) : 0
 }
 const CORK_MIN_AIR = 0.65 // seconds: less air than this and the pop is just a pop
-function airLeft(p, cfg) {
+export function airLeft(p, cfg) {
   let y = p.y, vy = p.vy
   const s = 0.04
   for (let t = s; t < 3; t += s) {
@@ -465,7 +465,7 @@ function airLeft(p, cfg) {
   }
   return 3
 }
-function startCork(p, cfg) {
+export function startCork(p, cfg) {
   const air = airLeft(p, cfg)
   if (air < CORK_MIN_AIR) return
   p.corking = p.corkLock = true

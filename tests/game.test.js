@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { DEFAULTS } from '../src/config.js'
 import { heightAt, treesInRect, treeHit } from '../src/terrain.js'
 import { createPlayer, stepPlayer } from '../src/physics.js'
@@ -1095,5 +1095,75 @@ describe('a track lies on the snow', () => {
     expect(fade.slice(0, 3)).toEqual([0, 0, 0])
     expect(fade.slice(3, 15).every((a) => a === 1)).toBe(true)
     expect(fade.slice(15)).toEqual([0, 0, 0])
+  })
+})
+
+import { Vector3, Color } from 'three'
+import { makeRider } from '../src/rider.js'
+import { planTrick, flyTrick } from '../src/crewtricks.js'
+import { Crew } from '../src/crew.js'
+
+describe('companions', () => {
+  const r = makeRider(new Color('#2ec4b6'), new Color('#ff0000'), 0)
+  it('a hand reaches the board in every grab', () => {
+    for (const [name, g] of Object.entries(GRABS)) {
+      r.userData.pose({}, 9)
+      r.userData.pose({ grab: name, air: 1, crouch: 0.5 }, 9)
+      r.updateMatrixWorld(true)
+      ;[g.lead, g.rear].forEach((at, i) => {
+        if (!at) return
+        const palm = r.userData.palms[i].localToWorld(new Vector3(0, -0.07, 0))
+        const hold = r.userData.board.localToWorld(new Vector3(at[0], 0.02, at[1]))
+        expect(palm.distanceTo(hold), name).toBeLessThan(0.12)
+      })
+    }
+  })
+  it('no pose breaks the skeleton', () => {
+    for (const crouch of [0, 1]) for (const edge of [-1, 0, 1]) for (const extra of [{}, { air: 1, spin: 1 }, { cheer: 1 }, { crash: 1 }, { press: 1, look: -3 }]) {
+      r.userData.pose({ crouch, edge, ...extra }, 9)
+      r.updateMatrixWorld(true)
+      r.traverse((o) => expect(o.matrixWorld.elements.every(Number.isFinite)).toBe(true))
+    }
+  })
+  it('only throws what fits the air', () => {
+    for (let i = 0; i < 400; i++) {
+      const air = 0.3 + (i % 20) * 0.1, plan = planTrick(air)
+      expect(Math.abs(plan.spin) / 7).toBeLessThan(air)
+      if (plan.flip) expect((Math.PI * 2) / 5.5).toBeLessThan(air)
+      if (air < 0.5) expect(plan).toEqual({ spin: 0, flip: 0, cork: 0, grab: null })
+    }
+    expect(flyTrick({ airTime: 0, spin: 0, flip: 0 }, { spin: 3, flip: 1, grab: null }, 1)).toEqual({})
+  })
+  it('ride down doing tricks of every kind, and land most of them', () => {
+    const cc = { ...DEFAULTS, crewCount: 6, treeDensity: 0, conditions: 'packed' }
+    let seed = 5
+    const random = vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647)
+    const crew = new Crew(new Group())
+    const lead = createPlayer(cc)
+    crew.rebuild(cc)
+    crew.reset(lead)
+    let spins = 0, flips = 0, corks = 0, grabs = 0, butters = 0, wipeouts = 0, airs = 0
+    const was = crew.riders.map(() => ({}))
+    for (let i = 0; i < 60 * 40; i++) {
+      stepPlayer(lead, {}, cc, 1 / 60)
+      crew.update(lead, 1 / 60)
+      crew.riders.forEach(({ p }, k) => {
+        const w = was[k]
+        if (w.air && p.grounded) {
+          airs++
+          if (Math.abs(w.spin) > 2.8) spins++
+          if (Math.abs(w.flip) > 5) flips++
+          if (w.cork > 5) corks++
+          if (w.grab) grabs++
+          if (p.crashT > 1.4) wipeouts++
+          w.grab = false
+        }
+        if (Math.abs(w.butter) > 2.5 && p.butter === 0) butters++
+        Object.assign(w, { air: !p.grounded, spin: p.spin, flip: p.flip, cork: p.cork, butter: p.butter, grab: !p.grounded && (w.grab || !!p.grabName) })
+      })
+    }
+    random.mockRestore()
+    for (const n of [spins, flips, corks, grabs, butters]) expect(n).toBeGreaterThan(3)
+    expect(wipeouts / airs).toBeLessThan(0.15)
   })
 })

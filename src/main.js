@@ -936,5 +936,5 @@ function frame(now) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg, hollow }
+if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg, hollow, crew, camera }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

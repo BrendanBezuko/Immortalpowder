@@ -1,16 +1,19 @@
 import * as THREE from 'three'
 import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
-import { makeRider } from './models.js'
+import { makeRider } from './rider.js'
 import { Tracks } from './tracks.js'
 import { snowFx, trackShape } from './snow.js'
-import { createPlayer, stepPlayer, wrapPi, STOP_YAW } from './physics.js'
+import { createPlayer, stepPlayer, wrapPi, airLeft, startCork, STOP_YAW } from './physics.js'
+import { planTrick, flyTrick } from './crewtricks.js'
 
 const SHOUTS = ['Yeeew!', 'Send it!', 'Hoooo!', 'Sick!', 'Look at that line!', 'Stomped it!', 'Pow day!']
 const OOPS = ['Ohhh!', 'You okay?!', 'Tree!', 'Yard sale!', 'Brutal!']
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 
 // Crew are AI riders running the exact same physics as the player: they carve, skid, jump cliffs,
-// butter-free but stylish (occasional 180s and grabs), dodge trees and rocks, and can wipe out.
+// pop off the snow, spin, flip, cork, grab and butter (crewtricks.js), dodge trees and rocks, and can wipe out.
+const Y = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3(), axis = new THREE.Vector3(), pivot = new THREE.Vector3()
+const q = new THREE.Quaternion(), qInv = new THREE.Quaternion()
 export class Crew {
   constructor(scene) {
     this.group = new THREE.Group()
@@ -25,6 +28,7 @@ export class Crew {
     this.cfg = cfg
     for (const r of this.riders) {
       this.group.remove(r.mesh)
+      r.mesh.userData.dispose()
       r.tracks.dispose()
     }
     this.riders = []
@@ -38,7 +42,7 @@ export class Crew {
         side: (i - (cfg.crewCount - 1) / 2) * 8 + (i % 2 ? 3 : -3),
         along: i % 2 ? -14 : 12 + i * 3,
         pitch: 1 + i * 0.12,
-        trick: 0, grabber: false, wasAir: false, phase: i * 2.1,
+        plan: null, popIn: 3 + i * 2, hold: 0, cork: 0, butterIn: 2 + i * 1.5, butter: 0, cheer: 0, up: new THREE.Vector3(0, 1, 0), phase: i * 2.1,
       })
     }
   }
@@ -61,6 +65,8 @@ export class Crew {
     p.h = Math.atan2(f.x, -f.z)
     p.grounded = true
     p.crashT = 0; p.edge = 0
+    Object.assign(p, { spin: 0, flip: 0, butter: 0, charge: 0, gvy: null, grabName: null })
+    Object.assign(r, { plan: null, hold: 0, cork: 0, butter: 0 })
     r.tracks.clear()
   }
 
@@ -75,7 +81,50 @@ export class Crew {
     return { text: list[Math.floor(Math.random() * list.length)], pitch: r.pitch * (kind === 'oops' ? 0.9 : 1) }
   }
 
-  ai(r, P, fr) {
+  // is the way ahead open for this many metres
+  clear(p, sp, metres) {
+    for (let d = 4; d < metres; d += 3) {
+      const x = p.x + (p.vx / sp) * d, z = p.z + (p.vz / sp) * d
+      if (treeHit(x, z, 1.4, this.cfg) || rockHit(x, z, 1.4, this.cfg)) return false
+    }
+    return true
+  }
+
+  // on the snow: every so often crouch and pop (sometimes wound up for a cork), or butter round a half turn or a full one
+  play(r, sp, dt, input) {
+    const p = r.p
+    if (p.crashT > 0) {
+      r.hold = r.butter = 0
+      return
+    }
+    if (r.butter) {
+      if (sp > 4 && Math.abs(p.butter) < Math.abs(r.butter) - 0.05) input[r.butter > 0 ? 'spinR' : 'spinL'] = true
+      else r.butter = 0
+      return
+    }
+    if (r.hold > 0) {
+      r.hold -= dt
+      if (r.hold > 0) input.jumpHeld = true
+      else if (r.cork) {
+        p.corkArm = 0.2
+        p.corkDir = r.cork
+      }
+      return
+    }
+    r.popIn -= dt
+    r.butterIn -= dt
+    if (r.butterIn < 0 && sp > 5 && sp < 21) {
+      r.butterIn = 3 + Math.random() * 4
+      r.butter = (Math.random() < 0.5 ? -1 : 1) * Math.PI * (Math.random() < 0.6 ? 1 : 2)
+    } else if (r.popIn < 0 && sp > 8) {
+      if (!this.clear(p, sp, sp * 1.8)) return void (r.popIn = 0.7)
+      r.popIn = 3.5 + Math.random() * 5
+      r.hold = 0.3 + Math.random() * 0.3
+      r.cork = Math.random() < 0.4 ? (Math.random() < 0.5 ? -1 : 1) : 0
+    }
+  }
+
+  ai(r, P, fr, dt) {
     const p = r.p, cfg = this.cfg
     const input = {}
     const sp = Math.hypot(p.vx, p.vz)
@@ -103,16 +152,12 @@ export class Crew {
         }
       }
       input.steer = steer
+      this.play(r, sp, dt, input)
       const alongRel = (p.x - P.x) * fr.f.x + (p.z - P.z) * fr.f.z - r.along
       if (alongRel > 7) input.brake = true
       else if (alongRel < -9) input.tuck = true
     } else {
-      // in the air: sometimes a 180 and a grab
-      if (r.trick && Math.abs(p.spin) < Math.PI - 0.5) {
-        if (r.trick > 0) input.spinR = true
-        else input.spinL = true
-      }
-      if (r.grabber) input.jumpHeld = true
+      return flyTrick(p, r.plan, r.plan?.grab ? airLeft(p, cfg) : 1)
     }
     return input
   }
@@ -125,28 +170,57 @@ export class Crew {
     for (const r of this.riders) {
       const p = r.p
       if (!Number.isFinite(p.x + p.y + p.z) || Math.hypot(p.x - P.x, p.z - P.z) > 120 || p.y < heightAt(p.x, p.z, cfg) - 60) this.place(r, P, 18)
-      const wasAir = !p.grounded
-      const events = stepPlayer(p, this.ai(r, P, fr), cfg, dt)
+      const events = stepPlayer(p, this.ai(r, P, fr, dt), cfg, dt)
       for (const ev of events) {
         if (ev.type === 'launch') {
-          r.trick = Math.random() < 0.35 ? (Math.random() < 0.5 ? 1 : -1) : 0
-          r.grabber = Math.random() < 0.5
-        } else if (ev.type === 'land' && ev.airTime > 0.4) this.powder?.burst(p.x, p.y, p.z, Math.min(1, ev.impact / 18))
+          r.plan = ev.grind || p.corking || p.spin ? null : planTrick(airLeft(p, cfg))
+          if (r.plan?.cork) {
+            p.corkDir = r.plan.cork
+            startCork(p, cfg)
+          }
+          r.hold = r.cork = r.butter = 0
+        } else if (ev.type === 'land') {
+          if (ev.airTime > 0.4) this.powder?.burst(p.x, p.y, p.z, Math.min(1, ev.impact / 18))
+          if (ev.clean && ev.airTime > 0.5 && Math.abs(ev.spin) + Math.abs(ev.flip) + Math.abs(ev.cork) > 3) r.cheer = 1.4 // stomped it
+          r.plan = null
+        }
       }
-      void wasAir
 
       // pose + place the mesh from the physics state
       const m = r.mesh
       const sp = Math.hypot(p.vx, p.vz)
+      r.cheer = Math.max(0, r.cheer - dt)
+      // square to the slope on the snow; in the air easing back towards level
       const { gx, gz } = gradAt(p.x, p.z, cfg)
-      const slope = p.grounded ? Math.atan(gx * Math.sin(p.h) + gz * -Math.cos(p.h)) : Math.atan2(p.vy, Math.max(1, sp)) * 0.7
-      m.position.set(p.x, p.y - p.landDip * 0.5 - p.sinkD * 0.8, p.z)
-      m.rotation.order = 'YXZ'
-      m.rotation.set(slope * 0.85, -(p.h + (p.switch ? Math.PI : 0) + p.spin + p.yawOff + p.stop * STOP_YAW), -p.edge * 0.5 * Math.min(1, sp / 14))
-      m.userData.pose(clamp(0.25 + p.landDip * 1.5 + (p.tuck ? 0.25 : 0) + (p.grounded ? 0 : 0.25) + Math.abs(p.edge) * 0.2, 0, 1), this.t, p.edge)
-      if (p.crashT > 0) m.rotation.z += Math.sin(this.t * 14) * 0.15 * Math.min(1, p.crashT)
+      n.set(-gx, 1, -gz).normalize()
+      if (!p.grounded) n.lerp(Y, 0.6)
+      r.up.lerp(n, 1 - Math.exp(-(p.grounded ? 14 : 3) * dt)).normalize()
+      const rel = (p.switch ? Math.PI : 0) + (p.grounded ? p.butter : p.spin) + p.yawOff + p.stop * STOP_YAW
+      m.position.set(p.x, p.y - p.sinkD * 0.42, p.z)
+      m.quaternion.setFromUnitVectors(Y, r.up).multiply(q.setFromAxisAngle(Y, -(p.h + rel)))
+      const fx = Math.sin(p.h), fz = -Math.cos(p.h), corkA = p.cork + p.corkOff
+      if (p.flip + p.flipOff || corkA) { // round the middle of the body, not the board
+        pivot.copy(r.up).multiplyScalar(0.8)
+        m.position.add(pivot)
+        if (corkA) axis.set(fx * 0.7 - fz * 0.3 * p.corkDir, 0.64, fz * 0.7 + fx * 0.3 * p.corkDir).normalize()
+        else axis.set(fz, 0, -fx)
+        q.setFromAxisAngle(axis, corkA ? -p.corkDir * corkA : p.flip + p.flipOff)
+        m.quaternion.premultiply(q)
+        m.position.sub(pivot.applyQuaternion(q))
+      }
+      const air = p.grounded || p.grind ? 0 : 1, turning = Math.min(1, Math.abs(p.flip) + p.cork)
+      m.userData.pose({
+        crouch: clamp(0.28 + p.landDip * 1.8 + p.charge * 0.9 + (p.tuck ? 0.3 : 0) + air * (0.12 + 0.4 * turning) + Math.abs(p.edge) * 0.25 + Math.abs(p.stop) * 0.2, 0, 1),
+        edge: (p.edge * Math.min(1, sp / 14) - p.stop * 0.6) * (1 - air) * (p.switch ? -1 : 1),
+        up: turning ? Y : axis.copy(Y).applyQuaternion(qInv.copy(m.quaternion).invert()),
+        look: wrapPi(Math.PI / 2 + rel),
+        grab: air ? p.grabName : null, air, t: this.t + r.phase,
+        spin: air ? clamp(-(r.plan?.spin || 0) * 0.4 - p.corkDir * p.cork, -1, 1) : 0,
+        cheer: r.cheer > 0 && r.cheer < 1.1 ? 1 : 0, crash: Math.min(1, p.crashT * 1.5), press: p.press * (p.switch ? -1 : 1),
+      }, dt)
+      if (p.crashT > 0) m.rotateZ(Math.sin(this.t * 14) * 0.15 * Math.min(1, p.crashT))
       r.tracks.mesh.visible = cfg.tracks > 0
-      const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.stop * STOP_YAW, p.edge) : null
+      const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
       if (shape) r.tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
       else r.tracks.lift()
       this.powder?.carve('c' + r.phase, p, dt)
