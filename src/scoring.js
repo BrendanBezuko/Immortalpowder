@@ -16,7 +16,7 @@ export function scoreLanding(ev, combo) {
   const parts = []
   if (ev.grab) parts.push(ev.grabName || 'Grab')
   if (flips > 0) parts.push((ev.flip > 0 ? 'Front' : 'Back') + 'flip' + (flips > 1 ? ` x${flips}` : ''))
-  if (corks > 0) parts.push(`${corks > 2 ? 'Triple ' : corks > 1 ? 'Double ' : ''}Cork ${corks * 360 + half * 180}`)
+  if (corks > 0) parts.push(`${corks > 2 ? 'Triple ' : corks > 1 ? 'Double ' : ''}${ev.back ? 'Back ' : ''}${ev.rodeo ? 'Rodeo' : 'Cork'} ${corks * 360 + half * 180}`)
   else if (half > 0) parts.push(`${half * 180}`)
   const name = parts.length ? parts.join(' ') : 'Air'
   const points = Math.round(base * (1 + combo * 0.25))
@@ -24,13 +24,13 @@ export function scoreLanding(ev, combo) {
   return { points, name, combo: combo + 1, good: true, crash: false, big }
 }
 
-export function scoreButter(half, combo) {
-  const points = Math.round(35 * half * (1 + combo * 0.25))
-  return { points, name: `Butter ${half * 180}`, combo: combo + 1 }
+export function scoreButter(half, combo, time = 0, end = '') {
+  const points = Math.round((35 * half + Math.min(6, time) * 25) * (1 + combo * 0.25))
+  return { points, name: half ? `${end ? end + ' b' : 'B'}utter ${half * 180}` : `${end} press`, combo: combo + 1 }
 }
 
 export function scoreGrind(ev, combo) {
-  const base = 40 + ev.time * 140 + (/Boardslide/.test(ev.name) ? 30 : 0) + (ev.worth || 0)
+  const base = 40 + ev.time * 140 + (/Boardslide/.test(ev.name) ? 30 : 0) + (ev.worth || 0) + (ev.press || 0) * 90
   return { points: Math.round(base * (1 + combo * 0.25)), name: ev.name, combo: combo + 1 }
 }
 
@@ -44,7 +44,7 @@ export function scorePark(ev, combo) {
 
 // Live readout while the trick is still in the air. Empty once the rider is down,
 // grinding, or has only just left the snow.
-export function airCallout({ grounded, airTime = 0, spin = 0, flip = 0, cork = 0, grabName = '', grind = false } = {}) {
+export function airCallout({ grounded, airTime = 0, spin = 0, flip = 0, cork = 0, rodeo = false, grabName = '', grind = false } = {}) {
   if (grounded || grind || airTime < 0.15) return ''
   const parts = []
   if (grabName) parts.push(grabName)
@@ -52,7 +52,7 @@ export function airCallout({ grounded, airTime = 0, spin = 0, flip = 0, cork = 0
   const spinDeg = Math.round(Math.abs(spin) * 180 / Math.PI)
   if (flipDeg >= 45) parts.push(`${flip > 0 ? 'Front' : 'Back'} ${flipDeg}°`)
   const corkDeg = Math.round(cork * 180 / Math.PI)
-  if (corkDeg >= 20) parts.push(`Cork ${corkDeg + (spinDeg >= 45 ? spinDeg : 0)}°`)
+  if (corkDeg >= 20) parts.push(`${rodeo ? 'Rodeo' : 'Cork'} ${corkDeg + (spinDeg >= 45 ? spinDeg : 0)}°`)
   else if (spinDeg >= 45) parts.push(`${spinDeg}°`)
   const clock = `${airTime.toFixed(1)}s`
   return parts.length ? `${parts.join(' ')}  ${clock}` : clock

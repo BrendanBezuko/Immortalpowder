@@ -19,9 +19,12 @@
       <div id="paused" hidden>Paused<div class="pause-actions"><button id="resume" class="primary">Resume</button><button id="restart" class="alt">Restart run</button><button id="pause-settings" class="alt">Settings</button><button id="fullscreen" class="alt">Full screen</button><button id="to-menu" class="alt">Main menu</button></div><small class="keys">Esc or P resumes</small></div>
       <div id="chat"></div>
       <div id="look" hidden>Your line</div>
-      <div id="balance" aria-hidden="true"><i id="balance-dot"></i><span class="keys">Balance · A/D to hold a press, edge or tuck at speed</span><span class="thumbs">Balance · steer against the drift</span></div>
+      <div id="balance" aria-hidden="true"><i id="balance-dot"></i><span class="keys">Balance · A/D to stay centred</span><span class="thumbs">Balance · steer to stay centred</span></div>
+      <div id="goals"><b id="rank"></b><i><u id="rank-bar"></u></i><ul id="goal-list"></ul></div>
+      <div id="toast" role="status"></div>
+      <div id="keys" class="keys" aria-hidden="true"></div>
       <div id="vignette"></div>
-      <div id="hint" class="hint"><span class="thumbs">Left thumb: steer, push up to tuck, pull down to brake<br />Hold Jump to crouch, let go to pop. In the air, hold it to grab</span><span class="keys">A/D steer · W tuck (hold on a flat to push) · Z/X hockey stop · F step off and walk (stopped) · Hold Space to crouch, release to pop · air: Q/E spin, W/S flip, hold Space to grab · ground: Q/E butter (hold balance with A/D) · P pause · C hold: look back · G map · R restart · M mute · O settings · gamepad supported</span></div>
+      <div id="hint" class="hint"><span class="thumbs">Left thumb steers. Hold Jump, push the stick to wind up a trick, let go to throw it</span><span class="keys">H controls on screen · G map · P pause · O settings</span></div>
       <div id="mini" hidden>
         <div id="mini-canvas"></div>
         <button id="mini-size" title="Bigger or smaller (N)" aria-label="Resize the mini map">⤢</button>
@@ -29,12 +32,12 @@
         <div id="mini-foot"><span id="mini-info"></span><button id="mini-park" title="Show the next terrain park" hidden>Parks</button><button id="mini-go" hidden>Drop in here</button></div>
       </div>
       <div id="touch" hidden>
-        <div id="stick-zone"><div id="stick"><i></i></div></div>
+        <div id="stick-zone"><div id="stick"><i></i><span data-dir="up"></span><span data-dir="down"></span><span data-dir="left"></span><span data-dir="right"></span><span data-dir="tl"></span><span data-dir="tr"></span></div></div>
         <button id="touch-pause" aria-label="Pause">II</button>
         <button data-hold="look" id="touch-look">Look back</button>
         <button data-hold="walk" id="touch-walk">Walk</button>
-        <button data-hold="spinL" id="touch-spin-l" aria-label="Spin left">⟲</button>
-        <button data-hold="spinR" id="touch-spin-r" aria-label="Spin right">⟳</button>
+        <button data-hold="pressB" id="touch-tail">Tail</button>
+        <button data-hold="pressF" id="touch-nose">Nose</button>
         <button data-hold="jump" id="touch-jump">Jump</button>
       </div>
     </div>
@@ -61,22 +64,21 @@
             <details>
               <summary>Controls</summary>
               <ul class="controls thumbs">
-                <li>Left thumb: steer. Push up to tuck or push along a flat, pull down to brake. Walk: step off the board when stopped, stick to walk, Walk again to strap in</li>
-                <li><b>Jump</b>: hold to crouch, let go to pop. On a rail, tap to hop off</li>
-                <li>Air: <b>⟲ ⟳</b> spin, stick up/down flips, hold <b>Jump</b> to grab (stick direction picks which one; let go and hold again for nine more)</li>
-                <li>Cork: hold <b>Jump</b> with the stick up and to one side, then let go of Jump</li>
-                <li>Ground: <b>⟲ ⟳</b> butter, steer to stay balanced. Let go half way round, or land a 180, to ride switch</li>
+                <li>Left thumb: steer. Up tucks or pushes along a flat, down and to a side brakes. <b>Walk</b>: step off the board when stopped, and strap back in</li>
+                <li><b>Jump</b>: hold to crouch, let go to pop. While you hold it, push the stick and keep it there to wind a trick up: side spins, up front flips, down back flips. Up first and then round to a side is a rodeo, side first and then up a cork. Longer is faster and further</li>
+                <li>Air: hold <b>Grab</b> and point the stick to pick one; let go and hold again for nine more</li>
+                <li><b>Nose</b> and <b>Tail</b>: hold for a press, steer to butter round. Rails lock in by themselves: steer to balance, tap <b>Hop</b> to leave</li>
               </ul>
               <ul class="controls keys">
-                <li><kbd>A</kbd><kbd>D</kbd> carve &nbsp; <kbd>W</kbd> tuck, or push along a flat &nbsp; <kbd>Z</kbd><kbd>X</kbd> hockey stop (heel side, toe side)</li>
-                <li><kbd>F</kbd> when stopped: step off the board and walk (<kbd>W</kbd><kbd>S</kbd> walk, <kbd>A</kbd><kbd>D</kbd> turn), <kbd>F</kbd> again to strap in</li>
-                <li><kbd>Space</kbd> hold to crouch, release to pop</li>
-                <li>Air: <kbd>Q</kbd><kbd>E</kbd> spin, <kbd>W</kbd><kbd>S</kbd> flip, hold <kbd>Space</kbd> to grab (+<kbd>A</kbd><kbd>D</kbd><kbd>W</kbd><kbd>S</kbd> picks Indy, Melon, Mute, Nose, Tail, Japan, Method, Stalefish, Roast Beef). Let go and hold <kbd>Space</kbd> again for nine more: Truck Driver, Seatbelt, Crail, Rocket Air, Bloody Dracula, Taipan, Nuclear, Chicken Salad, Canadian Bacon</li>
-                <li>Cork: crouch with <kbd>Space</kbd> while holding <kbd>W</kbd>+<kbd>A</kbd> or <kbd>W</kbd>+<kbd>D</kbd>, let go of <kbd>Space</kbd>. Keep the keys down on big air for a double</li>
-                <li>Ground: <kbd>Q</kbd><kbd>E</kbd> butter (let go half way round to ride switch; landing a 180 does the same) &nbsp; Rails and boxes: ride straight up the ramp, or land aligned (50-50) or sideways (boardslide); <kbd>Space</kbd> hops off</li>
-                <li>Park: tap balls and barrels with your board near the top (bonk), carve up a wall ride, or roll slowly up to the lip of a quarter pipe to stall (hold <kbd>Space</kbd> to hang there)</li>
-                <li><kbd>C</kbd> look back &nbsp; <kbd>G</kbd> map &nbsp; <kbd>N</kbd> mini map size (click it to pick where to ride) &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>O</kbd> settings</li>
-                <li>Gamepad works too.</li>
+                <li><kbd>A</kbd><kbd>D</kbd> carve &nbsp; <kbd>W</kbd> tuck, or push along a flat &nbsp; <kbd>S</kbd>+<kbd>A</kbd> / <kbd>S</kbd>+<kbd>D</kbd> brake on your heels / toes</li>
+                <li><kbd>Space</kbd> hold to crouch, let go to pop. Wind a trick up first: with <kbd>Space</kbd> down, press and keep holding <kbd>A</kbd> or <kbd>D</kbd> to spin, <kbd>W</kbd> front flip, <kbd>S</kbd> back flip, <kbd>W</kbd> then <kbd>A</kbd>/<kbd>D</kbd> rodeo, <kbd>A</kbd>/<kbd>D</kbd> then <kbd>W</kbd> cork. The longer you hold, the faster and further it goes</li>
+                <li>Air: press <kbd>Space</kbd> again and hold to grab (+<kbd>A</kbd><kbd>D</kbd><kbd>W</kbd><kbd>S</kbd> picks Indy, Melon, Mute, Nose, Tail, Japan, Method, Stalefish, Roast Beef). Once more for nine others: Truck Driver, Seatbelt, Crail, Rocket Air, Bloody Dracula, Taipan, Nuclear, Chicken Salad, Canadian Bacon</li>
+                <li><kbd>Q</kbd>+<kbd>E</kbd> nose press, <kbd>Z</kbd>+<kbd>X</kbd> tail press (the other way round riding switch). Hold it and add <kbd>A</kbd> or <kbd>D</kbd> to butter; let go half way round to ride switch</li>
+                <li>Rails and boxes lock in by themselves, straight or sideways. Balance with <kbd>A</kbd><kbd>D</kbd>; let go of <kbd>Space</kbd> to hop off. Presses work there too</li>
+                <li>Balance: a hard edge held at speed tips you in until you ease off, and flat out you have to hold it. Keep the dot near the middle</li>
+                <li>Park: tap balls and barrels near the top (bonk), carve up a wall ride, or roll slowly up to the lip of a quarter pipe to stall</li>
+                <li><kbd>F</kbd> when stopped: step off and walk &nbsp; <kbd>C</kbd> look back &nbsp; <kbd>H</kbd> controls on screen &nbsp; <kbd>G</kbd> map &nbsp; <kbd>N</kbd> mini map size &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>O</kbd> settings</li>
+                <li>Gamepad: <b>A</b> jump and grab, left stick winds tricks, <b>LB</b> tail press, <b>RB</b> nose press, <b>RT</b> tuck, <b>LT</b> brake.</li>
               </ul>
             </details>
           </section>

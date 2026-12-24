@@ -1,5 +1,5 @@
 // Standard-mapping gamepad. Left stick steers (analog), RT tuck, LT/B brake, A jump/grab,
-// LB/RB or right stick spin, hold R3/L3 to look back, Start pause, Y restart, Back = settings.
+// RB nose press, LB tail press (steer to butter), wind tricks up on the left stick with A held, hold R3/L3 to look back, Start pause, Y restart, Back = settings.
 const dz = (v, d = 0.15) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d))
 let prev = {}
 let lastPad = null
@@ -11,7 +11,6 @@ export function readPad() {
   if (!p) return null
   const b = (i) => !!p.buttons[i]?.pressed
   const v = (i) => p.buttons[i]?.value || 0
-  const rx = dz(p.axes[2] || 0)
   const cur = { jump: b(0), start: b(9), restart: b(3), back: b(8), walk: b(2) }
   const edge = (k) => cur[k] && !prev[k]
   const out = {
@@ -21,8 +20,8 @@ export function readPad() {
     jumpHeld: cur.jump,
     jumpPressed: edge('jump'),
     walkPressed: edge('walk'),
-    spinL: b(4) || rx < -0.4,
-    spinR: b(5) || rx > 0.4,
+    pressB: b(4),
+    pressF: b(5),
     look: b(11) || b(10),
     pause: edge('start'),
     restart: edge('restart'),

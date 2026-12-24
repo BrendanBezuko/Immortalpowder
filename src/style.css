@@ -143,9 +143,17 @@ body.touch button { touch-action: manipulation; }
 #touch button { padding: 0; border-radius: 50%; background: rgba(10,16,28,.42); border: 2px solid rgba(255,255,255,.45); color: #fff; font-weight: 700; }
 #touch button.on { background: rgba(255,77,46,.85); border-color: #fff; }
 #touch-jump { right: calc(env(safe-area-inset-right) + 22px); bottom: calc(env(safe-area-inset-bottom) + 26px); width: 92px; height: 92px; font-size: 17px; }
-#touch-spin-l, #touch-spin-r { width: 60px; height: 60px; font-size: 28px; line-height: 1; }
-#touch-spin-l { right: calc(env(safe-area-inset-right) + 126px); bottom: calc(env(safe-area-inset-bottom) + 32px); }
-#touch-spin-r { right: calc(env(safe-area-inset-right) + 72px); bottom: calc(env(safe-area-inset-bottom) + 128px); }
+#touch-tail, #touch-nose { width: 64px; height: 64px; font-size: 14px; }
+#touch-tail { right: calc(env(safe-area-inset-right) + 126px); bottom: calc(env(safe-area-inset-bottom) + 32px); }
+#touch-nose { right: calc(env(safe-area-inset-right) + 72px); bottom: calc(env(safe-area-inset-bottom) + 128px); }
+#stick span { position: absolute; font-size: 12px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,.8); transform: translate(-50%, -50%); }
+#stick [data-dir=up] { left: 50%; top: -12px; }
+#stick [data-dir=down] { left: 50%; top: calc(100% + 12px); }
+#stick [data-dir=left] { left: -6px; top: 50%; transform: translate(-100%, -50%); }
+#stick [data-dir=right] { left: calc(100% + 6px); top: 50%; transform: translate(0, -50%); }
+#stick [data-dir=tl] { left: 50%; top: -44px; }
+#stick [data-dir=tr] { left: 50%; top: -28px; }
+#touch.plain #stick span { display: none; }
 #touch-pause { left: 50%; margin-left: -23px; top: calc(env(safe-area-inset-top) + 10px); width: 46px; height: 46px; font-size: 15px; }
 #touch #touch-walk { right: calc(env(safe-area-inset-right) + 14px); top: calc(env(safe-area-inset-top) + 142px); width: auto; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 12px; }
 #touch #touch-look { right: calc(env(safe-area-inset-right) + 14px); top: calc(env(safe-area-inset-top) + 96px); width: auto; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 12px; }
@@ -155,7 +163,7 @@ body.touch .tl { left: calc(env(safe-area-inset-left) + 14px); max-width: 38vw; 
 body.touch .tr { right: calc(env(safe-area-inset-right) + 14px); }
 body.touch #trick { font-size: clamp(22px, 6vw, 40px); padding: 0 12px; }
 body.touch #trick.air { font-size: 22px; }
-body.touch .hint { top: 40%; bottom: auto; padding: 0 16px; font-size: 14px; opacity: .95; }
+body.touch .hint { top: 32%; bottom: auto; padding: 0 16px; font-size: 14px; opacity: .95; }
 body.touch .hint.quiet { opacity: 0; }
 body.touch #chat { bottom: auto; top: 36%; }
 body.touch #balance { bottom: auto; top: 62%; width: 160px; margin-left: -80px; }
@@ -270,3 +278,21 @@ body:not(.touch) #map-actions .alt, body:not(.touch) #map-side > button.alt, bod
   body:not(.touch) #map-ride { padding: 9px; }
   body:not(.touch) #map-status { min-height: 16px; }
 }
+
+/* ----- controls on screen, goals ----- */
+#keys { position: absolute; left: 18px; bottom: 16px; display: grid; grid-template-columns: auto auto; gap: 5px 16px; padding: 10px 12px; border-radius: 10px; background: rgba(10,18,32,.5); font-size: 12px; line-height: 1; }
+#keys div { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+#keys span { margin-left: 4px; }
+#keys kbd { min-width: 20px; padding: 3px 5px; border-radius: 4px; border: 1px solid #ffffff66; background: rgba(255,255,255,.12); text-align: center; font: 600 11px/1.1 inherit; color: #fff; }
+#keys kbd.on { background: #ff4d2e; border-color: #fff; }
+#goals { position: absolute; left: 18px; top: 190px; width: 200px; padding: 10px 12px 6px; border-radius: 10px; background: rgba(10,18,32,.5); font-size: 13px; }
+#goals b { display: block; font-size: 13px; }
+#goals i { display: block; height: 4px; margin: 5px 0 8px; border-radius: 2px; background: rgba(255,255,255,.3); overflow: hidden; }
+#goals u { display: block; height: 100%; width: 0; background: #ffd23f; }
+#goals ul { list-style: none; margin: 0; padding: 0; }
+#goals li { margin: 0 0 4px; }
+#goals li::before { content: '○'; margin-right: 6px; }
+#toast { position: absolute; left: 50%; top: 13%; transform: translateX(-50%); padding: 7px 16px; border-radius: 18px; background: rgba(10,18,32,.72); font-weight: 600; font-size: 15px; opacity: 0; transition: opacity .2s; white-space: nowrap; }
+#toast.show { opacity: 1; }
+body.touch #goals { display: none; }
+body.touch #paused:not([hidden]) ~ #goals:not([hidden]) { display: block; left: calc(env(safe-area-inset-left) + 14px); top: auto; bottom: calc(env(safe-area-inset-bottom) + 14px); }

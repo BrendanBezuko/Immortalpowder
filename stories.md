@@ -223,3 +223,11 @@ the resort's own slope; its features are ours, as nobody publishes the real layo
 
 ## 64. Terrain parks marked on the maps
 As a rider I want the terrain parks marked on the world map and the mini map by name, and to start at the top of any of them.
+65. As a rider, I brake with S+A on my heels and S+D on my toes.
+66. As a rider, I wind a trick up before I jump: hold Space, then press and hold directions. W front flip, S back flip, A/D spin, W then A/D rodeo, A/D then W cork. How long I hold it sets how fast and how far it goes; it cannot be started in the air.
+67. As a rider, once I am spinning I press Space again with a direction to grab.
+68. As a rider, Q+E is a nose press and Z+X a tail press (swapped riding switch), and holding one while I steer butters the board round.
+69. As a rider, rails lock me in with no button, and I balance along them with A/D.
+70. As a rider, balance matters while riding when I turn too sharply at speed or go flat out, and otherwise stays out of my way.
+71. As a player, I can show the controls on screen and turn them off (H or Settings). They change with what I am doing. On a phone the thumb stick is labelled instead.
+72. As a player, I get three goals at a time, points for close calls, and a rank that builds up over every run.

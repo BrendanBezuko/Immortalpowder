@@ -4,7 +4,7 @@ import { solidHit } from './park.js'
 import { makeRider } from './rider.js'
 import { Tracks } from './tracks.js'
 import { snowFx, trackShape } from './snow.js'
-import { createPlayer, stepPlayer, wrapPi, airLeft, startCork, STOP_YAW } from './physics.js'
+import { createPlayer, stepPlayer, wrapPi, airLeft, startCork, corkAxisOf, STOP_YAW } from './physics.js'
 import { planTrick, flyTrick } from './crewtricks.js'
 
 const SHOUTS = ['Yeeew!', 'Send it!', 'Hoooo!', 'Sick!', 'Look at that line!', 'Stomped it!', 'Pow day!']
@@ -106,10 +106,7 @@ export class Crew {
     if (r.hold > 0) {
       r.hold -= dt
       if (r.hold > 0) input.jumpHeld = true
-      else if (r.cork) {
-        p.corkArm = 0.2
-        p.corkDir = r.cork
-      }
+      else if (r.cork) p.wind = { kind: Math.random() < 0.4 ? 'rodeo' : 'cork', dir: r.cork, way: 1, amt: 0.3 }
       return
     }
     r.popIn -= dt
@@ -174,7 +171,7 @@ export class Crew {
       const events = stepPlayer(p, this.ai(r, P, fr, dt), cfg, dt)
       for (const ev of events) {
         if (ev.type === 'launch') {
-          r.plan = ev.grind || p.corking || p.spin ? null : planTrick(airLeft(p, cfg))
+          r.plan = ev.grind || p.throw || p.spin ? null : planTrick(airLeft(p, cfg))
           if (r.plan?.cork) {
             p.corkDir = r.plan.cork
             startCork(p, cfg)
@@ -203,9 +200,12 @@ export class Crew {
       if (p.flip + p.flipOff || corkA) { // round the middle of the body, not the board
         pivot.copy(r.up).multiplyScalar(0.8)
         m.position.add(pivot)
-        if (corkA) axis.set(fx * 0.7 - fz * 0.3 * p.corkDir, 0.64, fz * 0.7 + fx * 0.3 * p.corkDir).normalize()
+        if (corkA) {
+          const [f, s, u] = corkAxisOf(p)
+          axis.set(fx * f - fz * s, u, fz * f + fx * s).normalize()
+        }
         else axis.set(fz, 0, -fx)
-        q.setFromAxisAngle(axis, corkA ? -p.corkDir * corkA : p.flip + p.flipOff)
+        q.setFromAxisAngle(axis, corkA ? -corkA : p.flip + p.flipOff)
         m.quaternion.premultiply(q)
         m.position.sub(pivot.applyQuaternion(q))
       }

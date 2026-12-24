@@ -3,6 +3,7 @@ import { surfaceAt, surfaceParams } from './snow.js'
 import { railAt, railPoint, solidHit, onWall, inPark } from './park.js'
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
+import { stepWind, throwTurns } from './wind.js'
 
 const TAU = Math.PI * 2
 export const wrapPi = (a) => a - TAU * Math.round(a / TAU)
@@ -42,7 +43,9 @@ function basePlayerState(cfg, at) {
     grounded: true,
     edge: 0, // -1..1 board roll: sign = turn direction, magnitude = how hard it is on its edge
     spin: 0, flip: 0, flipOff: 0, yawOff: 0, butter: 0, charge: 0, landDip: 0,
-    cork: 0, corkOff: 0, corkDir: 1, corkRate: 0, corkArm: 0, corking: false, corkLock: false, // off-axis spin: how far round the tilted axis
+    cork: 0, corkOff: 0, corkDir: 1, corkWay: 1, rodeo: false, // off-axis spin: how far round the tilted axis, and which axis
+    wind: null, windKeys: [], windWait: [], windHold: 0, windGone: 0, windOn: false, // the trick being wound up in the crouch (wind.js)
+    throw: null, holdover: false, // the rotation you left the snow with; jump still down from before you did
     flipHeld: false, // W/S still down from before a bump threw you
     grabTimes: {}, grabName: null, grabSet: 0, grind: null, surf: null, surfP: null, catchCd: 0, chatter: 0, scrape: 0,
     airTime: 0, grabTime: 0, peak: 0,
@@ -51,19 +54,22 @@ function basePlayerState(cfg, at) {
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (-1 tail .. 1 nose)
     sinkD: 0, // metres the board (or your boots) are down in the snow
     walking: false, walkT: 0, // on foot, board under your arm
-    stop: 0, // hockey stop: -1 heel side (Z) .. 1 toe side (X), how far the board is thrown across the line
+    pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
+    stop: 0, // hockey stop: -1 heel side (S+A) .. 1 toe side (S+D), how far the board is thrown across the line
     stall: null, wallT: 0, // hanging on a coping; seconds up on a wall ride
     gvy: null, // vertical speed over the snow last step (null just after landing)
-    human: false, // only the player has to balance; the crew ride on rails
+    human: false, // the player: has to balance, and winds tricks up before the jump. The crew steer theirs in the air
   }
 }
 
-// input: {steer?, left, right, tuck, brake, jumpHeld, spinL, spinR}. Returns events[].
+// input: {steer?, left, right, tuck, brake, jumpHeld, jumpPressed, pressF, pressB}; the crew also use spinL, spinR.
+// Returns events[].
 //
 // Model: the board has its own heading. Rolling onto an edge makes it carve (turn rate ~ speed/radius,
 // capped by lateral grip); grip grows with edge angle, so a flat board drifts and a hard edge bites.
-// Holding jump on the ground crouches, releasing pops (longer hold = bigger pop). Q/E on the ground
-// butters (spins the board on its nose/tail); in the air they spin, and W/S flip.
+// Holding jump on the ground crouches, releasing pops (longer hold = bigger pop). Directions pressed during the crouch
+// wind up a spin, flip, cork or rodeo that leaves with you: what you throw, and how fast, is settled before take-off.
+// pressF/pressB stand on one end of the board; steering then swings it round (a butter).
 export const STOP_YAW = 1.45 // radians the board swings across the line of travel in a hockey stop (about 83 degrees)
 export const SINK_MAX = 0.6 // metres: how deep bottomless powder lets you settle
 export const WALK_ENTER = 4 // m/s: you can only step off the board when you are barely moving
@@ -92,7 +98,10 @@ export function stepPlayer(p, input, cfg, dt) {
   p.catchCd = Math.max(0, p.catchCd - dt)
 
   const control = p.crashT > 0 ? 0.3 : 1
-  const steer = (input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)) * control
+  const lean = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0) // before the crouch or a stop takes it over
+  if (p.human) input = stepWind(p, input, dt)
+  let steer = (input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)) * control
+  if (p.grounded && !p.walking && !p.stall && (input.pressF || input.pressB || input.brake)) steer *= 0.12 // it swings the board or picks the edge instead
   // critically damped spring: smooth onset and release, no overshoot (buttery)
   p.edgeV = (p.edgeV || 0) + (95 * (steer - p.edge) - 19 * (p.edgeV || 0)) * dt
   p.edge += p.edgeV * dt
@@ -105,9 +114,11 @@ export function stepPlayer(p, input, cfg, dt) {
   p.flexV += (160 * (load - p.flex) - 11 * p.flexV) * dt
   p.flex += p.flexV * dt
   p.balT += dt
-  if (!p.grounded || p.grind) {
+  if (!p.grounded && !(p.grind && p.human)) {
     p.bal *= Math.exp(-4 * dt)
     p.balV *= Math.exp(-4 * dt)
+  }
+  if (!p.grounded || p.grind) {
     p.press *= Math.exp(-8 * dt)
     p.stop *= Math.exp(-10 * dt)
     p.sinkD *= Math.exp(-12 * dt)
@@ -123,7 +134,7 @@ export function stepPlayer(p, input, cfg, dt) {
     return events
   }
   if (p.grind) {
-    stepGrind(p, input, cfg, dt, events)
+    stepGrind(p, input, lean, cfg, dt, events)
     return events
   }
 
@@ -152,9 +163,9 @@ export function stepPlayer(p, input, cfg, dt) {
     const fx = Math.sin(p.h), fz = -Math.cos(p.h), rx = Math.cos(p.h), rz = Math.sin(p.h)
     let fwd = p.vx * fx + p.vz * fz
     let lat = p.vx * rx + p.vz * rz
-    // Hockey stop: the board is thrown across the line of travel and set on its uphill edge. Z is one side, X the
-    // other; a plain brake (S, gamepad, touch) picks the side you are already leaning to.
-    const stopIn = p.crashT > 0 ? 0 : input.stopR ? 1 : input.stopL ? -1 : input.brake ? Math.sign(p.stop) || Math.sign(p.edge) || 1 : 0
+    // Hockey stop: the board is thrown across the line of travel and set on its uphill edge. Steering picks the
+    // side (S+A heels, S+D toes); a plain brake picks the one you are already leaning to.
+    const stopIn = p.crashT > 0 || !input.brake ? 0 : Math.abs(lean) > 0.3 ? Math.sign(lean) : Math.sign(p.stop) || Math.sign(p.edge) || 1
     p.stop += (stopIn - p.stop) * Math.min(1, 12 * dt)
     if (!stopIn && Math.abs(p.stop) < 0.01) p.stop = 0
     const as = Math.abs(p.stop)
@@ -193,20 +204,26 @@ export function stepPlayer(p, input, cfg, dt) {
       p.skate = stride
     }
 
-    // butter: spin the board on its nose/tail while sliding
-    const spinIn = (input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)
-    if (spinIn && speed > 3 && p.crashT <= 0 && p.charge === 0 && Math.abs(p.butter) < TAU * 1.1) {
-      p.butter += spinIn * 5.5 * dt
-      // one end is dug in and the base is dragging sideways: a press scrubs speed, more in soft snow
-      const scrub = Math.exp(-(1.1 + 0.8 * sprm.soft) * dt)
+    // presses and butters: stand on one end of the board, and swing the other round with the steering
+    const keyed = (input.pressF ? 1 : 0) - (input.pressB ? 1 : 0)
+    let swing = (input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)
+    const pressing = (keyed || swing) && speed > (p.pressEnd ? 2.2 : 3) && p.crashT <= 0
+    if (pressing) {
+      if (keyed && p.charge === 0 && Math.abs(lean) > 0.25) swing = lean
+      if (p.charge > 0 || (swing * p.butter > 0 && Math.abs(p.butter) >= TAU * 1.1)) swing = 0
+      p.butter += swing * 5.5 * dt
+      p.pressEnd = keyed || Math.sign(swing) || p.pressEnd
+      p.pressT += dt
+      // one end is dug in, and the base drags sideways as it comes round: it scrubs speed, more in soft snow
+      const scrub = Math.exp(-(1.1 + 0.8 * sprm.soft) * (swing ? 1 : 0.12 + 0.5 * Math.abs(Math.sin(p.butter))) * dt)
       fwd *= scrub
       lat *= scrub
-      p.skid = Math.max(p.skid, 0.7)
-    } else if (p.butter !== 0) {
+      p.skid = Math.max(p.skid, 0.7 * Math.max(Math.abs(swing), Math.abs(Math.sin(p.butter))))
+    } else if (p.pressEnd) {
       const half = Math.round(p.butter / Math.PI)
-      if (half !== 0 && speed > 2) events.push({ type: 'butter', half: Math.abs(half) })
+      if ((half !== 0 || p.pressT > 0.7) && speed > 2 && p.crashT <= 0) events.push({ type: 'butter', half: Math.abs(half), time: p.pressT, end: (p.pressEnd > 0) === p.switch ? 'Tail' : 'Nose' })
       settleStance(p, stanceYaw(p) + p.yawOff + p.butter)
-      p.butter = 0
+      p.butter = p.pressEnd = p.pressT = 0
     }
 
     p.vx = fx * fwd + rx * lat
@@ -220,14 +237,13 @@ export function stepPlayer(p, input, cfg, dt) {
       events.push({ type: 'fakie' })
     }
 
-    const pressing = p.butter !== 0
-    p.press += ((pressing ? Math.sign(p.butter) : 0) - p.press) * Math.min(1, 9 * dt)
-    stepBalance(p, steer, speed, Math.max(ae, as), pressing, cfg, dt, events)
+    p.press += (p.pressEnd - p.press) * Math.min(1, 9 * dt)
+    stepBalance(p, lean * control, speed, as > 0.3 ? 0 : ae, p.pressEnd !== 0, cfg, dt, events)
 
     // unstrap and walk: only from (nearly) a standstill
     if (input.walkPressed && p.crashT <= 0) {
       if (speed < WALK_ENTER) {
-        Object.assign(p, { walking: true, vx: 0, vz: 0, edge: 0, edgeV: 0, stop: 0, butter: 0, charge: 0, skid: 0, bal: 0, balV: 0, press: 0 })
+        Object.assign(p, { walking: true, vx: 0, vz: 0, edge: 0, edgeV: 0, stop: 0, butter: 0, pressEnd: 0, pressT: 0, wind: null, charge: 0, skid: 0, bal: 0, balV: 0, press: 0 })
         events.push({ type: 'walk', on: true })
         return events
       }
@@ -236,12 +252,6 @@ export function stepPlayer(p, input, cfg, dt) {
 
     // crouch while jump is held, pop on release
     if (input.jumpHeld && p.crashT <= 0) p.charge = Math.min(0.6, p.charge + dt)
-    // W + A/D held in the crouch winds up a cork; a moment's grace, as fingers rarely all lift together
-    p.corkArm = Math.max(0, p.corkArm - dt)
-    if (p.human && input.jumpHeld && corkHeld(input)) {
-      p.corkArm = 0.2
-      p.corkDir = corkHeld(input)
-    }
     let pop = 0
     if (!input.jumpHeld && p.charge > 0) {
       pop = 4.5 + 7.5 * Math.min(1, p.charge / 0.5)
@@ -269,11 +279,9 @@ export function stepPlayer(p, input, cfg, dt) {
       p.vy = vyL + pop
       p.gvy = null
       p.y = expectY + 0.05
-      const wound = p.corkArm > 0
       launch(p, events, true)
       p.flipHeld = false
-      p.corkArm = 0
-      if (wound) startCork(p, cfg)
+      startThrow(p, cfg)
     } else if (expectY > ground && fallsClear(nx, expectY, nz, p.vx, vyL, p.vz, p.butter ? 0.8 : LEG_REACH, cfg, dt)) {
       p.grounded = false
       p.vy = vyL
@@ -281,6 +289,8 @@ export function stepPlayer(p, input, cfg, dt) {
       p.gvy = null
       launch(p, events, false)
       p.flipHeld = true
+      if (p.wind) startThrow(p, cfg) // off a lip still crouched: what you wound up goes with you
+      else if (p.human && p.spin) startThrow(p, cfg)
     } else {
       p.gvy = (ground - p.y) / dt
       p.y = ground
@@ -299,26 +309,27 @@ export function stepPlayer(p, input, cfg, dt) {
       if (p.airTime < LATE_POP) {
         p.vy += 4.5 + 7.5 * Math.min(1, p.charge / 0.5)
         p.flipHeld = false
-        if (p.corkArm > 0) startCork(p, cfg)
+        if (p.throw) p.wind = p.throw // already on its way round: there is more air for it now
+        startThrow(p, cfg)
         events.push({ type: 'launch', pop: true })
       }
       p.charge = 0
     }
     p.peak = Math.max(p.peak, p.y)
-    p.spin += ((input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)) * 7 * dt
-    if (p.corking) stepCork(p, input, cfg, dt)
-    if (!input.tuck) p.corkLock = false
+    if (p.throw) stepThrow(p, input, cfg, dt)
+    else if (!p.human) p.spin += ((input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)) * 7 * dt
     // thrown by a bump while tucking or braking: that is not asking for a flip until you press again
     if (!input.tuck && !input.brake) p.flipHeld = false
     if (input.jumpPressed && p.grabTime > 0) p.grabSet = 1 - p.grabSet // let go and grab again: the second set of grabs
-    if (input.jumpHeld) {
+    if (!input.jumpHeld) p.holdover = false
+    if (input.jumpHeld && !p.holdover) {
       // grabbing: direction keys pick the grab instead of flipping
       p.grabTime += dt
       const gn = grabName(input.grabX, input.grabY, p.grabSet)
       p.grabName = gn
       p.grabTimes[gn] = (p.grabTimes[gn] || 0) + dt
     } else {
-      if (!p.corking && !p.corkLock && !p.flipHeld) p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
+      if (!p.human && !p.throw && !p.flipHeld) p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
       p.grabName = null
     }
     if (p.vy <= 2) {
@@ -339,7 +350,7 @@ export function stepPlayer(p, input, cfg, dt) {
       const impact = Math.min(-p.vy, vn) * (1 - 0.45 * lp.landSoft + 0.18 * ls.hard)
       const clean = errSpin < 0.8 && errFlip < 0.9 && errCork < 0.9 && impact < 30
       const ev = {
-        type: 'land', airTime: p.airTime, spin: p.spin, flip: p.flip, cork: p.cork, clean, impact,
+        type: 'land', airTime: p.airTime, spin: p.spin, flip: p.flip, cork: p.cork, rodeo: p.rodeo, back: p.corkWay < 0, clean, impact,
         grab: p.airTime > 0 && p.grabTime / p.airTime > 0.4,
         grabName: bestGrab(p), surface: ls.kind,
         drop: Math.max(0, p.peak - ground),
@@ -422,10 +433,10 @@ function stepWalk(p, input, cfg, dt, events) {
   }
 }
 
-// Balance. Standing on a board is an inverted pendulum that the rider keeps upright without thinking, until
-// something makes it hard: speed on a flat base (the board hunts and wants to catch an edge), rough snow, or a
-// press, where all the weight is over one end. Being on an edge or in a tuck steadies it. During a press the
-// rider leans against the drift with the steering input. Past +-1 it is a fall.
+// Balance. The dot goes where your steering pushes it, and you keep it near the middle. Ordinary riding looks after
+// itself; it only comes into play when you ask for too much: a hard edge held at speed tips you into the turn until
+// you ease off, and flat out the board starts to hunt from side to side. A press puts all your weight over one end.
+// Past +-1 it is a fall.
 export function stepBalance(p, steer, speed, ae, pressing, cfg, dt, events) {
   const B = cfg.balance ?? 0
   if (!p.human || B <= 0 || p.crashT > 0) {
@@ -433,8 +444,9 @@ export function stepBalance(p, steer, speed, ae, pressing, cfg, dt, events) {
     p.balV *= Math.exp(-6 * dt)
     return
   }
-  const fast = Math.min(1.6, Math.max(0, (speed - 13) / 20)) // starts near 47 km/h
-  const ride = Math.pow(fast, 1.4) * (0.35 + 0.65 * (1 - Math.min(1, ae * 1.6))) * (p.tuck ? 0.5 : 1) * (1 + 1.2 * (p.chatter || 0))
+  const fast = Math.min(1.5, Math.max(0, (speed - 21) / 16)) // starts near 76 km/h
+  const sharp = pressing ? 0 : (Math.max(0, ae - 0.7) / 0.3) * Math.min(1.3, Math.max(0, (speed - 13) / 13)) // a full edge above 47 km/h
+  const ride = Math.pow(fast, 1.4) * (p.tuck ? 0.45 : 0.9) * (1 + (p.chatter || 0))
   const press = pressing ? 0.55 + speed / 30 : 0
   const inst = B * (ride + press)
   const t = p.balT
@@ -443,28 +455,25 @@ export function stepBalance(p, steer, speed, ae, pressing, cfg, dt, events) {
     + gust * B * (ride * 5 + press * 2.2) // what knocks it off centre
     - 7 * (1 - Math.min(0.9, inst)) * p.bal // the rider's own reflexes, weaker the harder it gets
     - 3.2 * p.balV
-    + (pressing ? steer * 6 : 0) // lean against it
+    + Math.sign(p.edge) * sharp * B * 17
+    + steer * (pressing ? 2.6 : Math.min(1, ride) * 3)
   p.balV += acc * dt
   p.bal += p.balV * dt
-  if (Math.abs(p.bal) >= 1) {
-    p.bal = 0
-    p.balV = 0
-    p.vx *= 0.4
-    p.vz *= 0.4
-    p.crashT = 1.3
-    p.butter = 0
-    events.push({ type: 'tree', what: pressing ? 'WASHED OUT' : 'CAUGHT AN EDGE' })
-  }
+  if (Math.abs(p.bal) >= 1) fall(p, pressing || sharp > 0.5 ? 'WASHED OUT' : 'CAUGHT AN EDGE', events)
+}
+function fall(p, what, events) {
+  p.bal = p.balV = 0
+  p.vx *= 0.4
+  p.vz *= 0.4
+  p.crashT = 1.3
+  p.butter = p.pressEnd = p.pressT = 0
+  p.wind = null
+  events.push({ type: 'tree', what })
 }
 
-// Corks: a spin about an axis tipped well off vertical, so you go round and dip your head under at the same time.
-// Wound up on the ground, thrown by the pop, and it carries itself round; one turn always fits the air you have.
-// Keep the keys down and it goes round again if there is room for it.
-const corkHeld = (input) => {
-  const s = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
-  return input.tuck && Math.abs(s) > 0.4 ? Math.sign(s) : 0
-}
-const CORK_MIN_AIR = 0.65 // seconds: less air than this and the pop is just a pop
+// The rotation you leave the snow with. How long it was wound up sets how fast it goes and how many turns it is for;
+// if the air is shorter than that, fewer. You open up on a turn that lands. Keep the same keys held, and it goes round
+// once more if there is still room.
 export function airLeft(p, cfg) {
   let y = p.y, vy = p.vy
   const s = 0.04
@@ -475,32 +484,48 @@ export function airLeft(p, cfg) {
   }
   return 3
 }
-export function startCork(p, cfg) {
-  const air = airLeft(p, cfg)
-  if (air < CORK_MIN_AIR) return
-  p.corking = p.corkLock = true
-  p.corkRate = TAU / Math.min(1, air * 0.78)
-}
-function stepCork(p, input, cfg, dt) {
-  const turn = Math.floor(p.cork / TAU) + 1
-  const again = !input.jumpHeld && corkHeld(input) === p.corkDir
-  const left = turn * TAU - p.cork
-  p.cork += p.corkRate * (again ? 1 : Math.min(1, 0.35 + left / 0.9)) * dt // opens up to spot the landing
-  if (p.cork < turn * TAU) return
-  if (again) {
-    const air = airLeft(p, cfg)
-    if (air >= CORK_MIN_AIR) {
-      p.corkRate = TAU / Math.min(1, air * 0.78)
-      return
-    }
+export function startThrow(p, cfg) {
+  const w = p.wind || (p.human && p.spin ? { kind: 'spin', dir: Math.sign(p.spin), way: 1, amt: 0 } : null) // a butter carries on round
+  p.wind = null
+  if (!w) return false
+  const off = w.kind === 'cork' || w.kind === 'rodeo', unit = w.kind === 'spin' ? Math.PI : TAU
+  const plan = throwTurns(w, airLeft(p, cfg))
+  if (!plan) return false
+  const field = off ? 'cork' : w.kind, sign = off ? 1 : w.kind === 'spin' ? w.dir : w.way
+  const from = w.kind === 'spin' ? Math.abs(p.spin) * (Math.sign(p.spin) === sign ? 1 : -1) : 0
+  p.throw = { ...w, field, sign, unit, rate: plan.rate, max: plan.max, to: (Math.floor(from / unit + 0.05) + plan.n) * unit, held: true }
+  if (off) {
+    p.corkDir = w.dir
+    p.corkWay = w.way
+    p.rodeo = w.kind === 'rodeo'
   }
-  p.cork = turn * TAU
-  p.corking = false
+  return true
+}
+export function startCork(p, cfg) {
+  p.wind = { kind: 'cork', dir: p.corkDir, way: 1, amt: 0.2 }
+  return startThrow(p, cfg)
+}
+function stepThrow(p, input, cfg, dt) {
+  const t = p.throw
+  const s = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
+  const keys = (t.field === 'flip' || Math.sign(Math.abs(s) > 0.4 ? s : 0) === t.dir) && (t.kind === 'spin' || (t.way > 0 ? input.tuck : input.brake))
+  if (!keys || input.jumpHeld) t.held = false
+  const left = t.to - p[t.field] * t.sign
+  p[t.field] += t.sign * Math.min(left, t.rate * Math.min(1, 0.4 + left / 0.8) * dt) // opens up to spot the landing
+  if (left > 0.03) return
+  if (t.held && airLeft(p, cfg) > t.unit / t.max + 0.12) t.to += t.unit
+  else p[t.field] = t.sign * t.to
 }
 function endCork(p) {
   p.corkOff = wrapPi(p.cork)
   p.cork = 0
-  p.corking = false
+  p.throw = null
+}
+// The tilted axis a cork or a rodeo goes round, as [along the heading, to the right, up], turning by minus the angle.
+// A cork is mostly a spin with a dipped shoulder, a rodeo mostly a flip.
+export function corkAxisOf(p) {
+  const [f, r, u] = p.rodeo ? [0.12, 0.8, 0.58] : [0.7, 0.3, 0.64]
+  return [f * p.corkDir, r * p.corkWay, u * p.corkDir]
 }
 
 // Nothing holds you to the snow but gravity. When it drops away faster than you fall, you are in the air. The knees
@@ -519,12 +544,13 @@ function fallsClear(x, y, z, vx, vy, vz, reach, cfg, dt) {
 
 function launch(p, events, pop) {
   p.cork = p.corkOff = p.grabSet = 0
-  p.corking = p.corkLock = false
+  p.throw = null
+  p.holdover = p.charge > 0
   p.grabTimes = {}
   p.airTime = 0
   p.grabTime = 0
   p.spin = p.butter // a butter can roll into an air spin
-  p.butter = 0
+  p.butter = p.pressEnd = p.pressT = 0
   p.flip = 0
   p.peak = p.y
   events.push({ type: 'launch', pop })
@@ -600,7 +626,7 @@ function startGrind(p, rr, cfg, events, soft = false) {
   }
   if (soft) {
     p.spin = p.butter
-    p.butter = 0
+    p.butter = p.pressEnd = p.pressT = 0
     p.flip = 0
     p.grabTimes = {}
     p.grabName = null
@@ -609,13 +635,17 @@ function startGrind(p, rr, cfg, events, soft = false) {
   }
   p.grounded = false
   p.grind = { rail: r, sign, name: name + (r.label ? ' ' + r.label : ''), time: 0, speed: sp, s: rr.s, lat: rr.lat, dir: dirAng }
+  p.wind = null
+  // a crooked landing leaves you off centre from the first metre
+  p.bal = p.human ? Math.max(-0.4, Math.min(0.4, (Math.abs(m) < RAIL_ALIGN ? m : m - Math.sign(m) * Math.PI / 2) * 0.6)) : 0
+  p.balV = 0
   p.vy = 0
   p.y = top
   events.push({ type: 'launch', pop: false, grind: true })
   return true
 }
 
-function stepGrind(p, input, cfg, dt, events) {
+function stepGrind(p, input, lean, cfg, dt, events) {
   const g = p.grind, r = g.rail
   let at = railPoint(r, g.s)
   // uphill metal slows you, downhill metal speeds you up, and a box drags a little more than a rail
@@ -635,11 +665,41 @@ function stepGrind(p, input, cfg, dt, events) {
   p.vy = 0
   p.skid = 0
   g.time += dt
-  if (ended || input.jumpPressed) {
+  // on a press: the rail trick is worth more, and harder to hold
+  const end = (input.pressF ? 1 : 0) - (input.pressB ? 1 : 0)
+  p.press += (end - p.press) * Math.min(1, 9 * dt)
+  if (end) {
+    g.pressT = (g.pressT || 0) + dt
+    if (g.pressT > 0.35) g.press = (end > 0) === p.switch ? 'Tail' : 'Nose'
+  }
+  const B = p.human ? cfg.balance ?? 0 : 0
+  if (B > 0) {
+    // you fall off the side you let it run to; it gets harder the longer you are on, and easier on a wide box
+    const inst = B * (r.kind === 'box' ? 0.6 : 1) * (1 + Math.min(1.2, g.time * 0.35) + (end ? 0.6 : 0))
+    const t = p.balT
+    p.balV += (inst * 6 * p.bal + (Math.sin(t * 1.9 + r.len) * 0.7 + Math.sin(t * 4.3) * 0.4) * inst * 1.7 + lean * 5.5 - 2.6 * p.balV) * dt
+    p.bal += p.balV * dt
+    if (Math.abs(p.bal) >= 1) {
+      const side = Math.sign(p.bal)
+      p.grind = null
+      p.grounded = false
+      p.x += Math.cos(p.h) * side * 0.5
+      p.z += Math.sin(p.h) * side * 0.5
+      p.airTime = p.grabTime = p.spin = p.flip = 0
+      p.peak = p.y
+      p.treeCd = 0.6
+      fall(p, 'SLIPPED OFF', events)
+      return
+    }
+    // jump is wound up here too, and pops when you let go; the crew and the ends of the rail need no button
+    if (input.jumpHeld) p.charge = Math.min(0.6, p.charge + dt)
+  }
+  const hop = p.human && B > 0 ? !input.jumpHeld && p.charge > 0 : input.jumpPressed
+  if (ended || hop) {
     const oldH = p.h
     p.grind = null
     p.grounded = false
-    p.vy = at.slope * g.sign * g.speed + (input.jumpPressed ? 5.5 : 1) // off the end the way it points: a pole jam throws you up
+    p.vy = at.slope * g.sign * g.speed + (hop ? 4.5 + 4 * Math.min(1, p.charge / 0.5) : 1) // off the end the way it points: a pole jam throws you up
     if (Math.hypot(p.vx, p.vz) > 1) p.h = Math.atan2(p.vx, -p.vz)
     settleStance(p, oldH + stanceYaw(p) + p.spin - p.h)
     p.spin = 0
@@ -650,7 +710,11 @@ function stepGrind(p, input, cfg, dt, events) {
     p.grabSet = 0
     p.peak = p.y
     p.flipHeld = true // still in a tuck off the end is not a flip
-    events.push({ type: 'grind', name: g.name, time: g.time, kind: r.kind, worth: r.worth || 0 })
+    p.throw = null
+    p.holdover = p.charge > 0
+    if (hop) p.charge = 0
+    if (p.wind) startThrow(p, cfg)
+    events.push({ type: 'grind', name: g.name + (g.press ? ' ' + g.press.toLowerCase() + ' press' : ''), press: g.pressT || 0, time: g.time, kind: r.kind, worth: r.worth || 0 })
   }
 }
 

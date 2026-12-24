@@ -5,7 +5,7 @@ import { heightAt, gradAt, bareRock } from './terrain.js'
 import { plastered } from './alpine.js'
 import { MiniMap } from './mini.js'
 import { setTileCache } from './tiles.js'
-import { createPlayer, clearSpot, stepPlayer, STOP_YAW, WALK_ENTER } from './physics.js'
+import { createPlayer, clearSpot, stepPlayer, corkAxisOf, STOP_YAW, WALK_ENTER } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk } from './scoring.js'
 import { GRABS } from './tricks.js'
 import { World } from './world.js'
@@ -27,6 +27,9 @@ import { Tracks } from './tracks.js'
 import { Post } from './post.js'
 import { qualityOf } from './quality.js'
 import { Touch, mergePads } from './touch.js'
+import { windLabel } from './wind.js'
+import { KeyHelp } from './keyhelp.js'
+import { Goals, rankOf } from './goals.js'
 
 const cfg = loadConfig()
 cfg.dem = null // set when a real mountain is chosen
@@ -185,6 +188,9 @@ function applyLive() {
   weather.pace = cfg.weatherPace
   setTileCache(cfg.mapCache > 0)
   $('mini').hidden = !(cfg.minimap > 0)
+  $('keys').hidden = !(cfg.showKeys > 0)
+  $('touch').classList.toggle('plain', !(cfg.showKeys > 0))
+  $('goals').hidden = !(cfg.goals > 0)
   crew.riders.forEach((r, i) => r.mesh.userData.jacketMat.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
 }
 
@@ -213,6 +219,7 @@ function newRun() {
   score = 0
   combo = 0
   nextMilestone = 500
+  goals.reset(parksOf(cfg).length > 0)
   ridden = 0
   flashUntil = 0
   clearTimeout(trickTimer)
@@ -246,6 +253,7 @@ const mini = new MiniMap($('mini'), {
 })
 
 // ---------- HUD ----------
+const help = new KeyHelp($('keys'), $('touch'), $('touch-jump'))
 const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), bal: $('balance'), balDot: $('balance-dot'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow'), mute: $('mute'), look: $('look'), hint: $('hint') }
 let trickTimer, chatTimer
 let ridden = 0
@@ -266,6 +274,10 @@ function hud() {
 function bank(add) {
   if (!(add > 0)) return
   score += add
+  const was = rankOf(xp).i
+  xp += add
+  if (cfg.goals > 0 && rankOf(xp).i > was) toast(`Rank up: ${rankOf(xp).name}`)
+  try { localStorage.setItem('powder.xp', String(xp)) } catch { /* storage unavailable */ }
   if (score > best) {
     best = score
     try { localStorage.setItem('powder.best', String(best)) } catch { /* storage unavailable */ }
@@ -282,8 +294,8 @@ function flash(text, bad) {
   }, 1400)
 }
 function showAir(p) {
-  if (performance.now() < flashUntil) return
-  const text = airCallout(p)
+  if (performance.now() < flashUntil && !p.wind) return
+  const text = p.wind ? windLabel(p.wind) : airCallout(p)
   if (!text) {
     if (el.trick.classList.contains('air')) el.trick.className = ''
     return
@@ -307,7 +319,55 @@ function crashFx() {
   setTimeout(() => (el.vig.className = ''), 250)
 }
 
+// ---------- goals and rank ----------
+const goals = new Goals()
+let xp = 0
+try {
+  xp = Math.max(0, Number(localStorage.getItem('powder.xp')) || 0)
+} catch { /* storage unavailable */ }
+function goalsHud() {
+  const r = rankOf(xp)
+  $('rank').textContent = r.next ? `${r.name} · ${r.next - xp} to go` : r.name
+  $('rank-bar').style.width = r.part * 100 + '%'
+  $('goal-list').replaceChildren(...goals.active.map(({ g, have }) => {
+    const li = document.createElement('li')
+    li.textContent = g.text + (g.need > 1 ? `  ${have}/${g.need}` : '')
+    return li
+  }))
+}
+function goalDone(list) {
+  for (const g of list) {
+    bank(g.points)
+    toast(`Goal: ${g.text}  +${g.points}`)
+    say(crew.shout('cheer'))
+  }
+}
+let toastTimer
+function toast(text) {
+  const t = $('toast')
+  t.textContent = text
+  t.className = 'show'
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => (t.className = ''), 2600)
+}
+let goalKey = ''
+function goalTick(p, dt) {
+  const { close, done } = goals.tick(p, cfg, dt)
+  goalDone(done)
+  if (close) {
+    bank(25)
+    toast('Close call  +25')
+    goalDone(goals.event({ type: 'close' }))
+  }
+  const key = goals.active.map((a) => a.g.id + a.have).join() + xp
+  if (key !== goalKey) {
+    goalKey = key
+    goalsHud()
+  }
+}
+
 function handle(ev) {
+  if (cfg.goals > 0) goalDone(goals.event(ev))
   if (ev.type === 'walk') {
     flash(ev.denied ? `Stop first (under ${Math.round(WALK_ENTER * 3.6)} km/h) to step off` : ev.on ? 'On foot · W/S walk · A/D turn · F to strap in' : 'Strapped in')
   } else if (ev.type === 'tree') {
@@ -316,7 +376,7 @@ function handle(ev) {
     crashFx()
     setTimeout(() => say(crew.shout('oops')), 500)
   } else if (ev.type === 'butter') {
-    const r = scoreButter(ev.half, combo)
+    const r = scoreButter(ev.half, combo, ev.time, ev.end)
     combo = r.combo
     bank(r.points)
     flash(`${r.name}  +${r.points}`)
@@ -363,7 +423,8 @@ function handle(ev) {
 }
 
 // ---------- input ----------
-const MAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', KeyZ: 'stopL', KeyX: 'stopR', Space: 'jump', KeyQ: 'spinL', KeyE: 'spinR' }
+const MAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', Space: 'jump' }
+const both = (a, b) => keys.has(a) && keys.has(b)
 // C (hold) = look back at your line
 const settingsEl = $('settings')
 addEventListener('keydown', (e) => {
@@ -400,6 +461,12 @@ addEventListener('keydown', (e) => {
     flash(muted ? 'Muted' : 'Sound on')
     return
   }
+  if (e.code === 'KeyH') {
+    cfg.showKeys = cfg.showKeys > 0 ? 0 : 1
+    saveConfig(cfg)
+    applyLive()
+    return
+  }
   if (e.code === 'KeyR') return void newRun()
   if (e.code === 'KeyF' && state === 'playing' && !e.repeat) walkPressed = true
   if (e.code === 'Space') {
@@ -418,6 +485,8 @@ function readInput(pad) {
   const i = {}
   for (const [code, name] of Object.entries(MAP)) if (keys.has(code)) i[name] = true
   i.jumpHeld = !!i.jump
+  i.pressF = both('KeyQ', 'KeyE')
+  i.pressB = both('KeyZ', 'KeyX')
   i.jumpPressed = jumpPressed
   jumpPressed = false
   i.walkPressed = walkPressed
@@ -426,8 +495,8 @@ function readInput(pad) {
     if (pad.steer) i.steer = pad.steer // analog stick wins over keys when used
     i.tuck ||= pad.tuck
     i.brake ||= pad.brake
-    i.spinL ||= pad.spinL
-    i.spinR ||= pad.spinR
+    i.pressF ||= pad.pressF
+    i.pressB ||= pad.pressB
     i.jumpHeld ||= pad.jumpHeld
     i.jumpPressed ||= pad.jumpPressed
     i.walkPressed ||= pad.walkPressed
@@ -707,6 +776,7 @@ function frame(now) {
     const input = readInput(pad)
     if (suppressJump) input.jumpPressed = false
     for (const ev of stepPlayer(p, input, cfg, dt)) handle(ev)
+    if (cfg.goals > 0) goalTick(p, dt)
     crew.update(p, dt)
     const speed = Math.hypot(p.vx, p.vz)
     const idle = crew.idle(dt, speed)
@@ -732,6 +802,7 @@ function frame(now) {
   }
   if (state === 'playing' || state === 'paused') {
     showAir(player)
+    if (cfg.showKeys > 0 || touchOn) help.update(player, keys, touchOn)
     mini.update(player, dt)
   }
   // ---------- weather ----------
@@ -850,9 +921,9 @@ function frame(now) {
   const corkA = p.cork + p.corkOff
   if (corkA) {
     // round an axis tipped 50 degrees off vertical, along the line of travel and a little across it
-    const f = 0.7, r = 0.3 * p.corkDir
-    corkAxis.set(fx * f + Math.cos(p.h) * r, 0.64, fz * f + Math.sin(p.h) * r).normalize()
-    camera.quaternion.premultiply(corkQ.setFromAxisAngle(corkAxis, -p.corkDir * corkA))
+    const [f, r, u] = corkAxisOf(p)
+    corkAxis.set(fx * f + Math.cos(p.h) * r, u, fz * f + Math.sin(p.h) * r).normalize()
+    camera.quaternion.premultiply(corkQ.setFromAxisAngle(corkAxis, -corkA))
   }
   // never let the eye go under the snow: not where it is, and not just ahead of it on a roll or a landing
   {
@@ -863,7 +934,7 @@ function frame(now) {
   boardFlex.uFlex.value = Math.max(-0.6, Math.min(1.4, p.flex))
   boardFlex.uPress.value = p.press * stance
   // balance meter: only there when it matters
-  const showBal = state === 'playing' && p.grounded && (Math.abs(p.bal) > 0.12 || p.butter !== 0)
+  const showBal = state === 'playing' && cfg.balance > 0 && !p.walking && (p.grind || (p.grounded && (Math.abs(p.bal) > 0.15 || p.pressEnd !== 0)))
   el.bal.classList.toggle('show', showBal)
   el.bal.classList.toggle('danger', Math.abs(p.bal) > 0.65)
   el.balDot.style.left = 50 + Math.max(-1, Math.min(1, p.bal)) * 50 + '%'

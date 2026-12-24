@@ -621,31 +621,31 @@ describe('carving and the hockey stop', () => {
     for (let i = 0; i < steps; i++) stepPlayer(p, input, c, 1 / 60)
     return p
   }
-  it('Z and X throw the board across the line, one to each side, and it comes back when released', () => {
-    expect(ride({ stopL: true }, 30).stop).toBeLessThan(-0.95)
-    expect(ride({ stopR: true }, 30).stop).toBeGreaterThan(0.95)
-    const p = ride({ stopR: true }, 30)
+  it('S+A and S+D throw the board across the line, one to each side, and it comes back when released', () => {
+    expect(ride({ brake: true, left: true }, 30).stop).toBeLessThan(-0.95)
+    expect(ride({ brake: true, right: true }, 30).stop).toBeGreaterThan(0.95)
+    const p = ride({ brake: true, right: true }, 30)
     for (let i = 0; i < 60; i++) stepPlayer(p, none, c, 1 / 60)
     expect(p.stop).toBe(0)
     expect(STOP_YAW).toBeGreaterThan(1.2)
   })
   it('stops dead from 72 km/h on a 45 degree face within three seconds and holds there', () => {
-    const p = ride({ stopL: true }, 180)
+    const p = ride({ brake: true, left: true }, 180)
     expect(Math.hypot(p.vx, p.vz)).toBeLessThan(0.5)
     const z = p.z
-    for (let i = 0; i < 120; i++) stepPlayer(p, { stopL: true }, c, 1 / 60)
+    for (let i = 0; i < 120; i++) stepPlayer(p, { brake: true, left: true }, c, 1 / 60)
     expect(Math.abs(p.z - z)).toBeLessThan(1.5)
     expect(Math.hypot(ride(none, 180).vx, ride(none, 180).vz)).toBeGreaterThan(15)
   })
   it('a stop skids hard and ploughs a board-length swath; ice gives the edge less to bite', () => {
-    const p = ride({ stopR: true }, 20)
+    const p = ride({ brake: true, right: true }, 20)
     expect(p.skid).toBeGreaterThan(0.8)
     expect(trackShape(p.vx, p.vz, p.h + p.stop * STOP_YAW, p.edge).hw).toBeGreaterThan(0.6)
     const dist = (conditions) => {
       const cc = { ...c, conditions }
       const q = createPlayer(cc)
       q.z = -200; q.y = heightAt(0, -200, cc); q.vx = 0; q.vz = -20
-      for (let i = 0; i < 120; i++) stepPlayer(q, { stopR: true }, cc, 1 / 60)
+      for (let i = 0; i < 120; i++) stepPlayer(q, { brake: true, right: true }, cc, 1 / 60)
       return -200 - q.z
     }
     expect(dist('icy')).toBeGreaterThan(dist('packed'))
@@ -804,7 +804,9 @@ describe('corks and the second set of grabs', () => {
     const p = createPlayer(cc)
     p.human = true
     p.vx = 0; p.vz = -10
-    for (let i = 0; i < crouch; i++) stepPlayer(p, { ...held, jumpHeld: true }, cc, 1 / 60)
+    const keys = Object.keys(held) // Space first, then the directions one after another, all kept down
+    stepPlayer(p, { jumpHeld: true, jumpPressed: true }, cc, 1 / 60)
+    for (let i = 0; i < crouch; i++) stepPlayer(p, { ...Object.fromEntries(keys.filter((_, k) => i >= k * 5).map((k) => [k, true])), jumpHeld: true }, cc, 1 / 60)
     let maxFlip = 0
     for (let i = 0; i < 400; i++) {
       if (i === 1) p.y += drop // as if off a cliff
@@ -814,33 +816,61 @@ describe('corks and the second set of grabs', () => {
     }
     throw new Error('never landed')
   }
-  it('W + a side in the crouch throws a cork that comes round clean on its own', () => {
+  it('the order of the keys picks the trick, and it comes round clean on its own', () => {
+    const T = Math.PI * 2
     for (const side of ['left', 'right']) {
-      const { land, p, maxFlip } = jump({ tuck: true, [side]: true })
-      expect(land.cork).toBeCloseTo(Math.PI * 2, 1)
-      expect(land.clean).toBe(true)
-      expect(p.corkDir).toBe(side === 'right' ? 1 : -1)
-      expect(maxFlip).toBe(0)
-      expect(scoreLanding(land, 0).name).toBe('Cork 360')
+      const dir = side === 'right' ? 1 : -1
+      const cork = jump({ [side]: true, tuck: true }), rodeo = jump({ tuck: true, [side]: true }), spin = jump({ [side]: true })
+      expect([cork.p.corkDir, cork.land.rodeo, cork.land.clean]).toEqual([dir, false, true])
+      expect(cork.land.cork).toBeGreaterThan(T - 0.1)
+      expect(scoreLanding(cork.land, 0).name).toMatch(/Cork \d+$/)
+      expect([rodeo.p.corkDir, rodeo.land.rodeo, rodeo.land.clean]).toEqual([dir, true, true])
+      expect(scoreLanding(rodeo.land, 0).name).toMatch(/Rodeo \d+$/)
+      expect(spin.land.spin * dir).toBeGreaterThan(Math.PI - 0.1)
+      expect([spin.land.clean, spin.land.cork, spin.maxFlip]).toEqual([true, 0, 0])
     }
+    expect(jump({ tuck: true }).land.flip).toBeGreaterThan(T - 0.1)
+    expect(jump({ brake: true }).land.flip).toBeLessThan(-T + 0.1)
+    expect(jump({ brake: true, left: true }).land.back).toBe(true)
   })
-  it('holding W on through the cork does not start a flip', () => {
-    const { land, maxFlip } = jump({ tuck: true, right: true }, { after: { tuck: true, right: true } })
-    expect(maxFlip).toBe(0)
-    expect(land.clean).toBe(true)
+  it('winding longer spins faster and further, off the same jump', () => {
+    const far = (crouch) => Math.abs(jump({ right: true }, { crouch, drop: 14 }).land.spin)
+    expect(far(50)).toBeGreaterThan(far(14) + Math.PI * 0.9)
+    const w = (amt, air) => throwTurns({ kind: 'spin', dir: 1, way: 1, amt }, air)
+    expect(w(1, 1.5).rate).toBeGreaterThan(w(0.1, 1.5).rate)
+    expect(w(1, 0.7).n).toBeLessThan(w(1, 1.6).n) // never more than there is air for
+    expect(throwTurns({ kind: 'flip', dir: 1, way: 1, amt: 1 }, 0.4)).toBe(null)
+  })
+  it('lands clean whatever was wound, off anything from a hop to a cliff', () => {
+    for (const held of [{ left: true }, { tuck: true }, { brake: true }, { left: true, tuck: true }, { tuck: true, right: true }])
+      for (const crouch of [10, 25, 45, 70]) for (const drop of [0, 3, 9]) for (const slope of [0.3, 0.7])
+        expect(jump(held, { crouch, drop, slope }).land.clean, JSON.stringify({ held, crouch, drop, slope })).toBe(true)
   })
   it('big air with the keys held goes round again', () => {
-    const { land } = jump({ tuck: true, right: true }, { after: { tuck: true, right: true }, drop: 14 })
+    const keys = { right: true, tuck: true }
+    const { land } = jump(keys, { after: keys, drop: 14, crouch: 12 })
     expect(land.cork).toBeGreaterThan(Math.PI * 4 - 0.1)
     expect(land.clean).toBe(true)
     expect(scoreLanding(land, 0).name).toMatch(/^(Double|Triple) Cork/)
   })
-  it('W alone, a side alone, or a tap with no air is just a pop', () => {
-    expect(jump({ tuck: true }).land.cork).toBe(0)
-    expect(jump({ right: true }).land.cork).toBe(0)
-    const small = jump({ tuck: true, right: true }, { crouch: 1, slope: 0 }).land
-    expect(small.cork).toBe(0)
-    expect(small.clean).toBe(true)
+  it('directions held from before the crouch, or a tap with no air, are just a pop', () => {
+    const p = createPlayer(c)
+    p.human = true
+    p.vz = -10
+    for (let i = 0; i < 40; i++) stepPlayer(p, { tuck: true, right: true, jumpHeld: i > 5 }, c, 1 / 60)
+    expect(p.wind).toBe(null)
+    const small = jump({ right: true, tuck: true }, { crouch: 1, slope: 0 }).land
+    expect([small.cork, small.flip, small.clean]).toEqual([0, 0, true]) // no room for more than a quick 180
+  })
+  it('in the air nothing new can be started, but pressing Space again grabs', () => {
+    const p = createPlayer(c)
+    Object.assign(p, { human: true, grounded: false, vy: 14, holdover: true })
+    stepPlayer(p, { jumpHeld: true, tuck: true, grabX: 0, grabY: 1 }, c, 1 / 60)
+    expect(p.grabName).toBe(null) // still the crouch
+    stepPlayer(p, { tuck: true, right: true }, c, 1 / 60)
+    expect([p.flip, p.spin]).toEqual([0, 0])
+    stepPlayer(p, { jumpHeld: true, jumpPressed: true, grabX: 0, grabY: 1 }, c, 1 / 60)
+    expect(p.grabName).toBe('Nose')
   })
   it('landing half way round a cork is a wipeout', () => {
     const p = createPlayer(c)
@@ -1415,5 +1445,119 @@ describe('terrain parks', () => {
     for (const n of ['Sunridge', 'Rabbit Hill']) expect(PRESETS.find((p) => p.name.startsWith(n)).parks).toHaveLength(3)
     expect(placeNear(53.566, -113.372).name).toMatch(/Sunridge/)
     expect(placeNear(0, 0)).toBeNull()
+  })
+})
+
+import { throwTurns, trickOf, windLabel } from '../src/wind.js'
+
+describe('presses, butters and balance', () => {
+  const c = { ...DEFAULTS, slope: 0.35, bumpiness: 0, cliffs: 0, features: 0, park: 0, pillows: 0, treeDensity: 0, balance: 0, conditions: 'packed' }
+  const ride = (steps, v = 12, more = {}) => {
+    const cc = { ...c, ...more }, p = createPlayer(cc), events = []
+    Object.assign(p, { human: true, vx: 0, vz: -v })
+    for (const [input, n] of steps) for (let i = 0; i < n; i++) events.push(...stepPlayer(p, typeof input === 'function' ? input(p) : input, cc, 1 / 60))
+    return { p, events }
+  }
+  it('holds a press straight, and only comes round when you steer', () => {
+    const { p } = ride([[{ pressF: true }, 60]])
+    expect([p.press > 0.9, p.butter]).toEqual([true, 0])
+    expect(ride([[{ pressB: true }, 60]]).p.press).toBeLessThan(-0.9)
+    expect(ride([[{ pressF: true, right: true }, 30]]).p.butter).toBeGreaterThan(2)
+    expect(ride([[{ pressB: true, left: true }, 30]]).p.butter).toBeLessThan(-2)
+    expect(Math.abs(ride([[{ pressB: true, left: true }, 30]]).p.h)).toBeLessThan(0.15) // you keep going where you were going
+  })
+  it('names the end that is down, by the board and not by the way you are riding', () => {
+    const end = (input, sw) => {
+      const r = ride([[(p) => { if (sw !== undefined && !p.pressEnd) p.switch = sw; return input }, 60], [none, 2]])
+      return r.events.find((e) => e.type === 'butter').end
+    }
+    expect([end({ pressF: true }, false), end({ pressB: true }, false), end({ pressF: true }, true), end({ pressB: true }, true)]).toEqual(['Nose', 'Tail', 'Tail', 'Nose'])
+    expect(scoreButter(0, 0, 2, 'Nose').name).toBe('Nose press')
+    expect(scoreButter(2, 0, 1, 'Tail').name).toBe('Tail butter 360')
+  })
+  it('a butter popped off the snow carries on to a straight landing', () => {
+    const { p, events } = ride([[{ pressF: true, right: true }, 18], [{ pressF: true, jumpHeld: true }, 25], [none, 120]])
+    const land = events.find((e) => e.type === 'land')
+    expect(land.clean).toBe(true)
+    expect(p.switch).toBe(true)
+  })
+  const falls = (input, v, slope, s = 6) => ride([[(p) => { const k = v / Math.hypot(p.vx, p.vz); if (v > 5) { p.vx *= k; p.vz *= k } return typeof input === 'function' ? input(p) : input }, s * 60]], v, { balance: DEFAULTS.balance, slope }).events.filter((e) => e.type === 'tree').length
+  const keep = (p) => ({ steer: Math.max(-1, Math.min(1, -2.5 * p.bal - 0.8 * p.balV)) })
+  it('ordinary riding never needs it: turns at 40 km/h, straight at 70', () => {
+    let i = 0
+    expect(falls(() => ({ steer: Math.sign(Math.sin(i++ / 25)) }), 11, 0.35, 20)).toBe(0)
+    expect(falls(none, 19.5, 0.35, 20)).toBe(0)
+  })
+  it('a full edge held at speed washes out, easing off in time does not', () => {
+    expect(falls({ right: true }, 25, 0.35)).toBeGreaterThan(0)
+    let i = 0
+    expect(falls(() => ({ right: i++ % 50 < 22 }), 25, 0.35)).toBe(0)
+  })
+  it('flat out you have to hold it, and can', () => {
+    expect(falls(none, 38, 0.5, 15)).toBeGreaterThan(0)
+    expect(falls(keep, 38, 0.5, 15)).toBe(0)
+  })
+  it('directions name the trick in the order they went down', () => {
+    expect(trickOf(['left', 'up'])).toMatchObject({ kind: 'cork', dir: -1, way: 1 })
+    expect(trickOf(['up', 'right'])).toMatchObject({ kind: 'rodeo', dir: 1 })
+    expect(windLabel({ kind: 'rodeo', dir: 1, way: 1, amt: 0.5 })).toBe('⟳ Rodeo ●●○○')
+  })
+  it('on a rail you fall off to the side unless you steer against it, and Space hops off when let go', () => {
+    const cc = { ...DEFAULTS, seed: 7 }
+    const park = parksOf(cc)[0], r = park.rails.filter((q) => q.len > 12 && !q.coping).sort((a, b) => b.len - a.len)[0]
+    const slide = (input) => {
+      const at = railPoint(r, 0.5), p = createPlayer(cc)
+      Object.assign(p, { human: true, x: at.x, z: at.z, y: at.y + 0.05, grounded: false, vy: -0.5, vx: at.tx * 5, vz: at.tz * 5, h: Math.atan2(at.tx, -at.tz) })
+      const ev = []
+      for (let i = 0; i < 240 && !(i > 3 && !p.grind); i++) ev.push(...stepPlayer(p, input(p, i), cc, 1 / 60))
+      return ev
+    }
+    expect(slide(() => ({ right: true })).some((e) => e.what === 'SLIPPED OFF')).toBe(true)
+    expect(slide(keep).some((e) => e.type === 'grind')).toBe(true)
+    const hop = slide((p, i) => ({ ...keep(p), jumpHeld: i > 5 && i < 20 })).find((e) => e.type === 'grind')
+    expect(hop.time).toBeLessThan(0.6)
+  })
+})
+
+import { Goals, GOALS, rankOf } from '../src/goals.js'
+import { keysFor, stickFor, modeOf } from '../src/keyhelp.js'
+
+describe('goals, close calls and rank', () => {
+  it('counts what a goal asks for, pays once and draws a different one', () => {
+    const g = new Goals(() => 0)
+    expect(g.active.map((a) => a.g.id)).toEqual(['spin3', 'spin5', 'flip'])
+    expect(g.event({ type: 'land', clean: false, airTime: 1, spin: 7, flip: 0, cork: 0 })).toEqual([])
+    const done = g.event({ type: 'land', clean: true, airTime: 1, spin: 6.3, flip: 0, cork: 0 })
+    expect(done.map((d) => d.id)).toEqual(['spin3'])
+    expect(g.active.length).toBe(3)
+    expect(g.active.some((a) => a.g.id === 'spin3')).toBe(false)
+  })
+  it('only asks for rails where there is a park', () => {
+    for (let k = 0; k < 40; k++) expect(new Goals().active.some((a) => ['rails', 'board', 'park'].includes(a.g.id))).toBe(false)
+    expect(new Set(GOALS.map((g) => g.id)).size).toBe(GOALS.length)
+  })
+  it('sees a tree go by close, once, and not one you hit', () => {
+    const c = { ...DEFAULTS, treeDensity: 0.8, features: 0, park: 0 }
+    let tree = null
+    for (let i = 0; i < 4000 && !tree; i++) tree = treeHit(40 + (i % 60) * 1.3, -300 - Math.floor(i / 60) * 1.3, 0.5, c)
+    const pass = (off) => {
+      const g = new Goals(), p = { vx: 0, vz: -15, crashT: 0, x: tree.x + off, z: tree.z + 6, y: 0 }
+      let n = 0
+      for (let i = 0; i < 60; i++) { p.z -= 0.25; p.y = heightAt(p.x, p.z, c); if (g.near(p, 15, c, 1 / 60)) n++ }
+      return n
+    }
+    expect(pass(1.2)).toBeGreaterThan(0)
+  })
+  it('ranks climb with points', () => {
+    expect(rankOf(0).name).toBe('First tracks')
+    expect(rankOf(8000).i).toBe(2)
+    expect(rankOf(1e9)).toMatchObject({ next: null, part: 1 })
+  })
+  it('the keys on screen follow what you are doing', () => {
+    const p = createPlayer(DEFAULTS)
+    expect(modeOf(p)).toBe('ride')
+    expect(modeOf({ ...p, charge: 0.2 })).toBe('crouch')
+    expect(modeOf({ ...p, grounded: false })).toBe('air')
+    for (const m of ['ride', 'crouch', 'air', 'press', 'rail', 'walk']) expect(keysFor(m).length * Object.keys(stickFor(m)).length).toBeGreaterThan(0)
   })
 })
