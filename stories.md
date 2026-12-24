@@ -110,7 +110,7 @@ the game runs smoothly without a keyboard. (`touch.js`, `quality.js`)
 
 ## 37. Artificially steep, pillows everywhere
 As a rider I want the mountains steeper than real ones (45° by default, up to 58°) with pillows and mounds of
-powder all over them, not only in pillow fields, so every line is a staircase of drops. Snow holds on faces a real
+powder on them (since story 56: gathered in tight fields, not everywhere), so those lines are a staircase of drops. Snow holds on faces a real
 mountain would shed, pillows and cliff edges throw me out into the air, and landing on a steep face is soft.
 A slider sets how many pillows there are. (`moundAdd` in `features.js`)
 
@@ -188,3 +188,15 @@ bump keeps tucking or braking; a flip needs a fresh press in the air, or a jump 
 As a rider I want my crew to look like real snowboarders (one smooth body in loose clothes, boots strapped in, helmets,
 beanies, goggles) and to do tricks: spins, flips, corks, every grab with the hand on the board, butters, and a fist up when
 they stomp one. They only throw what fits the air they have. (`rider.js`, `crewtricks.js`)
+
+## 56. An alpine that looks like the alpine
+As a rider I want the high mountain to be massive rock split by chutes, not loose boulders: ranks of buttresses 20 to 40 m
+tall with clean chutes between them, above the tree line on real mountains and at the top (and on later high shoulders) of
+generated runs. Loose boulders are a lower mountain thing. (`alpine.js`)
+
+## 57. Pillow fields worth finding
+As a rider I want pillow and boulder fields to be less common, but tight: big fat pillows shoulder to shoulder, low down in
+the trees, with open slope between fields.
+
+## 58. Rock is a wall
+As a rider I want sheer rock to stop me (and a hard hit to drop me), not to carry me up it like a ramp.

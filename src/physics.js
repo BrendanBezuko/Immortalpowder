@@ -1,6 +1,6 @@
 import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
 import { surfaceAt, surfaceParams } from './snow.js'
-import { railAt } from './features.js'
+import { railAt, inParkZone } from './features.js'
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
 
@@ -244,6 +244,7 @@ export function stepPlayer(p, input, cfg, dt) {
     }
     if (p.crashT > 0) p.charge = 0
 
+    if (hitWall(p, cfg, dt, events)) p.gvy = null
     const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt
     const g2 = gradAt(p.x, p.z, cfg)
     const vyT = p.vx * g2.gx + p.vz * g2.gz
@@ -281,6 +282,7 @@ export function stepPlayer(p, input, cfg, dt) {
     p.vy -= G * dt
     p.vx += wind.x * 0.06 * dt
     p.vz += wind.z * 0.06 * dt
+    hitWall(p, cfg, dt, events)
     p.x += p.vx * dt
     p.y += p.vy * dt
     p.z += p.vz * dt
@@ -518,6 +520,28 @@ function launch(p, events, pop) {
   p.flip = 0
   p.peak = p.y
   events.push({ type: 'launch', pop })
+}
+
+// Sheer rock is a wall, not a ramp. Heading into one, you lose the speed that points at it and slide along; hard enough
+// and it is a crash. (The halfpipe is meant to be ridden up.)
+const SHEER = 2.4 // about 67 degrees
+function hitWall(p, cfg, dt, events) {
+  const sp = Math.hypot(p.vx, p.vz)
+  if (sp < 0.5) return false
+  const reach = Math.max(sp * dt, 0.35), x = p.x + (p.vx / sp) * reach, z = p.z + (p.vz / sp) * reach
+  if (heightAt(x, z, cfg) - p.y < SHEER * reach || (cfg.park && !cfg.dem && inParkZone(p.x, p.z))) return false
+  const { gx, gz } = gradAt(x, z, cfg), g = Math.hypot(gx, gz)
+  const into = g > SHEER * 0.8 ? (p.vx * gx + p.vz * gz) / g : 0
+  if (into <= 0) return false
+  p.vx -= (gx / g) * into * 1.15
+  p.vz -= (gz / g) * into * 1.15
+  if (into > 9 && p.crashT <= 0) {
+    p.vx *= 0.3
+    p.vz *= 0.3
+    p.crashT = 1.2
+    events.push({ type: 'tree', what: 'ROCK WALL!' })
+  }
+  return true
 }
 
 function bounce(p, ox, oz, keep) {

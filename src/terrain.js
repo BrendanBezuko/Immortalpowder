@@ -1,6 +1,7 @@
 // Pure, deterministic terrain + tree functions (no three.js) so they are unit-testable.
 import { demHeight } from './dem.js'
 import { featureAdd, parkRelief, lakeAt, naturalAt, keepClear, GARDEN_R } from './features.js'
+import { alpineAt, inMassif } from './alpine.js'
 
 export function hash2(x, z, seed) {
   let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041)) | 0
@@ -91,13 +92,13 @@ function procBase(x, z, c) {
     const frac = t - k
     // no ledge in the first band so the start is gentle
     const kk = Math.max(k, 0)
-    ledge = -c.cliffs * 11 * (kk + (k >= 0 ? smoothstep(0.9, 0.935, frac) : 0))
+    ledge = -c.cliffs * 11 * (kk + (k >= 0 ? smoothstep(0.88, 0.935, frac) : 0))
   }
   return base + pitch + rolling + fine + ledge
 }
 
-export function gradAt(x, z, c) {
-  const e = 0.5
+// e: how far either side to look; coarse terrain takes a wider look so its shading does not flicker from point to point
+export function gradAt(x, z, c, e = 0.5) {
   return {
     gx: (heightAt(x + e, z, c) - heightAt(x - e, z, c)) / (2 * e),
     gz: (heightAt(x, z + e, c) - heightAt(x, z - e, c)) / (2 * e),
@@ -127,7 +128,11 @@ export function treeInCell(ix, iz, c) {
     if (room <= 0) return null
     local *= Math.min(1, room)
     if (y > c.dem.treeline - 400 && kind !== 3) kind = 1
-  } else if (kind === 3) kind = 2
+  } else {
+    if (kind === 3) kind = 2
+    local *= 1 - 0.93 * alpineAt(x, z, c)
+  }
+  if (inMassif(x, z, c)) return null
   if (hash2(ix, iz, c.seed + 1) > local) return null
   return { x, z, s: 0.8 + hash2(ix, iz, c.seed + 4) * 0.7, kind }
 }
@@ -158,8 +163,8 @@ export function rockInCell(ix, iz, c) {
   const z = (iz + hash2(ix, iz, c.seed + 23)) * ROCK_CELL
   if (x * x + z * z < CLEAR_START * CLEAR_START) return null
   let chance = 0.05 + c.treeDensity * 0.2
-  if (c.dem && heightAt(x, z, c) > c.dem.treeline) chance += 0.2 // more boulders above the trees
-  if (lakeAt(x, z, c) || keepClear(x, z, c)) return null
+  chance *= 1 - 0.93 * alpineAt(x, z, c) // up high the rock is in the faces; loose boulders end up lower down
+  if (lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c)) return null
   // rock gardens: a tight field of big boulders under snow pillows
   const f = naturalAt(x, z, c)
   const garden = f && f.type === 'garden' && Math.hypot(x - f.cx, z - f.cz) < GARDEN_R

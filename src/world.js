@@ -7,7 +7,7 @@ import { PARK_RAILS, featurePropsInRect, icefallSize, CAVE } from './features.js
 
 const CHUNK = 40
 const SEGS = 32
-const FAR_SEGS = 12 // chunks past NEAR_RING are coarse: at that distance only the outline matters
+const FAR_SEGS = 20 // chunks past NEAR_RING are coarse: at that distance only the outline matters
 const NEAR_RING = 3 // default; phones use fewer full-detail rings
 const CAP = 2500
 
@@ -305,7 +305,7 @@ export class World {
         const x = cx * CHUNK + (kk / segs) * CHUNK
         const z = cz * CHUNK + (jj / segs) * CHUNK
         const y = heightAt(x, z, cfg)
-        const { gx, gz } = gradAt(x, z, cfg)
+        const { gx, gz } = gradAt(x, z, cfg, CHUNK / segs / 2)
         const il = 1 / Math.hypot(gx, 1, gz)
         pos.set([x, rim ? y - 4 : y, z], i)
                 nor.set([-gx * il, il, -gz * il], i)
@@ -332,7 +332,9 @@ export class World {
     for (let j = 0; j < n - 1; j++)
       for (let k = 0; k < n - 1; k++) {
         const a = j * n + k, b = a + 1, d = a + n, e = d + 1
-        idx.push(a, d, b, b, d, e)
+        // split the square along its flatter diagonal, or a cliff that crosses the grid at an angle comes out as saw teeth
+        if (Math.abs(pos[a * 3 + 1] - pos[e * 3 + 1]) < Math.abs(pos[b * 3 + 1] - pos[d * 3 + 1])) idx.push(a, d, e, a, e, b)
+        else idx.push(a, d, b, b, d, e)
       }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))

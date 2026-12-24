@@ -604,13 +604,14 @@ describe('steep mountains and powder mounds', () => {
     const drop = heightAt(0, 0, open) - heightAt(0, -2000, open)
     expect(Math.atan(drop / 2000) * 180 / Math.PI).toBeGreaterThan(40)
   })
-  it('mounds are everywhere, deterministic, and follow the slider', () => {
+  it('mounds gather in a few tight fields, deterministic, and follow the slider', () => {
     const count = (pillows) => {
       let n = 0
-      for (let ix = -20; ix < 20; ix++) for (let iz = -60; iz < -20; iz++) if (moundInCell(ix, iz, { ...c, pillows, park: 0, features: 0 })) n++
+      for (let ix = -20; ix < 20; ix++) for (let iz = -200; iz < -70; iz++) if (moundInCell(ix, iz, { ...c, pillows, park: 0, features: 0 })) n++
       return n
     }
-    expect(count(0.7)).toBeGreaterThan(400) // of 1600 cells
+    expect(count(0.7) / 5200).toBeGreaterThan(0.06)
+    expect(count(0.7) / 5200).toBeLessThan(0.3) // most of the mountain is open slope
     expect(count(1)).toBeGreaterThan(count(0.3))
     expect(moundAdd(33, -217, c)).toBe(moundAdd(33, -217, { ...c }))
     expect(moundAdd(33, -217, { ...c, pillows: 0 })).toBe(0)
@@ -1165,5 +1166,128 @@ describe('companions', () => {
     random.mockRestore()
     for (const n of [spins, flips, corks, grabs, butters]) expect(n).toBeGreaterThan(3)
     expect(wipeouts / airs).toBeLessThan(0.15)
+  })
+})
+
+import { alpineAt, massifIn, massifAt, massifAdd, inMassif } from '../src/alpine.js'
+import { FIELD_R } from '../src/features.js'
+
+describe('the alpine', () => {
+  const c = { ...DEFAULTS }
+  const massifs = (cc) => {
+    const out = []
+    for (let ix = -8; ix < 8; ix++) for (let iz = -14; iz < 0; iz++) { const m = massifIn(ix, iz, cc); if (m) out.push(m) }
+    return out
+  }
+  it('a run starts high, drops into the trees by the park, and comes over high ground again later', () => {
+    expect(alpineAt(0, -100, c)).toBe(1)
+    expect(alpineAt(0, -900, c)).toBe(0)
+    expect(alpineAt(0, -2200, c)).toBe(1)
+    expect(alpineAt(0, -3300, c)).toBe(0)
+  })
+  it('real mountains go by their tree line', () => {
+    const at = (h) => alpineAt(0, 0, { ...c, relief: 1, dem: { size: 4, data: new Float32Array(16).fill(h), res: 10, px0: 1, pz0: 1, treeline: 2000 } })
+    expect(at(2500)).toBe(1)
+    expect(at(1500)).toBe(0)
+  })
+  it('massive rock stands up there with chutes through it, and nowhere else', () => {
+    const all = [1, 7, 42].flatMap((seed) => massifs({ ...c, seed }).map((m) => [m, { ...c, seed }]))
+    expect(all.length).toBeGreaterThan(20)
+    let tall = 0, chutes = 0
+    for (const [m, cc] of all) {
+      expect(alpineAt(m.cx, m.cz, cc)).toBeGreaterThan(0.5)
+      expect(Math.hypot(m.cx, m.cz)).toBeGreaterThan(150) // room to start
+      let top = 0, was = false, gaps = 0
+      for (let v = -95; v <= 95; v += 2) {
+        const h = massifAdd(m.cx + v, m.cz + 5, cc)
+        expect(Number.isFinite(h) && h >= 0).toBe(true)
+        top = Math.max(top, h)
+        if (h > 8) was = true
+        else if (was && h < 0.5) { gaps++; was = false }
+      }
+      if (top > 15) tall++
+      chutes += gaps
+    }
+    expect(tall / all.length).toBeGreaterThan(0.7)
+    expect(chutes / all.length).toBeGreaterThan(0.7)
+    expect(massifAt(0, -900, c)).toBeNull()
+    expect(massifAdd(0, -330, { ...c, features: 0 })).toBe(0)
+  })
+  it('its rock is steep but never torn', () => {
+    // close in on the biggest change in every half metre: a cliff shrinks to nothing, a tear stays
+    const jump = (f, lo, hi) => {
+      let flo = f(lo), fhi = f(hi)
+      if (Math.abs(fhi - flo) < 1) return 0
+      for (let i = 0; i < 14; i++) {
+        const mid = (lo + hi) / 2, fm = f(mid)
+        if (Math.abs(fm - flo) > Math.abs(fhi - fm)) { hi = mid; fhi = fm } else { lo = mid; flo = fm }
+      }
+      return Math.abs(fhi - flo)
+    }
+    let worst = 0
+    for (const m of massifs(c)) for (let a = -100; a <= 100; a += 9) for (let b = -100; b < 100; b += 0.5) {
+      worst = Math.max(worst, jump((q) => massifAdd(m.cx + a, m.cz + q, c), b, b + 0.5), jump((q) => massifAdd(m.cx + q, m.cz + a, c), b, b + 0.5))
+    }
+    expect(worst).toBeLessThan(0.05)
+  })
+  it('on a real mountain it stands above the tree line and faces down the real slope', () => {
+    const size = 256, res = 30, data = new Float32Array(size * size)
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) data[j * size + i] = 2600 - (i - 128) * res * 0.8 // falls away to +x
+    const cc = { ...c, relief: 1, dem: { size, data, res, px0: 128, pz0: 128, treeline: 2000 } }
+    const all = []
+    for (let ix = -8; ix < 9; ix++) for (let iz = -8; iz < 9; iz++) { const m = massifIn(ix, iz, cc); if (m) all.push(m) }
+    expect(all.length).toBeGreaterThan(10)
+    for (const m of all) {
+      expect(m.fx).toBeCloseTo(1, 1)
+      expect(2600 - m.cx * 0.8).toBeGreaterThan(1750)
+    }
+  })
+  it('loose boulders are a lower mountain thing', () => {
+    const open = { ...c, features: 0, park: 0 }
+    const high = rocksInRect(-400, -380, 400, -60, open).length, low = rocksInRect(-400, -1000, 400, -680, open).length
+    expect(low).toBeGreaterThan(40)
+    expect(high).toBeLessThan(low * 0.2)
+  })
+  it('keeps boulders, trees and pillows out of the chutes', () => {
+    for (const m of massifs(c)) {
+      for (const r of [...rocksInRect(m.cx - 60, m.cz - 60, m.cx + 60, m.cz + 60, c), ...treesInRect(m.cx - 60, m.cz - 60, m.cx + 60, m.cz + 60, c)]) expect(inMassif(r.x, r.z, c)).toBe(false)
+    }
+  })
+  it('pillow fields are rare, low down, tight and tall', () => {
+    let fields = 0, all = 0
+    for (const seed of [1, 7, 42]) for (let ix = -10; ix < 10; ix++) for (let iz = -19; iz < 0; iz++) {
+      const cc = { ...c, seed, park: 0, pillows: 0 }, f = naturalInCell(ix, iz, cc)
+      if (f) all++
+      if (!f || (f.type !== 'pillows' && f.type !== 'garden')) continue
+      fields++
+      expect(alpineAt(f.cx, f.cz, cc)).toBeLessThan(0.4)
+      let covered = 0, n = 0, top = 0
+      for (let a = -20; a <= 20; a += 2) for (let b = -20; b <= 20; b += 2) {
+        if (Math.hypot(a, b) > FIELD_R - 12) continue
+        const h = featureAdd(f.cx + a, f.cz + b, cc)
+        n++
+        if (h > 0.8) covered++
+        top = Math.max(top, h)
+      }
+      expect(covered / n).toBeGreaterThan(0.7)
+      expect(top).toBeGreaterThan(2.5)
+    }
+    expect(fields).toBeGreaterThan(10)
+    expect(fields / all).toBeLessThan(0.3)
+  })
+  it('sheer rock stops you instead of letting you ride up it', () => {
+    let walls = 0
+    for (const seed of [7, 42]) for (const m of massifs({ ...c, seed })) for (const side of [1, -1]) {
+      const cc = { ...c, seed, treeDensity: 0 }, p = createPlayer(cc, { x: m.cx - side * 30, z: m.cz + 5 })
+      Object.assign(p, { vx: side * 14, vz: 0, h: side * Math.PI / 2, y: heightAt(p.x, p.z, cc) })
+      let y = p.y
+      for (let i = 0; i < 90; i++) {
+        const ev = stepPlayer(p, {}, cc, 1 / 60)
+        if (p.grounded) expect(p.y - y).toBeLessThan(1.2) // never hauled up a face in a single frame
+        y = p.y
+        if (ev.some((e) => e.what === 'ROCK WALL!')) walls++
+      }
+    }
+    expect(walls).toBeGreaterThan(0)
   })
 })
