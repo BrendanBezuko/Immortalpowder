@@ -19,3 +19,4 @@ Nothing here is bundled yet: current models are generated in code (`src/models.j
 - Elevation: AWS Open Data Terrain Tiles (Terrarium PNG), https://registry.opendata.aws/terrain-tiles/
 - Basemap: OpenTopoMap (CC-BY-SA), data (c) OpenStreetMap contributors, SRTM
 - Gap: no snow-covered spruce / alpine image reference was found by search; use your own photos or Poly Haven HDRIs for lighting checks.
+- Resorts and park names (`src/places.js`): written by hand; locations approximate. Sunridge (three parks: Porcupine, Yellowhead, Big Park) https://www.skisunridge.com/terrain.aspx, https://en.wikipedia.org/wiki/Sunridge_Ski_Area; Rabbit Hill (three parks, one the Grom Park) https://www.rabbithill.com/explore-rabbit-hill/terrain-park/, https://en.wikipedia.org/wiki/Rabbit_Hill_Snow_Resort

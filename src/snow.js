@@ -36,7 +36,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 // gx, gz: terrain gradient at the point (callers usually have it already). fresh: 0..1 recent snowfall.
 export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   const B = biasFor(c)
-  if (c.park && inParkZone(x, z)) {
+  if (inPark(x, z, c)) {
     return fin({ depth: 0.9, hard: 0.52, crust: 0, wet: 0, groomed: true })
   }
   // water ice: a frozen lake, or the face of a frozen waterfall
@@ -160,5 +160,6 @@ export function surfaceNoise(x, z, seed) {
 }
 
 // kept here to avoid a cycle with features.js
-import { inParkZone, lakeAt, naturalAt, moundAdd } from './features.js'
+import { inPark } from './park.js'
+import { lakeAt, naturalAt, moundAdd } from './features.js'
 import { plastered } from './alpine.js'

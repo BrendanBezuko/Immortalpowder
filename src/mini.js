@@ -1,6 +1,6 @@
 import L from 'leaflet'
 import { heightAt } from './terrain.js'
-import { inParkZone } from './features.js'
+import { parksOf, parkOutline, parkTop } from './park.js'
 import { tileBlob } from './tiles.js'
 
 // OpenTopoMap tiles, read through the on-device cache.
@@ -141,6 +141,8 @@ export class MiniMap {
     })
     press('#mini-go', () => this.drop())
     press('#mini-size', () => this.resize())
+    this.parkBtn = root.querySelector('#mini-park')
+    press('#mini-park', () => this.parks.length && this.aimPark(this.parks[this.nextPark++ % this.parks.length]))
     press('#mini-me', () => {
       this.follow = true
       this.setTarget(null)
@@ -172,9 +174,14 @@ export class MiniMap {
     if (dem) {
       cachedTiles({ maxNativeZoom: 15, maxZoom: 16, opacity: 0.92 }).addTo(map)
       L.control.attribution({ prefix: false }).addAttribution('© OpenStreetMap, SRTM | OpenTopoMap (CC-BY-SA)').addTo(map)
-    } else if (cfg.park) {
-      L.rectangle([this.ll(-46, -470), this.ll(46, -1410)], { color: '#ff7a3d', weight: 1.5, fillOpacity: 0.12, interactive: false }).addTo(map)
     }
+    // every terrain park, by name: click one to start from its top
+    this.parks = parksOf(cfg)
+    for (const p of this.parks)
+      L.polygon(parkOutline(p).map((q) => this.ll(q.x, q.z)), { color: '#ff7a3d', weight: 2, fillOpacity: 0.22, bubblingMouseEvents: false })
+        .bindTooltip(p.name, { sticky: true }).on('click', () => this.aimPark(p)).addTo(map)
+    this.parkBtn.hidden = !this.parks.length
+    this.nextPark = 0
     this.trail = L.polyline([], { color: '#ff4d2e', weight: 3, opacity: 0.9, interactive: false }).addTo(map)
     this.me = L.marker(this.ll(0, 0), { interactive: false, icon: L.divIcon({ className: '', html: '<div class="mini-me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map)
     this.pin = null
@@ -200,6 +207,13 @@ export class MiniMap {
     if (far) return void (this.info.textContent = 'Off this map: loads a new mountain')
     const dist = Math.hypot(t.x - p.x, t.z - p.z), dh = (heightAt(t.x, t.z, this.cfg) - p.y)
     this.info.textContent = `${dist > 950 ? (dist / 1000).toFixed(1) + ' km' : Math.round(dist) + ' m'} away, ${Math.abs(Math.round(dh))} m ${dh > 0 ? 'higher' : 'lower'}`
+  }
+
+  aimPark(p) {
+    const t = parkTop(p)
+    this.map.panTo(this.ll(t.x, t.z), { animate: false })
+    this.setTarget(t)
+    this.info.textContent = p.name
   }
 
   drop() {

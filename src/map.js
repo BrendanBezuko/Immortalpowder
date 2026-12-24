@@ -1,9 +1,10 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { cachedTiles } from './mini.js'
+import { cachedTiles, worldToPixel } from './mini.js'
 import { savedTiles, clearTiles } from './tiles.js'
 import { Loading, painted } from './loading.js'
-import { PRESETS, randomPreset, loadDem, demHeight, isSeaLevel } from './dem.js'
+import { loadDem, demHeight, isSeaLevel } from './dem.js'
+import { PRESETS, randomPreset, placeNear } from './places.js'
 
 // World map picker. Leaflet is bundled, but no map tiles are requested until the player opts in,
 // so by default the game makes no network calls.
@@ -33,14 +34,35 @@ export function setupMap(root, hooks) {
     ride.disabled = !pick
     ride.textContent = 'Drop in here'
   }
-  function setPick(lat, lon, name, region = 'default') {
+  // where to start: the top of the mountain, or the top of one of its terrain parks
+  const start = $('#map-start'), startRow = $('#map-start-row')
+  function fillStart(place) {
+    const parks = place?.parks || []
+    startRow.hidden = !parks.length
+    start.innerHTML = ''
+    start.add(new Option('Top of the mountain', ''))
+    for (const p of parks) start.add(new Option(`Terrain park: ${p.name} (${['small', 'medium', 'large', 'huge'][p.size - 1]}${p.pipe ? ', halfpipe' : ''})`, p.name))
+  }
+  // the parks of the mountain last loaded, drawn where they really lie on it
+  let parkLines = null
+  function showParks(dem, parks) {
+    parkLines?.remove()
+    parkLines = L.layerGroup(parks.map((p) =>
+      L.polygon(p.line.map((q) => map.unproject(L.point(worldToPixel(dem, q.x, q.z)), dem.z)), { color: '#ff7a3d', weight: 2, fillOpacity: 0.25, bubblingMouseEvents: false })
+        .bindTooltip(p.name, { permanent: true, direction: 'center', className: 'park-name' })
+        .on('click', () => { if ([...start.options].some((o) => o.value === p.name)) start.value = p.name })
+    )).addTo(map)
+  }
+  function setPick(lat, lon, name, region = 'default', place = placeNear(lat, lon)) {
     lon = ((((lon + 180) % 360) + 360) % 360) - 180
-    pick = { lat, lon, name, region }
+    if (pick?.place !== place || !start.options.length) fillStart(place)
+    pick = { lat, lon, name, region, place }
     invalidateRide() // drop an in-flight download so it cannot start the previous spot
     if (marker) marker.setLatLng([lat, lon])
     else marker = L.circleMarker([lat, lon], { radius: 9, color: '#ff4d2e', weight: 3, fillOpacity: 0.3 }).addTo(map)
     ride.disabled = false
     pins.forEach((m, i) => m.getElement()?.firstChild?.classList.toggle('sel', PRESETS[i].name === name))
+    root.querySelectorAll('.pin.sel').forEach((e) => (e.parentElement.style.zIndex = 9999))
     root.querySelectorAll('#map-presets button').forEach((b) => b.classList.toggle('on', b.textContent === name))
     setStatus(`${name}  (${lat.toFixed(4)}, ${lon.toFixed(4)})`)
   }
@@ -55,34 +77,40 @@ export function setupMap(root, hooks) {
     map.fitBounds(L.latLngBounds(PRESETS.map((p) => [p.lat, p.lon])).pad(0.1))
     // a pin for every preset, plus grouped quick-pick chips in the sidebar
     PRESETS.forEach((p) => {
-      const m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [18, 18], iconAnchor: [9, 18] }) })
+      const m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="pin ${p.kind}${p.parks && p.kind === 'resort' ? ' park' : ''}"></div>`, iconSize: [18, 18], iconAnchor: [9, 18] }) })
         .addTo(map)
-        .bindTooltip(p.name, { direction: 'top', offset: [0, -16] })
+        .bindTooltip(p.parks ? `<b>${p.name}</b><br />${p.parks.length > 1 ? 'Terrain parks' : 'Terrain park'}: ${p.parks.map((k) => k.name).join(', ')}` : `<b>${p.name}</b>`, { direction: 'top', offset: [0, -16] })
       m.on('click', () => goTo(p))
       pins.push(m)
     })
     const list = $('#map-presets')
     list.innerHTML = ''
-    const groups = {}
+    const groups = {}, chips = []
     PRESETS.forEach((p) => {
       if (!groups[p.group]) {
         const h = document.createElement('h3')
         h.textContent = p.group
-        const chips = document.createElement('div')
-        chips.className = 'chips'
-        list.append(h, chips)
-        groups[p.group] = chips
+        const box = document.createElement('div')
+        box.className = 'chips'
+        list.append(h, box)
+        groups[p.group] = box
       }
       const b = document.createElement('button')
       b.textContent = p.name
       b.addEventListener('click', () => goTo(p))
       groups[p.group].appendChild(b)
+      chips.push({ b, p, words: [p.name, p.group, ...(p.parks || []).map((k) => k.name)].join(' ').toLowerCase() })
+    })
+    $('#map-find').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase()
+      chips.forEach(({ b, words }) => (b.hidden = !words.includes(q)))
+      Object.values(groups).forEach((g) => (g.hidden = g.previousElementSibling.hidden = ![...g.children].some((b) => !b.hidden)))
     })
   }
 
   function goTo(p) {
     map.setView([p.lat, p.lon], 11)
-    setPick(p.lat, p.lon, p.name, p.region)
+    setPick(p.lat, p.lon, p.name, p.region, p.group ? p : undefined)
   }
 
   // what is saved on this device, and a way to wipe it: saved tiles show where you have been looking
@@ -139,7 +167,7 @@ export function setupMap(root, hooks) {
       const dem = readySea.dem
       readySea = null
       ride.textContent = 'Drop in here'
-      hooks.onRide(dem, pick)
+      hooks.onRide(dem, { ...pick, start: start.value })
       return
     }
     const gen = ++rideGen
@@ -173,7 +201,7 @@ export function setupMap(root, hooks) {
       loading.set(1, 'Laying down the snow')
       await painted()
       if (gen !== rideGen) return
-      hooks.onRide(dem, pick)
+      hooks.onRide(dem, { ...pick, start: start.value })
     } catch (e) {
       if (gen === rideGen) setStatus('Elevation download failed: ' + (e && e.message ? e.message : e))
     } finally {
@@ -187,6 +215,7 @@ export function setupMap(root, hooks) {
   })
 
   return {
+    showParks,
     // preset (optional): jump straight to a mountain and start the download; asks consent first if needed
     async open(preset) {
       root.hidden = false

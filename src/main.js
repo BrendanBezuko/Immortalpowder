@@ -6,7 +6,7 @@ import { plastered } from './alpine.js'
 import { MiniMap } from './mini.js'
 import { setTileCache } from './tiles.js'
 import { createPlayer, clearSpot, stepPlayer, STOP_YAW, WALK_ENTER } from './physics.js'
-import { scoreLanding, scoreButter, scoreGrind, airCallout, speedInk } from './scoring.js'
+import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk } from './scoring.js'
 import { GRABS } from './tricks.js'
 import { World } from './world.js'
 import { Crew } from './crew.js'
@@ -16,7 +16,8 @@ import { Weather, TYPES } from './weather.js'
 import { FarTerrain } from './far.js'
 import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
-import { PRESETS } from './dem.js'
+import { PRESETS } from './places.js'
+import { parksOf, parkTop, parkOutline } from './park.js'
 import { makeFirstPersonRig, makeHollowGeometry, flexAt } from './models.js'
 import { Sky } from './sky.js'
 import { skyAt, lightDir, clock } from './daynight.js'
@@ -29,6 +30,7 @@ import { Touch, mergePads } from './touch.js'
 
 const cfg = loadConfig()
 cfg.dem = null // set when a real mountain is chosen
+cfg.place = null // the marked place it belongs to, with its terrain parks
 const $ = (id) => document.getElementById(id)
 const EYE = 1.3
 
@@ -330,6 +332,13 @@ function handle(ev) {
     bank(r.points)
     flash(`${r.name}  +${r.points}`)
     rumble(0.3, 120, cfg.rumble)
+  } else if (ev.type === 'bonk' || ev.type === 'stall' || ev.type === 'wall') {
+    const r = scorePark(ev, combo)
+    combo = r.combo
+    bank(r.points)
+    flash(`${r.name}  +${r.points}`)
+    if (ev.type === 'bonk') sound.thump(0.9)
+    rumble(0.35, 90, cfg.rumble)
   } else if (ev.type === 'launch') {
     if (ev.pop) sound.thump(0.4)
   } else if (ev.type === 'land') {
@@ -521,7 +530,15 @@ const mapUI = setupMap($('map'), {
     cfg.dem = dem
     cfg.mountainName = pick.name
     cfg.region = pick.region || 'default'
+    cfg.place = pick.place
     newRun()
+    const parks = parksOf(cfg)
+    mapUI.showParks(dem, parks.map((p) => ({ name: p.name, line: parkOutline(p) })))
+    const park = parks.find((p) => p.name === pick.start)
+    if (park) {
+      const t = parkTop(park)
+      dropAt(t.x, t.z)
+    }
     closeMap(true)
   },
 })
@@ -937,5 +954,5 @@ function frame(now) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg, hollow, crew, camera }
+if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg, hollow, crew, camera, world }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

@@ -303,7 +303,9 @@ describe('models', () => {
 })
 
 import { surfaceAt, surfaceParams, CONDITIONS, REGIONS } from '../src/snow.js'
-import { PARK, PARK_JUMPS, PARK_RAILS, railAt, featureAdd, parkRelief, naturalInCell, NCELL } from '../src/features.js'
+import { featureAdd, naturalInCell, NCELL } from '../src/features.js'
+import { PARK, parkRelief, parksOf, railAt, railPoint, inPark, FEATURES, parkTop } from '../src/park.js'
+import { PRESETS, placeNear } from '../src/places.js'
 import { grabName, GRAB_POINTS, GRABS } from '../src/tricks.js'
 
 const surf = (c, x = 40, z = -120) => {
@@ -380,22 +382,6 @@ describe('terrain features', () => {
     expect(a).toBeCloseTo(b, 5)
     for (let s = 400; s < 1500; s += 25) expect(Math.abs(parkRelief(-(s + 1), c) - parkRelief(-s, c))).toBeLessThan(c.slope)
   })
-  it('kickers add height up to the lip then drop away', () => {
-    const j = PARK_JUMPS.find((x) => x.t === 'kicker')
-    const noPark = { ...c, park: 0, features: 0 }
-    const rise = (a) => heightAt(j.x, -a, c) - heightAt(j.x, -a, noPark) + parkRelief(-a, noPark)
-    const base = (a) => heightAt(j.x, -a, c) - parkRelief(-a, c) - (heightAt(j.x, -a, noPark))
-    expect(base(j.a - 1)).toBeGreaterThan(j.H * 0.6)
-    expect(base(j.a + 2)).toBeLessThan(0.3)
-    void rise
-  })
-  it('the halfpipe is a trench with walls', () => {
-    const p = PARK_JUMPS.find((x) => x.t === 'pipe')
-    const a = p.a + p.L / 2
-    const floor = featureAdd(p.x, -a, c), wall = featureAdd(p.x + p.fw + p.R + 0.5, -a, c)
-    expect(floor).toBeCloseTo(-p.R, 1)
-    expect(wall).toBeCloseTo(0, 1)
-  })
   it('natural features are deterministic, keep the start clear, and thin out with the slider', () => {
     let a = 0, b = 0
     for (let ix = -6; ix < 6; ix++) for (let iz = -14; iz < 2; iz++) {
@@ -407,12 +393,6 @@ describe('terrain features', () => {
     expect(a).toBeGreaterThan(b)
     expect(naturalInCell(3, -5, { ...cfg, features: 0 })).toBeNull()
     void NCELL
-  })
-  it('rails exist and are found by position', () => {
-    const r = PARK_RAILS[1]
-    const mx = (r.x0 + r.x1) / 2, mz = (r.z0 + r.z1) / 2
-    expect(railAt(mx, mz, c)?.rail.kind).toBe('rail')
-    expect(railAt(mx + 6, mz, c)).toBeNull()
   })
 })
 
@@ -437,41 +417,6 @@ describe('grabs and grinds', () => {
     for (let i = 0; i < 20; i++) stepPlayer(p, { jumpHeld: true, grabX: -1, grabY: 1, tuck: true }, c, 1 / 60)
     expect(p.grabName).toBe('Japan')
     expect(p.flip).toBe(0)
-  })
-  it('landing on a rail aligned starts a 50-50 and finishes with a grind event', () => {
-    const c = { ...cfg, treeDensity: 0, cliffs: 0, park: 1, features: 0, bumpiness: 0 }
-    const r = PARK_RAILS[1]
-    const p = createPlayer(c)
-    const ground = (x, z) => heightAt(x, z, c)
-    p.x = r.x0 + r.dx * 1.5
-    p.z = r.z0 + r.dz * 1.5
-    p.grounded = false
-    p.y = ground(p.x, p.z) + r.off + 0.1
-    p.vy = -1
-    p.h = Math.atan2(r.dx, -r.dz)
-    p.vx = r.dx * 8
-    p.vz = r.dz * 8
-    const events = []
-    for (let i = 0; i < 240 && !events.some((e) => e.type === 'grind'); i++) events.push(...stepPlayer(p, none, c, 1 / 60))
-    const g = events.find((e) => e.type === 'grind')
-    expect(g).toBeTruthy()
-    expect(g.name).toBe('50-50')
-    expect(g.time).toBeGreaterThan(0.3)
-    expect(scoreGrind(g, 0).points).toBeGreaterThan(40)
-  })
-  it('landing on a rail at a bad angle bails', () => {
-    const c = { ...cfg, treeDensity: 0, cliffs: 0, park: 1, features: 0, bumpiness: 0 }
-    const r = PARK_RAILS[1]
-    const p = createPlayer(c)
-    p.x = r.x0 + r.dx * 1.5; p.z = r.z0 + r.dz * 1.5
-    p.grounded = false
-    p.y = heightAt(p.x, p.z, c) + r.off + 0.1
-    p.vy = -1
-    p.h = Math.atan2(r.dx, -r.dz) + 0.9 // ~50 degrees off, neither aligned nor across
-    p.vx = r.dx * 8; p.vz = r.dz * 8
-    const ev = stepPlayer(p, none, c, 1 / 60)
-    expect(ev.some((e) => e.what === 'BAIL!')).toBe(true)
-    expect(p.grind).toBeNull()
   })
 })
 import { scoreGrind } from '../src/scoring.js'
@@ -931,7 +876,7 @@ describe('corks and the second set of grabs', () => {
 import { deflateSync } from 'node:zlib'
 import { decodePng } from '../src/png.js'
 import { despike } from '../src/dem.js'
-import { naturalAt, inParkZone, settlePile } from '../src/features.js'
+import { naturalAt, settlePile } from '../src/features.js'
 import { clearSpot } from '../src/physics.js'
 import { treeHit, rockHit } from '../src/terrain.js'
 
@@ -987,7 +932,7 @@ describe('nothing sticks out of the mountain', () => {
       for (let ix = -4; ix < 4; ix++) for (let iz = -20; iz < 0; iz++) {
         const f = naturalInCell(ix, iz, c)
         if (!f) continue
-        expect(inParkZone(f.cx, f.cz)).toBe(false)
+        expect(inPark(f.cx, f.cz, c)).toBe(false)
         if (f.type !== 'lake' && f.type !== 'couloir') continue
         lakes++
         for (let a = -28; a <= 28; a += 7) for (let b = -28; b <= 28; b += 7) worst = Math.max(worst, proud(f.cx + a, f.cz + b))
@@ -1332,5 +1277,143 @@ describe('the alpine', () => {
     }
     expect(rides).toBeGreaterThan(20)
     expect(stuck / rides).toBeLessThan(0.08) // hands off the controls: a bench now and then is the mountain's own
+  })
+})
+
+import { scorePark } from '../src/scoring.js'
+// a made-up resort: a 45 m river hill, falling to the east at about 14 degrees and flat above and below
+const hill = (drop = 45, run = 260) => {
+  const size = 768, res = 11.4, data = new Float32Array(size * size)
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = (i - 384) * res, t = Math.min(1, Math.max(0, x / run + 0.5))
+    data[j * size + i] = 680 - drop * t - Math.max(0, x) * 0.004 + 1.5 * Math.sin(j * 0.21) * Math.sin(i * 0.17)
+  }
+  return { size, data, res, px0: 384, pz0: 384, treeline: 2200 }
+}
+describe('terrain parks', () => {
+  const c = { ...cfg, treeDensity: 0, crewCount: 0, weatherMode: 'clear' }
+  const park = parksOf(c)[0]
+  // set the rider rolling straight down the park toward a point
+  const roll = (cc, p, a, v, speed) => {
+    const q = p.at(a, v), r = createPlayer(cc, q)
+    Object.assign(r, { x: q.x, z: q.z, y: heightAt(q.x, q.z, cc), vx: p.dx * speed, vz: p.dz * speed, h: Math.atan2(p.dx, -p.dz) })
+    return r
+  }
+  it('the big park has every feature in it at least once', () => {
+    for (const id of [...Object.keys(FEATURES), 'pipe']) expect([id, park.used.has(id)]).toEqual([id, true])
+    expect(park.rails.length).toBeGreaterThan(40)
+  })
+  it('is groomed, falls steadily and holds a steady pitch', () => {
+    for (let a = 0; a < park.L - 4; a += 4) {
+      const s = (park.ground(a) - park.ground(a + 4)) / 4
+      expect(s).toBeGreaterThan(0.1)
+      expect(s).toBeLessThan(0.5)
+    }
+    const q = park.at(300, -7)
+    expect(inPark(q.x, q.z, c)).toBe(true)
+    expect(treesInRect(-40, -1370, 40, -510, { ...c, treeDensity: 0.8 })).toHaveLength(0)
+  })
+  it('every rail is found under its own path and never dips into the snow', () => {
+    for (const r of park.rails) {
+      const m = railPoint(r, r.len / 2), hit = railAt(m.x, m.z, c)
+      expect(hit).toBeTruthy()
+      expect(hit.y).toBeCloseTo(m.y, 0)
+      for (let s = 0.3; s < r.len; s += 0.7) {
+        const q = railPoint(r, s)
+        if (!r.coping) expect([r.label, q.y - heightAt(q.x, q.z, c) > -0.12]).toEqual([r.label, true])
+      }
+    }
+  })
+  it('ride straight at any rail or box and you slide it, all the way or near enough', () => {
+    const missed = [], short = []
+    for (const r of park.rails) {
+      if (r.coping || r.label === 'handrail' || r.label === 'hubba' || r.label === 'battleship rail') continue // those you ollie on to
+      const p = roll(c, park, r.pts[0].a - 9, r.pts[0].v, 11), ev = []
+      let far = 0
+      for (let i = 0; i < 300 && !ev.some((e) => e.type === 'grind'); i++) { ev.push(...stepPlayer(p, {}, c, 1 / 60)); if (p.grind) far = p.grind.s }
+      const g = ev.find((e) => e.type === 'grind')
+      if (!g || !g.name.startsWith('50-50')) missed.push(r.label)
+      else if (far < r.len * 0.9) short.push(r.label)
+    }
+    expect(missed).toEqual([])
+    expect(short).toEqual([])
+  })
+  it('a C rail bends you round with it, and a pole jam throws you up', () => {
+    const on = (label) => park.rails.find((r) => r.label === label)
+    let r = on('C rail'), p = roll(c, park, r.pts[0].a - 9, r.pts[0].v, 11), side = 0
+    for (let i = 0; i < 240; i++) { stepPlayer(p, {}, c, 1 / 60); if (p.grind) side = Math.max(side, Math.abs(park.local(p.x, p.z).v - r.pts[0].v)) }
+    expect(side).toBeGreaterThan(2.5)
+    r = on('pole jam')
+    p = roll(c, park, r.pts[0].a - 6, r.pts[0].v, 10)
+    let up = 0
+    for (let i = 0; i < 240; i++) { stepPlayer(p, {}, c, 1 / 60); if (!p.grounded && !p.grind) up = Math.max(up, p.vy) }
+    expect(up).toBeGreaterThan(1.5)
+  })
+  it('landing at a bad angle on a rail bails', () => {
+    const r = park.rails.find((q) => q.look === 'rail' && !q.label), q = railPoint(r, 2)
+    const p = createPlayer(c, q)
+    Object.assign(p, { x: q.x, z: q.z, y: q.y + 0.1, vy: -1, grounded: false, vx: q.tx * 8, vz: q.tz * 8, h: Math.atan2(q.tx, -q.tz) + 0.9 })
+    expect(stepPlayer(p, {}, c, 1 / 60).some((e) => e.what === 'BAIL!')).toBe(true)
+    expect(p.grind).toBeNull()
+  })
+  it('balls, barrels, tyres and mailboxes can be tapped', () => {
+    for (const o of park.solids) {
+      const p = roll(c, park, o.a - 12, o.v, 11), ev = []
+      for (let i = 0; i < 150; i++) ev.push(...stepPlayer(p, {}, c, 1 / 60))
+      expect([o.id, ev.some((e) => e.type === 'bonk')]).toEqual([o.id, true])
+    }
+    expect(scorePark({ type: 'bonk', name: 'ball' }, 0)).toMatchObject({ name: 'Ball bonk', points: 70 })
+  })
+  it('roll up a quarter pipe slowly and you stall on the coping, then drop back in', () => {
+    const k = park.rails.find((r) => r.coping), m = k.pts[Math.floor(k.pts.length / 2)], s = k.coping
+    let got = null
+    for (let v0 = 6; v0 < 14 && !got; v0 += 0.5) {
+      const q = park.at(m.a - 2, m.v - s * 6), p = createPlayer(c, q), out = { x: -park.dz * s, z: park.dx * s }, ev = []
+      Object.assign(p, { x: q.x, z: q.z, y: heightAt(q.x, q.z, c), vx: out.x * v0, vz: out.z * v0, h: Math.atan2(out.x, -out.z) })
+      for (let i = 0; i < 240 && !got; i++) { ev.push(...stepPlayer(p, {}, c, 1 / 60)); if (ev.some((e) => e.type === 'stall')) got = { p, out } }
+    }
+    expect(got).toBeTruthy()
+    expect(got.p.vx * got.out.x + got.p.vz * got.out.z).toBeLessThan(0)
+  })
+  it('jumps throw you further the bigger they are, and land clean', () => {
+    const lips = park.props.filter((o) => o.t === 'lip' && Math.abs(o.v) < 1)
+    let flown = 0
+    for (const o of lips) {
+      const p = roll(c, park, o.a - 14, o.v, 13), ev = []
+      for (let i = 0; i < 260 && !ev.some((e) => e.type === 'land'); i++) ev.push(...stepPlayer(p, {}, c, 1 / 60))
+      const l = ev.find((e) => e.type === 'land')
+      expect(l?.clean).toBe(true)
+      flown = Math.max(flown, l.airTime)
+    }
+    expect(flown).toBeGreaterThan(0.9)
+  })
+  it('a small city hill still gets its three parks, on its real slope and clear of each other', () => {
+    const place = PRESETS.find((p) => p.name.startsWith('Sunridge'))
+    const cc = { ...c, dem: hill(), place }
+    const parks = parksOf(cc)
+    expect(parks.map((p) => p.name)).toEqual(['Big Park', 'Yellowhead', 'Porcupine'])
+    for (const p of parks) {
+      expect(p.dx).toBeGreaterThan(0.85) // down the hill
+      const t = parkTop(p), end = p.at(p.L, 0)
+      expect(heightAt(t.x, t.z, cc)).toBeGreaterThan(heightAt(end.x, end.z, cc) + 15)
+      for (let a = 0; a <= p.L; a += 5) expect(Math.abs(p.ground(a) - demHeight(cc.dem, p.at(a, 0).x, p.at(a, 0).z) * cc.relief)).toBeLessThan(18)
+      const r = createPlayer(cc, t)
+      let i = 0
+      while (p.local(r.x, r.z).a < p.L * 0.8 && i < 60 * 60) { stepPlayer(r, { tuck: true }, cc, 1 / 60); i++ }
+      expect(i).toBeLessThan(60 * 60)
+      for (const q of parks) if (q !== p) for (let a = 0; a <= p.L; a += 20) for (const v of [-p.hw, p.hw]) { const w = p.at(a, v), l = q.local(w.x, w.z); expect(l.a > 0 && l.a < q.L && Math.abs(l.v) < q.hw).toBe(false) }
+    }
+  })
+  it('real mountains only have parks at marked places, and the setting turns them off', () => {
+    expect(parksOf({ ...c, dem: hill(), place: null })).toHaveLength(0)
+    expect(parksOf({ ...c, park: 0 })).toHaveLength(0)
+  })
+  it('marks resorts and spots all over the world, the two Edmonton hills included', () => {
+    expect(PRESETS.length).toBeGreaterThan(100)
+    expect(new Set(PRESETS.map((p) => p.name)).size).toBe(PRESETS.length)
+    for (const p of PRESETS) { expect(Math.abs(p.lat)).toBeLessThan(70); expect(p.kind === 'spot' || p.parks.length > 0).toBe(true); expect(REGIONS[p.region]).toBeTruthy() }
+    for (const n of ['Sunridge', 'Rabbit Hill']) expect(PRESETS.find((p) => p.name.startsWith(n)).parks).toHaveLength(3)
+    expect(placeNear(53.566, -113.372).name).toMatch(/Sunridge/)
+    expect(placeNear(0, 0)).toBeNull()
   })
 })

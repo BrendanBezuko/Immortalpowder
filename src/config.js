@@ -55,7 +55,7 @@ export const SCHEMA = [
   { key: 'conditions', label: 'Snow conditions', type: 'select', options: [['auto', 'Auto (by region)'], ['powder', 'Perfect powder'], ['packed', 'Groomed / packed'], ['icy', 'Icy / blue ice'], ['crust', 'Wind crust'], ['thin', 'Low snow cover'], ['spring', 'Spring slush'], ['mixed', 'Mixed bag']], restart: true },
   { key: 'features', label: 'Natural features', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
   { key: 'pillows', label: 'Powder pillows & mounds', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
-  { key: 'park', label: 'Terrain park (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1, restart: true },
+  { key: 'park', label: 'Terrain parks (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1, restart: true },
   { group: 'Board & rider' },
   { key: 'boardColor', label: 'Board color', type: 'color' },
   { key: 'boardAccent', label: 'Board accent', type: 'color' },
@@ -102,7 +102,7 @@ export function loadConfig() {
 
 export function saveConfig(cfg) {
   try {
-    const { dem, ...plain } = cfg // never persist the big elevation grid
+    const { dem, place, ...plain } = cfg // never persist the big elevation grid
     localStorage.setItem(KEY, JSON.stringify(plain))
   } catch {
     /* storage unavailable: settings just won't persist */

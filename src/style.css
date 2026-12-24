@@ -237,3 +237,36 @@ button.link { background: none; padding: 0; font-size: 12px; text-align: left; t
 .flakes i { position: absolute; top: -10px; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: flake 6s linear infinite; }
 @keyframes flake { to { transform: translate(40px, 105vh); } }
 @media (prefers-reduced-motion: reduce) { .flakes { display: none; } .ridge { transition: none; } }
+
+/* ----- resorts, spots and terrain parks ----- */
+.pin { box-sizing: border-box; }
+.pin.spot { background: #2e86ff; }
+.pin.park::after { content: ''; position: absolute; left: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+.pin.sel { background: #ffd23f; }
+#map-find { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid #ffffff33; background: #ffffff12; color: inherit; font: inherit; font-size: 13px; }
+#map-key { display: flex; gap: 14px; font-size: 11px; opacity: .85; }
+#map-key .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #2e86ff; margin-right: 5px; }
+#map-key .dot.park { background: #ff4d2e; }
+#map-presets [hidden], #map-start-row[hidden] { display: none; }
+#map-start { max-width: 205px; }
+.park-name { background: rgba(10,18,32,.8); color: #fff; border: 0; box-shadow: none; font-weight: 700; }
+.park-name::before { display: none; }
+#mini-park { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+#mini-park[hidden] { display: none; }
+/* the list of places takes whatever height is left, so the whole panel fits one screen */
+body:not(.touch) #map-side { gap: 8px; padding: 12px 14px; }
+body:not(.touch) #map-presets { flex: 1 1 120px; min-height: 120px; max-height: none; }
+body:not(.touch) #map-side .grow { display: none; }
+body:not(.touch) #map-actions { display: grid; grid-template-columns: repeat(3, 1fr); }
+body:not(.touch) #map-start-row, body:not(.touch) #map-ride { grid-column: 1 / -1; }
+body:not(.touch) #map-actions .alt, body:not(.touch) #map-side > button.alt, body:not(.touch) #map-dice { padding: 7px 8px; font-size: 13px; white-space: nowrap; text-align: center; }
+#map-side, #map-presets { scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; }
+#map-presets { overflow-x: hidden; }
+@media (max-height: 820px) {
+  body:not(.touch) #map-side { gap: 6px; padding: 8px 14px; }
+  body:not(.touch) #map-side header p { display: none; }
+  body:not(.touch) #map-side header h1 { font-size: 21px; }
+  body:not(.touch) #map-presets { min-height: 100px; }
+  body:not(.touch) #map-ride { padding: 9px; }
+  body:not(.touch) #map-status { min-height: 16px; }
+}

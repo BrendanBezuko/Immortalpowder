@@ -30,8 +30,16 @@ export function scoreButter(half, combo) {
 }
 
 export function scoreGrind(ev, combo) {
-  const base = 40 + ev.time * 140 + (/Boardslide/.test(ev.name) ? 30 : 0)
+  const base = 40 + ev.time * 140 + (/Boardslide/.test(ev.name) ? 30 : 0) + (ev.worth || 0)
   return { points: Math.round(base * (1 + combo * 0.25)), name: ev.name, combo: combo + 1 }
+}
+
+// Taps, stalls and wall rides.
+export function scorePark(ev, combo) {
+  const [base, name] = ev.type === 'bonk' ? [70, `${ev.name[0].toUpperCase()}${ev.name.slice(1)} bonk`]
+    : ev.type === 'stall' ? [60 + ev.time * 70, ev.name]
+      : [40 + ev.time * 90, 'Wall ride']
+  return { points: Math.round(base * (1 + combo * 0.25)), name, combo: combo + 1 }
 }
 
 // Live readout while the trick is still in the air. Empty once the rider is down,

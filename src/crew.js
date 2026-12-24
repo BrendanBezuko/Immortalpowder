@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
+import { solidHit } from './park.js'
 import { makeRider } from './rider.js'
 import { Tracks } from './tracks.js'
 import { snowFx, trackShape } from './snow.js'
@@ -144,7 +145,7 @@ export class Crew {
       const vx = sp > 1 ? p.vx / sp : Math.sin(p.h), vz = sp > 1 ? p.vz / sp : -Math.cos(p.h)
       for (const d of [5, 9, 14]) {
         const qx = p.x + vx * d, qz = p.z + vz * d
-        const hit = treeHit(qx, qz, 1.5, cfg) || rockHit(qx, qz, 1.6, cfg)
+        const hit = treeHit(qx, qz, 1.5, cfg) || rockHit(qx, qz, 1.6, cfg) || solidHit(qx, qz, 1, cfg)
         if (hit) {
           const side = (hit.x - p.x) * Math.cos(p.h) + (hit.z - p.z) * Math.sin(p.h)
           steer = side > 0 ? -1 : 1

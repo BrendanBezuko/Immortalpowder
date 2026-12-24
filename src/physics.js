@@ -1,6 +1,6 @@
 import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
 import { surfaceAt, surfaceParams } from './snow.js'
-import { railAt, inParkZone } from './features.js'
+import { railAt, railPoint, solidHit, onWall, inPark } from './park.js'
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
 
@@ -52,6 +52,7 @@ function basePlayerState(cfg, at) {
     sinkD: 0, // metres the board (or your boots) are down in the snow
     walking: false, walkT: 0, // on foot, board under your arm
     stop: 0, // hockey stop: -1 heel side (Z) .. 1 toe side (X), how far the board is thrown across the line
+    stall: null, wallT: 0, // hanging on a coping; seconds up on a wall ride
     gvy: null, // vertical speed over the snow last step (null just after landing)
     human: false, // only the player has to balance; the crew ride on rails
   }
@@ -117,6 +118,10 @@ export function stepPlayer(p, input, cfg, dt) {
     return events
   }
 
+  if (p.stall) {
+    stepStall(p, input, cfg, dt, events)
+    return events
+  }
   if (p.grind) {
     stepGrind(p, input, cfg, dt, events)
     return events
@@ -257,6 +262,8 @@ export function stepPlayer(p, input, cfg, dt) {
     p.x = nx
     p.z = nz
 
+    const on = p.crashT <= 0 && pop <= 0 && p.treeCd <= 0 ? railAt(nx, nz, cfg) : null
+    if (on && startGrind(p, on, cfg, events, true)) return events
     if (pop > 0 && p.crashT <= 0) {
       p.grounded = false
       p.vy = vyL + pop
@@ -316,7 +323,7 @@ export function stepPlayer(p, input, cfg, dt) {
     }
     if (p.vy <= 2) {
       const rr = railAt(p.x, p.z, cfg)
-      if (rr && startGrind(p, rr, cfg, events)) return events
+      if (rr && p.treeCd <= 0 && startGrind(p, rr, cfg, events)) return events
     }
     const ground = heightAt(p.x, p.z, cfg)
     if (p.y <= ground) {
@@ -366,6 +373,7 @@ export function stepPlayer(p, input, cfg, dt) {
     }
   }
 
+  if (cfg.park) parkContact(p, cfg, dt, events)
   if (p.treeCd <= 0 && p.y - heightAt(p.x, p.z, cfg) < 4) {
     const t = treeHit(p.x, p.z, 0.45, cfg)
     if (t) {
@@ -529,7 +537,7 @@ function hitWall(p, cfg, dt, events) {
   const sp = Math.hypot(p.vx, p.vz)
   if (sp < 0.5) return false
   const reach = Math.max(sp * dt, 0.35), x = p.x + (p.vx / sp) * reach, z = p.z + (p.vz / sp) * reach
-  if (heightAt(x, z, cfg) - p.y < SHEER * reach || (cfg.park && !cfg.dem && inParkZone(p.x, p.z))) return false
+  if (heightAt(x, z, cfg) - p.y < SHEER * reach || inPark(p.x, p.z, cfg)) return false
   const { gx, gz } = gradAt(x, z, cfg), g = Math.hypot(gx, gz)
   const into = g > SHEER * 0.8 ? (p.vx * gx + p.vz * gz) / g : 0
   if (into <= 0) return false
@@ -562,21 +570,26 @@ function bestGrab(p) {
 }
 
 const RAIL_ALIGN = 0.55
+const RIDE_ON = 0.45 // metres: how far a rail's top may be from the board for you to slide straight on to it
 // Landing on a rail/box top: aligned = 50-50, crosswise = boardslide, anything else bails.
-function startGrind(p, rr, cfg, events) {
-  const r = rr.rail
-  const top = heightAt(p.x, p.z, cfg) + r.off
-  if (p.y > top + 0.3 || p.y < top - 0.7) return false
+// soft: riding on from the snow, where a bad angle just means you miss it.
+function startGrind(p, rr, cfg, events, soft = false) {
+  const r = rr.rail, top = rr.y
+  if (soft ? Math.abs(p.y - top) > RIDE_ON : p.y > top + 0.3 || p.y < top - 0.7) return false
   const sp = Math.hypot(p.vx, p.vz)
+  const along = p.vx * rr.tx + p.vz * rr.tz
+  if (r.coping && Math.abs(along) < sp * 0.75) return startStall(p, rr, sp, events)
   if (sp < 3) return false
-  const sign = p.vx * r.dx + p.vz * r.dz >= 0 ? 1 : -1
-  const dirAng = Math.atan2(r.dx * sign, -r.dz * sign)
-  const rel = wrapPi(p.h + p.spin - dirAng)
+  if (soft && Math.abs(along) < sp * 0.8) return false
+  const sign = along >= 0 ? 1 : -1
+  const dirAng = Math.atan2(rr.tx * sign, -rr.tz * sign)
+  const rel = wrapPi(p.h + (p.grounded ? p.butter : p.spin) - dirAng)
   const m = rel - Math.PI * Math.round(rel / Math.PI)
   let name = null
   if (Math.abs(m) < RAIL_ALIGN) name = '50-50'
   else if (Math.abs(Math.abs(m) - Math.PI / 2) < RAIL_ALIGN) name = 'Boardslide'
   if (nearestMultipleErr(p.cork, TAU) > 0.9) name = null // still upside down
+  if (!name && soft) return false
   endCork(p)
   if (!name) {
     p.vx *= 0.3
@@ -585,7 +598,17 @@ function startGrind(p, rr, cfg, events) {
     events.push({ type: 'tree', what: 'BAIL!' })
     return false
   }
-  p.grind = { rail: r, sign, name: name + (r.kind === 'box' ? ' box' : ''), time: 0, speed: sp }
+  if (soft) {
+    p.spin = p.butter
+    p.butter = 0
+    p.flip = 0
+    p.grabTimes = {}
+    p.grabName = null
+    p.gvy = null
+    p.charge = 0
+  }
+  p.grounded = false
+  p.grind = { rail: r, sign, name: name + (r.label ? ' ' + r.label : ''), time: 0, speed: sp, s: rr.s, lat: rr.lat, dir: dirAng }
   p.vy = 0
   p.y = top
   events.push({ type: 'launch', pop: false, grind: true })
@@ -594,28 +617,29 @@ function startGrind(p, rr, cfg, events) {
 
 function stepGrind(p, input, cfg, dt, events) {
   const g = p.grind, r = g.rail
-  const dx = r.dx * g.sign, dz = r.dz * g.sign
-  g.speed = Math.max(0, g.speed - (r.kind === 'box' ? 0.45 : 0.2) * dt)
-  p.x += dx * g.speed * dt
-  p.z += dz * g.speed * dt
-  const px = p.x - r.x0, pz = p.z - r.z0
-  const along = px * r.dx + pz * r.dz
-  const lat = px * -r.dz + pz * r.dx
-  const pull = Math.min(1, 8 * dt)
-  p.x -= -r.dz * lat * pull
-  p.z -= r.dx * lat * pull
-  p.y = heightAt(p.x, p.z, cfg) + r.off
-  p.vx = dx * g.speed
-  p.vz = dz * g.speed
+  let at = railPoint(r, g.s)
+  // uphill metal slows you, downhill metal speeds you up, and a box drags a little more than a rail
+  g.speed = Math.max(0, g.speed - ((r.kind === 'box' ? 0.45 : 0.2) + at.slope * g.sign * cfg.gravity * 0.6) * dt)
+  g.s += g.sign * g.speed * dt
+  const ended = g.s > r.len || g.s < 0 || g.speed < 1.5
+  at = railPoint(r, g.s)
+  g.lat *= Math.exp(-8 * dt)
+  p.x = at.x - at.tz * g.lat
+  p.z = at.z + at.tx * g.lat
+  p.y = at.y
+  const dir = Math.atan2(at.tx * g.sign, -at.tz * g.sign)
+  p.h += wrapPi(dir - g.dir) // round the bend with the rail
+  g.dir = dir
+  p.vx = at.tx * g.sign * g.speed
+  p.vz = at.tz * g.sign * g.speed
   p.vy = 0
   p.skid = 0
   g.time += dt
-  const ended = (g.sign > 0 && along > r.len) || (g.sign < 0 && along < 0) || g.speed < 1.5
   if (ended || input.jumpPressed) {
     const oldH = p.h
     p.grind = null
     p.grounded = false
-    p.vy = input.jumpPressed ? 5.5 : 1.2
+    p.vy = at.slope * g.sign * g.speed + (input.jumpPressed ? 5.5 : 1) // off the end the way it points: a pole jam throws you up
     if (Math.hypot(p.vx, p.vz) > 1) p.h = Math.atan2(p.vx, -p.vz)
     settleStance(p, oldH + stanceYaw(p) + p.spin - p.h)
     p.spin = 0
@@ -625,6 +649,67 @@ function stepGrind(p, input, cfg, dt, events) {
     p.grabTimes = {}
     p.grabSet = 0
     p.peak = p.y
-    events.push({ type: 'grind', name: g.name, time: g.time, kind: r.kind })
+    p.flipHeld = true // still in a tuck off the end is not a flip
+    events.push({ type: 'grind', name: g.name, time: g.time, kind: r.kind, worth: r.worth || 0 })
+  }
+}
+
+// Stalls: come up a quarter pipe slowly enough and you hang on the coping, then drop back in the way you came, switch.
+// Hold jump to hang there longer.
+const STALL_MAX = 6 // m/s at the lip: any faster and you are going over it
+function startStall(p, rr, sp, events) {
+  const side = rr.rail.coping, out = { x: -rr.tz * side, z: rr.tx * side } // away from the middle of the park
+  const into = p.vx * out.x + p.vz * out.z
+  if (sp > STALL_MAX || into < 0.2 || p.crashT > 0) return false
+  endCork(p)
+  p.stall = { t: 0, out, x: rr.rail.pts[0].x, name: p.switch ? 'Nose stall' : 'Tail stall' }
+  p.vx = p.vz = p.vy = 0
+  p.y = rr.y
+  p.spin = p.flip = p.butter = p.charge = 0
+  p.grounded = true
+  p.gvy = null
+  events.push({ type: 'launch', pop: false, grind: true })
+  return true
+}
+function stepStall(p, input, cfg, dt, events) {
+  const s = p.stall
+  s.t += dt
+  if (s.t < 0.45 || (input.jumpHeld && s.t < 1.6)) return
+  p.stall = null
+  p.x -= s.out.x * 0.9
+  p.z -= s.out.z * 0.9
+  p.y = heightAt(p.x, p.z, cfg)
+  p.vx = -s.out.x * 3
+  p.vz = -s.out.z * 3
+  const nose = p.h + stanceYaw(p)
+  p.h = Math.atan2(p.vx, -p.vz)
+  settleStance(p, nose - p.h)
+  p.treeCd = 0.4 // back down the face before it can catch you again
+  events.push({ type: 'stall', name: s.name, time: s.t })
+}
+
+// Taps and wall rides, after the move. A ball or a barrel hit with the board up near its top is a bonk; ride into the
+// side of it and it is a crash.
+function parkContact(p, cfg, dt, events) {
+  const o = p.treeCd <= 0 ? solidHit(p.x, p.z, 0.3, cfg) : null
+  if (o && p.y < o.y + o.h + 0.35) {
+    if (p.y > o.y + o.h * 0.42) {
+      if (p.grounded) launch(p, events, false)
+      p.grounded = false
+      p.gvy = null
+      p.vy = Math.max(p.vy, 3.4)
+      p.y = Math.max(p.y, o.y + o.h)
+      p.treeCd = 0.7
+      p.flipHeld = true
+      events.push({ type: 'bonk', name: o.id })
+    } else {
+      bounce(p, o.x, o.z, 0.25)
+      events.push({ type: 'tree', what: o.id.toUpperCase() + '!' })
+    }
+  }
+  if (p.grounded && p.crashT <= 0 && Math.hypot(p.vx, p.vz) > 3 && onWall(p.x, p.z, cfg)) p.wallT += dt
+  else {
+    if (p.wallT > 0.25 && p.crashT <= 0) events.push({ type: 'wall', time: p.wallT })
+    p.wallT = 0
   }
 }

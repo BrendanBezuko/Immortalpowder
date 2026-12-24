@@ -211,3 +211,15 @@ and now and then lower down. (`alpine.js`, kind `ridge`; `pillows.js`)
 
 ## 61. Something big right below the start
 As a rider I want every generated run to drop into one of the big faces (rock and couloirs, spines, or a pillow ridge).
+
+## 62. Real resorts and popular spots on the map
+As a rider I want the map to mark real ski resorts and popular backcountry spots all over the world, the Edmonton hills
+Sunridge and Rabbit Hill included, and to find one by typing its name. (`places.js`)
+
+## 63. Real terrain parks at every one of them
+As a rider I want those places to have actual terrain parks: tubes, rails, boxes, battleships, rainbows, C rails, kinks,
+stairs, pole jams, balls to tap, jumps, hips, halfpipes, quarter pipes, wall rides, stalls and much more. Each park lies on
+the resort's own slope; its features are ours, as nobody publishes the real layouts. (`park.js`, `parkmodels.js`)
+
+## 64. Terrain parks marked on the maps
+As a rider I want the terrain parks marked on the world map and the mini map by name, and to start at the top of any of them.

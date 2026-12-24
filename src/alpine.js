@@ -5,7 +5,7 @@
 import { hash2, fbm, procBase } from './terrain.js'
 import { demHeight } from './dem.js'
 import { pillowTops } from './pillows.js'
-import { PARK } from './features.js'
+import { nearPark } from './park.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -31,8 +31,8 @@ const HALF_W = 100, TOP = -86, END = 86, REACH = 108
 let cache = { map: new Map() }
 function cells(c) {
   const k = cache, dem = c.dem || null
-  if (k.seed !== c.seed || k.features !== c.features || k.dem !== dem || k.relief !== c.relief || k.slope !== c.slope || k.map.size > 20000)
-    cache = { seed: c.seed, features: c.features, dem, relief: c.relief, slope: c.slope, map: new Map() }
+  if (k.seed !== c.seed || k.features !== c.features || k.park !== c.park || k.place !== c.place || k.dem !== dem || k.relief !== c.relief || k.slope !== c.slope || k.map.size > 20000)
+    cache = { seed: c.seed, features: c.features, park: c.park, place: c.place, dem, relief: c.relief, slope: c.slope, map: new Map() }
   return cache.map
 }
 
@@ -44,11 +44,8 @@ function makeMassif(ix, iz, c) {
   const high = alpineAt(cx, cz, c)
   if (!first && hash2(ix, iz, c.seed + 800) > c.features * (high > 0.6 ? 1.05 : 0.35)) return null
   if (Math.hypot(cx, cz) < REACH + 50) return null // room to start
-  if (high <= 0.6) {
-    if (high > 0.2) return null
-    // below the alpine only pillow ridges, and not in the park
-    if (c.park && !c.dem && Math.abs(cx) < 56 + REACH && -cz > PARK.s0 - 40 - REACH && -cz < PARK.s1 + 40 + REACH) return null
-  }
+  if (high <= 0.6 && high > 0.2) return null // below the alpine only pillow ridges
+  if (nearPark(cx, cz, c, REACH)) return null
   const pick = hash2(ix, iz, c.seed + 820)
   const kind = high <= 0.6 ? 'ridge' : pick < 0.42 ? 'rock' : pick < 0.78 ? 'spines' : 'ridge'
   let fx = 0, fz = -1, pitch = Infinity

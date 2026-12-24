@@ -4,7 +4,9 @@ import { plastered } from './alpine.js'
 import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
 import { ROCK_GLSL } from './rock.js'
 import { surfaceAt } from './snow.js'
-import { PARK_RAILS, featurePropsInRect, icefallSize, CAVE } from './features.js'
+import { parksOf } from './park.js'
+import { buildParkMeshes, disposePark } from './parkmodels.js'
+import { featurePropsInRect, icefallSize, CAVE } from './features.js'
 
 const CHUNK = 40
 const SEGS = 32
@@ -236,44 +238,12 @@ export class World {
     this.buildPark(cfg)
   }
 
-  // rails and boxes follow the terrain at a fixed offset, like a real park
   buildPark(cfg) {
-    for (const m of [...this.park.children]) {
-      this.park.remove(m)
-      m.traverse((o) => o.geometry && o.geometry.dispose())
+    for (const g of [...this.park.children]) {
+      this.park.remove(g)
+      disposePark(g)
     }
-    if (!cfg.park || cfg.dem) return
-    const steel = new THREE.MeshStandardMaterial({ color: 0xaab4c0, roughness: 0.35, metalness: 0.8 })
-    const dark = new THREE.MeshStandardMaterial({ color: 0x2b303a, roughness: 0.6 })
-    const stripe = new THREE.MeshStandardMaterial({ color: 0xff4d2e, roughness: 0.5 })
-    for (const r of PARK_RAILS) {
-      const y0 = heightAt(r.x0, r.z0, cfg) + r.off, y1 = heightAt(r.x1, r.z1, cfg) + r.off
-      const g = new THREE.Group()
-      g.position.set((r.x0 + r.x1) / 2, (y0 + y1) / 2, (r.z0 + r.z1) / 2)
-      g.lookAt(r.x1, y1, r.z1)
-      if (r.kind === 'box') {
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(r.hw * 2, 0.16, r.len), dark)
-        slab.position.y = -0.08
-        const top = new THREE.Mesh(new THREE.BoxGeometry(r.hw * 2.05, 0.03, r.len + 0.05), stripe)
-        top.position.y = 0.005
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(r.hw * 1.6, r.off, r.len * 0.9), dark)
-        leg.position.y = -r.off / 2 - 0.14
-        g.add(slab, top, leg)
-      } else {
-        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, r.len, 10), steel)
-        bar.rotation.x = Math.PI / 2
-        g.add(bar)
-        for (const t of [-0.45, 0, 0.45]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, r.off, 8), steel)
-          post.position.set(0, -r.off / 2, t * r.len)
-          g.add(post)
-        }
-      }
-      g.traverse((o) => {
-        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true }
-      })
-      this.park.add(g)
-    }
+    for (const p of parksOf(cfg)) this.park.add(buildParkMeshes(p, (x, z) => heightAt(x, z, cfg)))
   }
 
   disposeChunk(c) {
