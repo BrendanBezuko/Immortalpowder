@@ -234,3 +234,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 73. As a rider, I see a resort's real runs, lifts and terrain parks on the map and the mini map, start at the top of any named run, and get points for riding it top to bottom. Runs are cut through the trees and the easier ones are groomed.
 74. As a player, maps I have loaded stay on this device: they are not downloaded again, they work offline, and I am asked for permission only once.
 75. As a rider, a mountain's height fits the length of its runs: long runs are true to scale, short hills are made taller. I can set it myself.
+76. As a rider on a computer, on a clear day I see for kilometres: full detail near me, coarser ground and simple trees further out, then the whole mountain and, on a real one, the real ranges about 35 km around. Storms still close in. I can set the distance.

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { heightAt, gradAt, bareRock, treesInRect, rocksInRect } from './terrain.js'
-import { plastered } from './alpine.js'
+import { plastered, alpineAt } from './alpine.js'
 import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
 import { ROCK_GLSL } from './rock.js'
 import { surfaceAt } from './snow.js'
@@ -26,7 +26,7 @@ const NOISE_GLSL = /* glsl */ `
 
 // Snow and rock in one material. Nothing is textured: wind ripples, grain, rock strata and the glitter of
 // ice crystals are computed from world position, so there is no tiling and no download.
-function snowMaterial(shared) {
+export function snowMaterial(shared) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uSparkle = shared.uSparkle
@@ -253,7 +253,9 @@ export class World {
 
   // One square of terrain. Coarse chunks get a skirt (an extra rim of vertices dropped below the edge) so no
   // gap shows where they meet a finer neighbour.
-  buildChunk(cx, cz, segs = SEGS) {
+  // far: { size, drop, skirt } for the bigger squares of the middle distance (mid.js).
+  buildChunk(cx, cz, segs = SEGS, far = null) {
+    const CHUNK = far ? far.size : 40, drop = far ? far.drop : 0, rimDrop = far ? far.skirt : 4
     const cfg = this.cfg
     const skirt = segs !== SEGS
     const n = segs + 1 + (skirt ? 2 : 0)
@@ -264,6 +266,7 @@ export class World {
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x4f4f52)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
+    const pines = new THREE.Color(0x3b4a40)
     const lakeIce = new THREE.Color(0x3f7fa8)
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
@@ -278,7 +281,7 @@ export class World {
         const y = heightAt(x, z, cfg)
         const { gx, gz } = gradAt(x, z, cfg, CHUNK / segs / 2)
         const il = 1 / Math.hypot(gx, 1, gz)
-        pos.set([x, rim ? y - 4 : y, z], i)
+        pos.set([x, (rim ? y - rimDrop : y) - drop, z], i)
                 nor.set([-gx * il, il, -gz * il], i)
         const steep = bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg))
         c.copy(snow)
@@ -293,6 +296,12 @@ export class World {
         if (cfg.dem) {
           const low = Math.min(1, Math.max(0, (cfg.dem.treeline - 500 - y) / 600))
           c.lerp(forest, low * 0.55 * (0.6 + 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13)))
+        }
+        if (far && far.size > 200 && !cfg.resort?.on(x, z)) {
+          // too far for trees one by one: the forest is a tone, and the runs show as cuts through it
+          const room = cfg.dem ? Math.min(1, Math.max(0, (cfg.dem.treeline - y) / 500)) : 1 - 0.93 * alpineAt(x, z, cfg)
+          if (room > 0.05 && steep < 0.5) surf[(i / 3) * 4 + 3] = 0 // thin snow under trees is not bare rock
+          c.lerp(pines, Math.min(0.62, cfg.treeDensity * 1.7) * room * (0.8 + 0.2 * Math.sin(x * 0.013) * Math.cos(z * 0.017)))
         }
         if (!sf.water) c.lerp(rock, steep)
         const v = (0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)) * stripe
@@ -314,8 +323,8 @@ export class World {
     g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 4))
     g.setIndex(idx)
     g.computeBoundingSphere()
-    const mesh = new THREE.Mesh(g, this.mat)
-    mesh.receiveShadow = true
+    const mesh = new THREE.Mesh(g, far ? far.mat : this.mat)
+    mesh.receiveShadow = !far // shadows end long before these begin
     mesh.userData.segs = segs
     this.group.add(mesh)
     return mesh

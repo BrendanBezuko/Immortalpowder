@@ -16,7 +16,7 @@ Nothing here is bundled yet: current models are generated in code (`src/models.j
 - Rock face 03: https://polyhaven.com/a/rock_face_03
 
 ## Data sources used by real-mountain mode
-- Elevation: AWS Open Data Terrain Tiles (Terrarium PNG), https://registry.opendata.aws/terrain-tiles/
+- Elevation (zoom 13 for the mountain, zoom 10 for the horizon): AWS Open Data Terrain Tiles (Terrarium PNG), https://registry.opendata.aws/terrain-tiles/
 - Basemap: OpenTopoMap (CC-BY-SA), data (c) OpenStreetMap contributors, SRTM
 - Real runs, lifts and terrain parks (`public/resorts/*.json`): OpenStreetMap contributors, ODbL 1.0, through the public Overpass API. Resorts' own printed trail maps are copyrighted artwork, so none are copied; the files here stay under ODbL
 - Gap: no snow-covered spruce / alpine image reference was found by search; use your own photos or Poly Haven HDRIs for lighting checks.

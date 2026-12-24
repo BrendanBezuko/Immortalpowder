@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { demHeight } from './dem.js'
 import { panoramaHeight } from './terrain.js'
+import { hazeLength } from './mid.js'
 
 // Distant terrain. On a real mountain: a coarse mesh of the whole downloaded elevation area, so the real
 // ridgelines around the pick are on the horizon. On a generated mountain: a ring of procedural ranges around the
@@ -15,11 +16,13 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform vec3 uHaze; uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSkyCol;
   uniform float uDensity; uniform float uTree; uniform float uSnowLine; uniform float uValley;
+  uniform vec4 uHole;
   varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vSlope;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }
   void main() {
+    if (vW.x > uHole.x && vW.x < uHole.z && vW.z > uHole.y && vW.z < uHole.w) discard; // the middle distance is there
     vec3 n = normalize(vN);
     float n1 = noise(vL.xz * 0.0045) * 0.6 + noise(vL.xz * 0.019) * 0.4;
     float n2 = noise(vL.xz * 0.05 + 40.0);
@@ -94,19 +97,49 @@ function demGeometry(cfg) {
   return g
 }
 
+// The country beyond: rows of points round the pick, closer together near it. Real height, like the mountain in front.
+function wideGeometry(cfg) {
+  const A = 512, R = 110, r0 = 3000, w = cfg.dem.wide, r1 = (w.size / 2 - 130) * w.res
+  const pos = new Float32Array(A * (R + 1) * 3), idx = []
+  for (let k = 0; k <= R; k++) {
+    const r = r0 * Math.pow(r1 / r0, k / R)
+    for (let i = 0; i < A; i++) {
+      const a = (i / A) * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r
+      pos.set([x, demHeight(w, x, z) * (cfg.relief ?? 1) - 45 - r * r * 6.7e-8, z], (k * A + i) * 3) // the earth curves away under it
+      if (k === R) continue
+      const p = k * A + i, q = k * A + ((i + 1) % A)
+      idx.push(p, q, p + A, q, q + A, p + A)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
 export class FarTerrain {
   constructor(scene) {
     this.scene = scene
     this.mesh = null
     this.follow = false
+    this.wide = null // real ranges beyond the mountain's own map
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, fog: false,
       uniforms: {
         uHaze: { value: new THREE.Color(0xbcd8f2) }, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
         uSunCol: { value: new THREE.Color(1, 1, 1) }, uSkyCol: { value: new THREE.Color(0.3, 0.4, 0.5) },
-        uDensity: { value: 1 / 9000 }, uTree: { value: 1800 }, uSnowLine: { value: 2400 }, uValley: { value: 4000 },
+        uDensity: { value: 1 / 9000 }, uTree: { value: 1800 }, uSnowLine: { value: 2400 }, uValley: { value: 4000 }, uHole: { value: new THREE.Vector4() },
       },
     })
+  }
+
+  get wideMat() {
+    if (this._wide) return this._wide
+    const m = this.mat.clone(), u = this.mat.uniforms
+    for (const k of ['uHaze', 'uSun', 'uSunCol', 'uSkyCol', 'uDensity', 'uValley']) m.uniforms[k] = u[k] // lit and hazed as one
+    m.uniforms.uHole = { value: new THREE.Vector4() }
+    return (this._wide = m)
   }
 
   rebuild(cfg) {
@@ -114,6 +147,11 @@ export class FarTerrain {
       this.scene.remove(this.mesh)
       this.mesh.geometry.dispose()
       this.mesh = null
+    }
+    if (this.wide) {
+      this.scene.remove(this.wide)
+      this.wide.geometry.dispose()
+      this.wide = null
     }
     const u = this.mat.uniforms
     this.follow = !cfg.dem
@@ -130,6 +168,15 @@ export class FarTerrain {
     this.mesh = new THREE.Mesh(cfg.dem ? demGeometry(cfg) : panoramaGeometry(cfg.seed), this.mat)
     this.mesh.frustumCulled = false
     this.scene.add(this.mesh)
+    if (!cfg.dem?.wide) return
+    // cut away where the mountain itself is mapped in detail
+    const d = cfg.dem, w = this.wideMat.uniforms, in_ = 60
+    w.uHole.value.set((in_ - d.px0) * d.res, (in_ - d.pz0) * d.res, (d.size - in_ - d.px0) * d.res, (d.size - in_ - d.pz0) * d.res)
+    w.uTree.value = u.uTree.value
+    w.uSnowLine.value = u.uSnowLine.value - 400
+    this.wide = new THREE.Mesh(wideGeometry(cfg), this.wideMat)
+    this.wide.frustumCulled = false
+    this.scene.add(this.wide)
   }
 
   // haze: horizon colour, fogFar: weather visibility, sun: direction, sunCol/skyCol: light reaching the slopes
@@ -139,7 +186,7 @@ export class FarTerrain {
     // the ring travels with the rider, like the far side of a valley that never gets closer
     if (this.follow) this.mesh.position.set(camPos.x, camPos.y, camPos.z)
     u.uHaze.value.copy(hazeColor)
-    u.uDensity.value = 1 / Math.min(15000, Math.max(350, fogFar * fogFar * 0.55))
+    u.uDensity.value = 1 / hazeLength(fogFar)
     u.uSun.value.copy(sunDir)
     u.uSunCol.value.copy(sunCol)
     u.uSkyCol.value.copy(skyCol)

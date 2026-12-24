@@ -1614,3 +1614,19 @@ describe('real runs, lifts and parks', () => {
   })
   it('packed points unpack to where they were', () => expect(unpack([5, 5, 3, -2])).toEqual([{ x: 5, z: 5 }, { x: 8, z: 3 }]))
 })
+
+import { wholeSquare, fogFor, hazeLength } from '../src/mid.js'
+
+describe('the long view', () => {
+  it('cuts a ring away only where the finer one is complete', () => {
+    const has = (x, z) => Math.abs(x) <= 2 && Math.abs(z) <= 2 && !(x === 2 && z === 0)
+    expect(wholeSquare(has, 0, 0, 3, 40)).toEqual([-40, -40, 80, 80])
+    expect(wholeSquare(() => false, 0, 0, 3, 40)).toEqual([0, 0, 0, 0])
+  })
+  it('opens up to kilometres on a clear day and closes in as before in a storm', () => {
+    expect(fogFor({ fogNear: 60, fogFar: 150 }, 1.7, true).far).toBeGreaterThan(9000)
+    expect(fogFor({ fogNear: 60, fogFar: 150 }, 1.7, false).far).toBe(255)
+    expect(fogFor({ fogNear: 8, fogFar: 38 }, 1.7, true)).toEqual(fogFor({ fogNear: 8, fogFar: 38 }, 1.7, false))
+    expect(hazeLength(150)).toBeGreaterThan(hazeLength(100))
+  })
+})

@@ -8,12 +8,13 @@ import { setTileCache } from './tiles.js'
 import { createPlayer, clearSpot, stepPlayer, corkAxisOf, STOP_YAW, WALK_ENTER } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk } from './scoring.js'
 import { GRABS } from './tricks.js'
-import { World } from './world.js'
+import { World, snowMaterial } from './world.js'
 import { Crew } from './crew.js'
 import { Sound } from './audio.js'
 import { Powder, Snowfall } from './particles.js'
 import { Weather, TYPES } from './weather.js'
 import { FarTerrain } from './far.js'
+import { MidTerrain, fogFor } from './mid.js'
 import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './places.js'
@@ -128,6 +129,8 @@ const post = new Post(renderer, scene, camera)
 let glare = 1
 const world = new World(scene)
 const far = new FarTerrain(scene)
+const mid = new MidTerrain(scene, world, () => snowMaterial(world.shared))
+far.mat.uniforms.uHole = mid.outer
 const crew = new Crew(scene)
 const powder = new Powder(scene)
 crew.powder = powder
@@ -210,16 +213,19 @@ function newRun() {
   runWatch.run = null
   const q = qualityOf(cfg.quality)
   world.setView(q.radius, q.range, q.near, q.lite)
+  mid.setView(q.mid.map((m) => m * cfg.viewDist), q.trees * Math.min(1.2, cfg.viewDist))
   world.rebuild(cfg)
+  mid.rebuild(cfg)
   far.rebuild(cfg)
   camera.near = 0.15
-  camera.far = cfg.dem ? 24000 : 16000
+  camera.far = cfg.dem ? 45000 : 16000
   camera.updateProjectionMatrix()
   player = createPlayer(cfg)
   player.human = true // the player has to balance; the crew do not
   origin = { x: 0, z: 0 }
   mini.setRun(cfg)
   world.update(player.x, player.z, Infinity)
+  mid.update(player.x, player.z, true)
   crew.rebuild(cfg)
   crew.reset(player)
   tracks.clear()
@@ -253,6 +259,7 @@ function dropAt(x, z) {
   combo = 0
   pitch = roll = shake = neck = trailLen = 0
   world.update(player.x, player.z, Infinity)
+  mid.update(player.x, player.z, true)
   crew.reset(player)
   tracks.clear()
   if (state === 'paused') state = 'playing'
@@ -826,6 +833,7 @@ function frame(now) {
     if (shape) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
     else tracks.lift()
     world.update(p.x, p.z)
+    mid.update(p.x, p.z)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.y < heightAt(p.x, p.z, cfg) - 80) newRun()
     if (Math.hypot(p.x - origin.x, p.z - origin.z) > nextMilestone) {
       const mark = nextMilestone
@@ -866,8 +874,9 @@ function frame(now) {
   const SKY_GAIN = 1.3 // the palette is authored for display; lift it so it lands there after tone mapping
   const skyW = { ...sky, top: grayMix(sky.top, wx.gray), hor: grayMix(sky.hor, wx.gray), gain: SKY_GAIN }
   scene.fog.color.setRGB(skyW.hor[0], skyW.hor[1], skyW.hor[2], THREE.SRGBColorSpace).multiplyScalar(SKY_GAIN)
-  scene.fog.near = wx.fogNear * viewScale()
-  scene.fog.far = wx.fogFar * viewScale()
+  const air = fogFor(wx, viewScale(), mid.on)
+  scene.fog.near = air.near
+  scene.fog.far = air.far
   scene.background = scene.fog.color
   // Real snow light: a strong warm sun and a much weaker blue sky, so shadows fall cool and deep.
   // Under cloud the sun goes and the sky takes over: flat light, the kind that hides every bump.
@@ -1063,5 +1072,5 @@ function frame(now) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg, hollow, crew, camera, world }
+if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg, hollow, crew, camera, world, mid, far, scene }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

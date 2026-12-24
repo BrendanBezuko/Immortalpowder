@@ -1,8 +1,8 @@
 // What each graphics level costs. "mobile" is the low-resolution mode phones start in.
 export const QUALITY = {
-  high: { radius: 7, range: 235, near: 3, view: 1.7, shadow: 4096, shadowSpan: 95, lite: false },
-  low: { radius: 4, range: 140, near: 3, view: 1, shadow: 4096, shadowSpan: 95, lite: false },
-  mobile: { radius: 4, range: 100, near: 1, view: 0.75, shadow: 1024, shadowSpan: 45, lite: true },
+  high: { radius: 7, range: 235, near: 3, view: 1.7, mid: [900, 3200], trees: 900, shadow: 4096, shadowSpan: 95, lite: false },
+  low: { radius: 4, range: 140, near: 3, view: 1, mid: [480, 1900], trees: 400, shadow: 4096, shadowSpan: 95, lite: false },
+  mobile: { radius: 4, range: 100, near: 1, view: 0.75, mid: [0, 0], trees: 0, shadow: 1024, shadowSpan: 45, lite: true },
 }
 export const qualityOf = (q) => QUALITY[q] || QUALITY.high
 

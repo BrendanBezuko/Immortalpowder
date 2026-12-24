@@ -72,7 +72,13 @@ export function despike(data, size, limit = 60) {
 }
 
 // Builds a (2r+1)^2-tile mosaic centred on the pick. World origin (0,0) = the pick; +x east, +z south.
-export async function loadDem(lon, lat, { z = 13, radius = 1, onProgress = () => {} } = {}) {
+export async function loadDem(lon, lat, { onProgress = () => {}, wide = true } = {}) {
+  // and, much coarser, the country for some 35 km around: the real ranges on the horizon. Riding does not need it.
+  const [near, far] = await Promise.all([loadGrid(lon, lat, 13, 1, onProgress), wide ? loadGrid(lon, lat, 10, 1).catch(() => null) : null])
+  near.wide = far
+  return near
+}
+async function loadGrid(lon, lat, z, radius, onProgress = () => {}) {
   const t = lonLatToTile(lon, lat, z)
   const tx = Math.floor(t.x), ty = Math.floor(t.y)
   const tiles = 2 * radius + 1
@@ -99,7 +105,7 @@ export async function loadDem(lon, lat, { z = 13, radius = 1, onProgress = () =>
         })
       )
   await Promise.all(jobs)
-  despike(data, size)
+  if (z > 11) despike(data, size) // at the coarse scale a real peak is that sharp
   return {
     data, size, res: metersPerPixel(lat, z), lat, lon, z,
     gx: t.x * 256, gy: t.y * 256, // pick position on the whole web map, in pixels at zoom z
