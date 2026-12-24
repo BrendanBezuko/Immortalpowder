@@ -1419,7 +1419,7 @@ describe('terrain parks', () => {
   })
   it('a small city hill still gets its three parks, on its real slope and clear of each other', () => {
     const place = PRESETS.find((p) => p.name.startsWith('Sunridge'))
-    const cc = { ...c, dem: hill(), place }
+    const cc = { ...c, relief: 1.35, dem: hill(), place }
     const parks = parksOf(cc)
     expect(parks.map((p) => p.name)).toEqual(['Big Park', 'Yellowhead', 'Porcupine'])
     for (const p of parks) {
@@ -1560,4 +1560,57 @@ describe('goals, close calls and rank', () => {
     expect(modeOf({ ...p, grounded: false })).toBe('air')
     for (const m of ['ride', 'crouch', 'air', 'press', 'rail', 'walk']) expect(keysFor(m).length * Object.keys(stickFor(m)).length).toBeGreaterThan(0)
   })
+})
+
+import { readFileSync } from 'node:fs'
+import { layResort, parkDefs, namedRuns, unpack, fallLine, reliefFor, RunWatch } from '../src/resort.js'
+import { slugOf } from '../src/places.js'
+
+describe('real runs, lifts and parks', () => {
+  const place = PRESETS.find((p) => /Sunridge/.test(p.name))
+  const data = JSON.parse(readFileSync(new URL(`../public/resorts/${slugOf(place)}.json`, import.meta.url)))
+  const size = 768, z = 13, n = 2 ** z, r = (place.lat * Math.PI) / 180
+  const tx = ((place.lon + 180) / 360) * n, ty = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n
+  const res = (156543.03392 * Math.cos(r)) / n
+  const grid = new Float32Array(size * size)
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) grid[j * size + i] = 700 + Math.max(-60, Math.min(60, (size / 2 - j) * res * 0.2)) // falls to the south
+  const dem = { data: grid, size, res, z, lat: place.lat, lon: place.lon, gx: tx * 256, gy: ty * 256, px0: 384, pz0: 384, treeline: 2300 }
+  const resort = layResort(data, place, dem)
+  const c = { ...DEFAULTS, treeDensity: 0.8, dem, place, resort, relief: 1.35, conditions: 'auto' }
+  it('uses the parks and runs that are really there, by name', () => {
+    expect(parkDefs(place, data).map((p) => p.name)).toEqual(expect.arrayContaining(['Big Park']))
+    expect(namedRuns(data).map((q) => q.name)).toEqual(expect.arrayContaining(['Kona Avenue', "Andy's Gully"]))
+    expect(parkDefs(place, null)).toBe(place.parks) // nothing mapped: the listed ones
+    const p = parksOf(c).find((q) => q.name === 'Big Park'), at = resort.parks.find((q) => q.name === 'Big Park').at, m = p.at(p.L / 2, 0)
+    expect(Math.hypot(m.x - at.x, m.z - at.z)).toBeLessThan(290)
+  })
+  it('every run starts at its top, and has no tree or boulder on it', () => {
+    let on = 0, off = 0
+    for (const run of resort.runs.filter((q) => !q.area)) {
+      expect(run.drop).toBeGreaterThanOrEqual(0)
+      for (const q of run.pts) {
+        expect(resort.on(q.x, q.z)).toBeGreaterThan(0.6)
+        if (treeHit(q.x, q.z, 1, c) || rockHit(q.x, q.z, 1, c)) on++
+        if (treeHit(q.x + 600, q.z + 900, 6, c)) off++
+      }
+    }
+    expect(on).toBe(0)
+    expect(off).toBeGreaterThan(3)
+    const g = resort.runs.find((q) => q.groomed && !q.area).pts[1]
+    expect(surfaceAt(g.x, g.z, 0, 0.2, c).kind).toBe('groomed')
+  })
+  it('knows when a run has been ridden top to bottom', () => {
+    const run = resort.find('Kona Avenue'), w = new RunWatch(), seen = []
+    for (let i = 1; i < run.pts.length; i++) for (let k = 0; k <= 10; k++) {
+      const a = run.pts[i - 1], b = run.pts[i], e = w.update(resort, a.x + ((b.x - a.x) * k) / 10, a.z + ((b.z - a.z) * k) / 10)
+      if (e?.finished) seen.push(e.finished.name)
+    }
+    expect(seen).toContain('Kona Avenue')
+  })
+  it('a long run keeps its true height, a short hill is made taller', () => {
+    expect([reliefFor(300) > 1.5, reliefFor(1200) < reliefFor(600), reliefFor(5000)]).toEqual([true, true, 1])
+    expect(fallLine(dem).len).toBeGreaterThan(200)
+    expect(fallLine(dem).len).toBeLessThan(700)
+  })
+  it('packed points unpack to where they were', () => expect(unpack([5, 5, 3, -2])).toEqual([{ x: 5, z: 5 }, { x: 8, z: 3 }]))
 })

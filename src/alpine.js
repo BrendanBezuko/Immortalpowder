@@ -31,8 +31,8 @@ const HALF_W = 100, TOP = -86, END = 86, REACH = 108
 let cache = { map: new Map() }
 function cells(c) {
   const k = cache, dem = c.dem || null
-  if (k.seed !== c.seed || k.features !== c.features || k.park !== c.park || k.place !== c.place || k.dem !== dem || k.relief !== c.relief || k.slope !== c.slope || k.map.size > 20000)
-    cache = { seed: c.seed, features: c.features, park: c.park, place: c.place, dem, relief: c.relief, slope: c.slope, map: new Map() }
+  if (k.seed !== c.seed || k.features !== c.features || k.park !== c.park || k.place !== c.place || k.resort !== c.resort || k.dem !== dem || k.relief !== c.relief || k.slope !== c.slope || k.map.size > 20000)
+    cache = { seed: c.seed, features: c.features, park: c.park, place: c.place, resort: c.resort, dem, relief: c.relief, slope: c.slope, map: new Map() }
   return cache.map
 }
 
@@ -45,7 +45,7 @@ function makeMassif(ix, iz, c) {
   if (!first && hash2(ix, iz, c.seed + 800) > c.features * (high > 0.6 ? 1.05 : 0.35)) return null
   if (Math.hypot(cx, cz) < REACH + 50) return null // room to start
   if (high <= 0.6 && high > 0.2) return null // below the alpine only pillow ridges
-  if (nearPark(cx, cz, c, REACH)) return null
+  if (nearPark(cx, cz, c, REACH) || c.resort?.touches(cx, cz, REACH)) return null
   const pick = hash2(ix, iz, c.seed + 820)
   const kind = high <= 0.6 ? 'ridge' : pick < 0.42 ? 'rock' : pick < 0.78 ? 'spines' : 'ridge'
   let fx = 0, fz = -1, pitch = Infinity

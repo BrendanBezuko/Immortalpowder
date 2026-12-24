@@ -4,7 +4,12 @@ import { cachedTiles, worldToPixel } from './mini.js'
 import { savedTiles, clearTiles } from './tiles.js'
 import { Loading, painted } from './loading.js'
 import { loadDem, demHeight, isSeaLevel } from './dem.js'
-import { PRESETS, randomPreset, placeNear } from './places.js'
+import { PRESETS, randomPreset, placeNear, slugOf } from './places.js'
+import { namedRuns, parkDefs, unpack, toLatLon, runColor, RUN_WORD, layResort } from './resort.js'
+
+// Asked once per device, not on every visit.
+const agreed = () => { try { return !!localStorage.getItem('powder.mapConsent') } catch { return false } }
+const remember = () => { try { localStorage.setItem('powder.mapConsent', '1') } catch { /* storage unavailable: it asks again next time */ } }
 
 // World map picker. Leaflet is bundled, but no map tiles are requested until the player opts in,
 // so by default the game makes no network calls.
@@ -36,12 +41,44 @@ export function setupMap(root, hooks) {
   }
   // where to start: the top of the mountain, or the top of one of its terrain parks
   const start = $('#map-start'), startRow = $('#map-start-row')
+  // a resort's real runs, lifts and parks, from this site: { place, data } once it has arrived
+  let resort = { place: null, data: null, ready: null }
+  let resortLines = null
+  let zoomTo = null // the place picked from the list: the map closes in on its runs when they arrive
+  function loadResort(place) {
+    if (resort.place === place) return
+    resortLines?.remove()
+    resortLines = null
+    const mine = (resort = { place, data: null, ready: null })
+    if (!place) return
+    mine.ready = fetch(`${import.meta.env.BASE_URL}resorts/${slugOf(place)}.json`)
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((data) => {
+        if (resort !== mine || !data) return
+        mine.data = data
+        fillStart(place)
+        const line = (e, o) => L[e.a ? 'polygon' : 'polyline'](unpack(e.p).map((q) => toLatLon(place, q)), { weight: 3, opacity: 0.9, fillOpacity: 0.18, bubblingMouseEvents: false, ...o })
+        const choose = (v) => () => { if ([...start.options].some((o) => o.value === v)) start.value = v }
+        resortLines = L.layerGroup([
+          ...data.lifts.map((e) => line(e, { color: '#c22', weight: 2, dashArray: '2 5' }).bindTooltip(e.n || 'Lift', { sticky: true })),
+          ...data.runs.map((e) => line(e, { color: runColor(e.d) }).bindTooltip(`${e.n || 'Unnamed run'}${RUN_WORD[e.d] ? ` (${RUN_WORD[e.d]})` : ''}`, { sticky: true }).on('click', choose('run:' + e.n))),
+          ...data.parks.map((e) => line(e, { color: '#ff7a3d', weight: 4 }).bindTooltip(e.n || 'Terrain park', { sticky: true }).on('click', choose(e.n))),
+        ])
+        showResort()
+        const all = [...data.runs, ...data.lifts, ...data.parks].flatMap((e) => unpack(e.p).map((q) => toLatLon(place, q)))
+        if (zoomTo === place && all.length) map.fitBounds(L.latLngBounds(all), { padding: [24, 24], maxZoom: 15, animate: false })
+      })
+  }
+  const showResort = () => resortLines && (map.getZoom() >= 11 ? resortLines.addTo(map) : resortLines.remove())
   function fillStart(place) {
-    const parks = place?.parks || []
-    startRow.hidden = !parks.length
+    const data = resort.place === place ? resort.data : null
+    const parks = parkDefs(place, data), runs = namedRuns(data).slice(0, 80)
+    startRow.hidden = !parks.length && !runs.length
     start.innerHTML = ''
-    start.add(new Option('Top of the mountain', ''))
+    start.add(new Option(runs.length ? 'At the pin' : 'Top of the mountain', ''))
     for (const p of parks) start.add(new Option(`Terrain park: ${p.name} (${['small', 'medium', 'large', 'huge'][p.size - 1]}${p.pipe ? ', halfpipe' : ''})`, p.name))
+    for (const r of runs) start.add(new Option(`${r.name} (${RUN_WORD[r.d] ? RUN_WORD[r.d] + ', ' : ''}${r.len > 950 ? (r.len / 1000).toFixed(1) + ' km' : Math.round(r.len / 10) * 10 + ' m'})`, 'run:' + r.name))
+    if (runs.length) start.value = 'run:' + runs[0].name // the longest way down
   }
   // the parks of the mountain last loaded, drawn where they really lie on it
   let parkLines = null
@@ -53,10 +90,12 @@ export function setupMap(root, hooks) {
         .on('click', () => { if ([...start.options].some((o) => o.value === p.name)) start.value = p.name })
     )).addTo(map)
   }
+  const lay = (dem) => (resort.data && pick.place ? layResort(resort.data, pick.place, dem) : null)
   function setPick(lat, lon, name, region = 'default', place = placeNear(lat, lon)) {
     lon = ((((lon + 180) % 360) + 360) % 360) - 180
     if (pick?.place !== place || !start.options.length) fillStart(place)
     pick = { lat, lon, name, region, place }
+    loadResort(place)
     invalidateRide() // drop an in-flight download so it cannot start the previous spot
     if (marker) marker.setLatLng([lat, lon])
     else marker = L.circleMarker([lat, lon], { radius: 9, color: '#ff4d2e', weight: 3, fillOpacity: 0.3 }).addTo(map)
@@ -71,8 +110,9 @@ export function setupMap(root, hooks) {
     if (map) return
     map = L.map(canvas, { worldCopyJump: true, minZoom: 2 }).setView([46.5, 8], 5)
     cachedTiles({
-      attribution: 'Map data © OpenStreetMap contributors, SRTM | Style © OpenTopoMap (CC-BY-SA) | Elevation: Terrain Tiles (AWS Open Data)',
+      attribution: 'Map data © OpenStreetMap contributors, SRTM | Style © OpenTopoMap (CC-BY-SA) | Runs, lifts and parks © OpenStreetMap contributors (ODbL) | Elevation: Terrain Tiles (AWS Open Data)',
     }).addTo(map)
+    map.on('zoomend', showResort)
     map.on('click', (e) => setPick(e.latlng.lat, e.latlng.lng, 'Custom pick'))
     map.fitBounds(L.latLngBounds(PRESETS.map((p) => [p.lat, p.lon])).pad(0.1))
     // a pin for every preset, plus grouped quick-pick chips in the sidebar
@@ -110,6 +150,7 @@ export function setupMap(root, hooks) {
 
   function goTo(p) {
     map.setView([p.lat, p.lon], 11)
+    zoomTo = p
     setPick(p.lat, p.lon, p.name, p.region, p.group ? p : undefined)
   }
 
@@ -140,7 +181,7 @@ export function setupMap(root, hooks) {
   }
 
   $('#map-consent-ok').addEventListener('click', () => {
-    sessionStorage.setItem('powder.mapConsent', '1')
+    remember()
     reveal().then(() => {
       if (pending && map) {
         goTo(pending)
@@ -164,10 +205,10 @@ export function setupMap(root, hooks) {
   ride.addEventListener('click', async () => {
     if (!pick || busy) return
     if (readySea && readySea.key === pickKey()) {
-      const dem = readySea.dem
+      const dem = readySea.dem, laid = lay(dem)
       readySea = null
       ride.textContent = 'Drop in here'
-      hooks.onRide(dem, { ...pick, start: start.value })
+      hooks.onRide(dem, { ...pick, start: start.value, resort: laid })
       return
     }
     const gen = ++rideGen
@@ -187,6 +228,8 @@ export function setupMap(root, hooks) {
       })
       if (gen !== rideGen) return
       showSaved()
+      await resort.ready
+      if (gen !== rideGen) return
       const elev = demHeight(dem, 0, 0)
       if (!Number.isFinite(elev)) {
         setStatus('Elevation for that spot came back empty. Try another mountain.')
@@ -201,7 +244,7 @@ export function setupMap(root, hooks) {
       loading.set(1, 'Laying down the snow')
       await painted()
       if (gen !== rideGen) return
-      hooks.onRide(dem, { ...pick, start: start.value })
+      hooks.onRide(dem, { ...pick, start: start.value, resort: lay(dem) })
     } catch (e) {
       if (gen === rideGen) setStatus('Elevation download failed: ' + (e && e.message ? e.message : e))
     } finally {
@@ -220,7 +263,7 @@ export function setupMap(root, hooks) {
     async open(preset) {
       root.hidden = false
       pending = preset || null
-      if (sessionStorage.getItem('powder.mapConsent')) {
+      if (agreed()) {
         await reveal()
         if (pending && map) {
           goTo(pending)

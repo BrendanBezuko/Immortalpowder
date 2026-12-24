@@ -90,3 +90,6 @@ export function placeNear(lat, lon, km = 4) {
   }
   return best
 }
+
+// The file name of a place's real runs, lifts and parks in public/resorts (see scripts/fetch-resorts.mjs).
+export const slugOf = (p) => p.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')

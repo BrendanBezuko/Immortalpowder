@@ -272,21 +272,22 @@ function findStrips(defs, place, c) {
   }
   const H = (x, z) => demHeight(dem, x, z) * (c.relief ?? 1)
   const edge = (dem.size * dem.res) / 2 - 900
-  const REACH = 1500, GRID = 75
   for (const def of defs) {
+    // one that is on the map lies there; the others are looked for around the resort
+    const [cx, cz, REACH, GRID] = def.at ? [def.at.x, def.at.z, 280, 35] : [ox, oz, 1500, 75]
     const hw = def.size > 2 ? 42 : 28
     let best = null
     for (const k of [1, 0.7, 0.5]) {
       const L = Math.max(170, Math.round([280, 400, 540, 700][def.size - 1] * k))
       for (let gx = -REACH; gx <= REACH; gx += GRID) for (let gz = -REACH; gz <= REACH; gz += GRID) {
-        const x = ox + gx, z = oz + gz, away = Math.hypot(gx, gz)
+        const x = cx + gx, z = cz + gz, away = Math.hypot(gx, gz)
         if (away > REACH || Math.abs(x) > edge || Math.abs(z) > edge) continue
         const e = Math.min(110, L * 0.3)
         const sx = (H(x + e, z) - H(x - e, z)) / (2 * e), sz = (H(x, z + e) - H(x, z - e)) / (2 * e), sl = Math.hypot(sx, sz)
         if (sl < 0.1 || sl > 0.6) continue
         const dx = -sx / sl, dz = -sz / sl, x0 = x - (dx * L) / 2, z0 = z - (dz * L) / 2
         if (out.some((o) => clash(o, x0, z0, dx, dz, L, hw))) continue
-        let cost = away / 260 + (1 - k) * 9, prev = 0, top = 0, bad = false
+        let cost = away / (def.at ? 110 : 260) + (1 - k) * 9, prev = 0, top = 0, bad = false
         const ys = []
         for (let i = 0; i <= 8; i++) {
           const a = (i / 8) * L, px = x0 + dx * a, pz = z0 + dz * a
@@ -319,16 +320,17 @@ function clash(o, x0, z0, dx, dz, L, hw) {
 }
 
 const NONE = []
+const defsOf = (c) => (c.resort ? c.resort.parks : c.place?.parks)
 let kept = {}
 export function parksOf(c) {
-  if (!c.park || (c.dem && !c.place?.parks)) return NONE
+  if (!c.park || (c.dem && !defsOf(c)?.length)) return NONE
   const k = kept
-  if (k.parks && k.dem === c.dem && k.place === c.place && k.relief === c.relief && (c.dem || (k.seed === c.seed && k.slope === c.slope && k.bumpiness === c.bumpiness && k.cliffs === c.cliffs))) return k.parks
+  if (k.parks && k.dem === c.dem && k.place === c.place && k.resort === c.resort && k.relief === c.relief && (c.dem || (k.seed === c.seed && k.slope === c.slope && k.bumpiness === c.bumpiness && k.cliffs === c.cliffs))) return k.parks
   const defs = c.dem
-    ? findStrips(c.place.parks, c.place, c)
+    ? findStrips(defsOf(c), c.place, c)
     : [{ name: 'Powder Park', size: 4, pipe: true, x0: 0, z0: -PARK.s0, dx: 0, dz: -1, L: PARK.s1 - PARK.s0, hw: 42 }]
   const parks = defs.map((d) => makePark(d, c, c.dem))
-  kept = { parks, dem: c.dem, place: c.place, relief: c.relief, seed: c.seed, slope: c.slope, bumpiness: c.bumpiness, cliffs: c.cliffs }
+  kept = { parks, dem: c.dem, place: c.place, resort: c.resort, relief: c.relief, seed: c.seed, slope: c.slope, bumpiness: c.bumpiness, cliffs: c.cliffs }
   return parks
 }
 

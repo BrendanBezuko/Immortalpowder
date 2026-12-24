@@ -1,7 +1,7 @@
 // All tweakable game settings live here. The settings panel (press O) is generated from SCHEMA.
 export const DEFAULTS = {
   seed: 7,
-  relief: 1.35,
+  stretch: 0,
   slope: 1,
   bumpiness: 4,
   cliffs: 0.6,
@@ -52,7 +52,7 @@ export const SCHEMA = [
   { key: 'bumpiness', label: 'Bumpiness', type: 'range', min: 0, max: 10, step: 0.5, restart: true },
   { key: 'cliffs', label: 'Cliff drop height', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
   { key: 'treeDensity', label: 'Tree density', type: 'range', min: 0, max: 0.8, step: 0.02, restart: true },
-  { key: 'relief', label: 'Real-terrain relief x', type: 'range', min: 0.5, max: 2, step: 0.05, restart: true },
+  { key: 'stretch', label: 'Real mountain height x (0 = fit the run length)', type: 'range', min: 0, max: 2, step: 0.05, restart: true },
   { key: 'snowColor', label: 'Snow tint', type: 'color', restart: true },
   { key: 'conditions', label: 'Snow conditions', type: 'select', options: [['auto', 'Auto (by region)'], ['powder', 'Perfect powder'], ['packed', 'Groomed / packed'], ['icy', 'Icy / blue ice'], ['crust', 'Wind crust'], ['thin', 'Low snow cover'], ['spring', 'Spring slush'], ['mixed', 'Mixed bag']], restart: true },
   { key: 'features', label: 'Natural features', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
@@ -97,7 +97,8 @@ export function loadConfig() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}')
     if (isPhone() && !('touch' in raw)) delete raw.quality // saved before the phone mode existed
-    if (!('pillows' in raw)) for (const k of ['slope', 'relief', 'features']) delete raw[k] // saved before the mountains got steeper
+    if (!('pillows' in raw)) for (const k of ['slope', 'features']) delete raw[k] // saved before the mountains got steeper
+    delete raw.relief // worked out from the run length now
     return { ...deviceDefaults(), ...raw }
   } catch {
     return deviceDefaults()
@@ -106,7 +107,7 @@ export function loadConfig() {
 
 export function saveConfig(cfg) {
   try {
-    const { dem, place, ...plain } = cfg // never persist the big elevation grid
+    const { dem, place, resort, relief, runLength, ...plain } = cfg // never persist the big elevation grid
     localStorage.setItem(KEY, JSON.stringify(plain))
   } catch {
     /* storage unavailable: settings just won't persist */

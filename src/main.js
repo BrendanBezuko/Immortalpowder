@@ -17,6 +17,7 @@ import { FarTerrain } from './far.js'
 import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './places.js'
+import { fallLine, reliefFor, RunWatch, RUN_WORD } from './resort.js'
 import { parksOf, parkTop, parkOutline } from './park.js'
 import { makeFirstPersonRig, makeHollowGeometry, flexAt } from './models.js'
 import { Sky } from './sky.js'
@@ -33,6 +34,7 @@ import { Goals, rankOf } from './goals.js'
 
 const cfg = loadConfig()
 cfg.dem = null // set when a real mountain is chosen
+cfg.resort = null // its real runs and lifts (resort.js)
 cfg.place = null // the marked place it belongs to, with its terrain parks
 const $ = (id) => document.getElementById(id)
 const EYE = 1.3
@@ -195,8 +197,17 @@ function applyLive() {
 }
 
 // How far you can see. High draws 1.7x further than low (more terrain and trees); phones a bit less.
+// Set before anything is built: how tall a real mountain stands, from how long the ride down it is.
+const runWatch = new RunWatch()
+function fitRelief() {
+  if (!cfg.dem) return void (cfg.resort = cfg.place = null)
+  cfg.runLength = Math.max(cfg.resort?.longest || 0, fallLine(cfg.dem).len)
+  cfg.relief = cfg.stretch > 0 ? cfg.stretch : reliefFor(cfg.runLength)
+}
 const viewScale = () => qualityOf(cfg.quality).view
 function newRun() {
+  fitRelief()
+  runWatch.run = null
   const q = qualityOf(cfg.quality)
   world.setView(q.radius, q.range, q.near, q.lite)
   world.rebuild(cfg)
@@ -215,6 +226,7 @@ function newRun() {
   if (!cfg.dem) cfg.region = 'default'
   weather.setMode(cfg.weatherMode, true)
   if (cfg.dem && cfg.region === 'japan' && cfg.weatherMode === 'dynamic') weather.forceType('snowfall')
+  runName = ''
   fresh = cfg.region === 'japan' ? 0.6 : 0
   score = 0
   combo = 0
@@ -269,7 +281,7 @@ function hud() {
   el.clock.textContent = clock(hour)
   el.wx.textContent = weather.params.label
   el.snow.textContent = player.surf ? '❄ ' + (KIND_LABEL[player.surf.kind] || '') : ''
-  el.place.textContent = cfg.dem ? `${cfg.mountainName} · ${Math.round(player.y / (cfg.relief || 1))} m` : 'Generated mountain'
+  el.place.textContent = cfg.dem ? `${cfg.mountainName}${runName ? ' · ' + runName : ''} · ${Math.round(player.y / (cfg.relief || 1))} m` : 'Generated mountain'
 }
 function bank(add) {
   if (!(add > 0)) return
@@ -340,6 +352,20 @@ function goalDone(list) {
     bank(g.points)
     toast(`Goal: ${g.text}  +${g.points}`)
     say(crew.shout('cheer'))
+  }
+}
+let runName = '', runWait = 0
+const metres = (m) => (m > 950 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m')
+const enteredRun = (r) => toast(`${r.name} · ${RUN_WORD[r.d] ? RUN_WORD[r.d] + ' · ' : ''}${metres(r.len)} long · ${Math.max(0, Math.round(r.drop))} m drop`)
+function followRun(p) {
+  runWait = 0.2
+  const r = runWatch.update(cfg.resort, p.x, p.z)
+  runName = runWatch.on?.name || ''
+  if (r?.entered) enteredRun(r.entered)
+  if (r?.finished) {
+    const points = 100 + Math.round(Math.min(1500, r.finished.len / 5))
+    bank(points)
+    toast(`${r.finished.name}, top to bottom  +${points}`)
   }
 }
 let toastTimer
@@ -600,6 +626,7 @@ const mapUI = setupMap($('map'), {
     cfg.mountainName = pick.name
     cfg.region = pick.region || 'default'
     cfg.place = pick.place
+    cfg.resort = pick.resort
     newRun()
     const parks = parksOf(cfg)
     mapUI.showParks(dem, parks.map((p) => ({ name: p.name, line: parkOutline(p) })))
@@ -607,6 +634,16 @@ const mapUI = setupMap($('map'), {
     if (park) {
       const t = parkTop(park)
       dropAt(t.x, t.z)
+    }
+    const run = pick.start.startsWith('run:') && cfg.resort?.find(pick.start.slice(4))
+    if (run) {
+      dropAt(run.pts[0].x, run.pts[0].z)
+      runWatch.start(run, player.x, player.z)
+      enteredRun(run)
+      const b = run.pts[1]
+      player.h = Math.atan2(b.x - player.x, -(b.z - player.z)) // down the run, whichever way the hill tips
+      player.vx = Math.sin(player.h) * 2
+      player.vz = -Math.cos(player.h) * 2
     }
     closeMap(true)
   },
@@ -777,6 +814,7 @@ function frame(now) {
     if (suppressJump) input.jumpPressed = false
     for (const ev of stepPlayer(p, input, cfg, dt)) handle(ev)
     if (cfg.goals > 0) goalTick(p, dt)
+    if (cfg.resort && (runWait -= dt) < 0) followRun(p)
     crew.update(p, dt)
     const speed = Math.hypot(p.vx, p.vz)
     const idle = crew.idle(dt, speed)

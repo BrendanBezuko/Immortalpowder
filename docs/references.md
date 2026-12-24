@@ -18,5 +18,6 @@ Nothing here is bundled yet: current models are generated in code (`src/models.j
 ## Data sources used by real-mountain mode
 - Elevation: AWS Open Data Terrain Tiles (Terrarium PNG), https://registry.opendata.aws/terrain-tiles/
 - Basemap: OpenTopoMap (CC-BY-SA), data (c) OpenStreetMap contributors, SRTM
+- Real runs, lifts and terrain parks (`public/resorts/*.json`): OpenStreetMap contributors, ODbL 1.0, through the public Overpass API. Resorts' own printed trail maps are copyrighted artwork, so none are copied; the files here stay under ODbL
 - Gap: no snow-covered spruce / alpine image reference was found by search; use your own photos or Poly Haven HDRIs for lighting checks.
 - Resorts and park names (`src/places.js`): written by hand; locations approximate. Sunridge (three parks: Porcupine, Yellowhead, Big Park) https://www.skisunridge.com/terrain.aspx, https://en.wikipedia.org/wiki/Sunridge_Ski_Area; Rabbit Hill (three parks, one the Grom Park) https://www.rabbithill.com/explore-rabbit-hill/terrain-park/, https://en.wikipedia.org/wiki/Rabbit_Hill_Snow_Resort

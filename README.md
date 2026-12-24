@@ -7,7 +7,7 @@
 Original first-person backcountry snowboard game (Three.js + Vite). Inspired by the genre; no third-party code or assets.
 
 - `npm install && npm run dev` (localhost only), `npm test`, `npm run build`
-- Controls: A/D steer, W tuck, Z/X hockey stop (S also brakes), F to step off the board and walk when stopped (F again straps in), Space jump (hold to grab, let go and hold again for the second set), W+A or W+D while crouching with Space for a cork, Q/E spin, R restart, M mute, G world map, N mini map size (click it to choose where to ride), O settings
+- Controls (shown on screen while you ride, H hides them): A/D carve, W tuck, S+A / S+D brake on heels / toes, F walk when stopped. Hold Space to crouch and wind a trick up with the directions, in order: A or D spin, W front flip, S back flip, W then A/D rodeo, A/D then W cork; let go to throw it, press Space again in the air to grab. Q+E nose press, Z+X tail press, plus A/D to butter. Rails lock in by themselves: balance with A/D. C look back, G map, N mini map size, P pause, O settings. Gamepad and touch work too.
 - Phones and tablets: left thumb steers (up tucks, down brakes), buttons for jump/grab and spin; starts in a low-resolution graphics mode that lowers itself further if frames are slow. Both can be changed in Settings
 - Tweak defaults in `src/config.js`; physics in `src/physics.js`; terrain in `src/terrain.js`
 - License: MIT. Contributions welcome (see issues).
@@ -18,4 +18,5 @@ Original first-person backcountry snowboard game (Three.js + Vite). Inspired by 
 ## License and credits
 - Game code: [MIT](LICENSE) (c) 2026 Brendan Bezuko. Use it, change it, sell it, just keep the license notice.
 - Dependencies: [three.js](https://threejs.org) (MIT), [Leaflet](https://leafletjs.com) (BSD-2-Clause).
+- Runs, lifts and terrain parks in `public/resorts/`: (c) OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Refresh with `node scripts/fetch-resorts.mjs`.
 - Map data (only if you open the map): (c) OpenStreetMap contributors, SRTM, OpenTopoMap (CC-BY-SA); elevation from AWS Open Data Terrain Tiles.

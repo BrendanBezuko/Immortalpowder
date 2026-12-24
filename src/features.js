@@ -28,8 +28,8 @@ let naturals = { map: new Map() }
 export function naturalInCell(ix, iz, c) {
   if (!((c.features ?? 0) > 0)) return null
   const k = naturals, dem = c.dem || null
-  if (k.seed !== c.seed || k.features !== c.features || k.park !== c.park || k.dem !== dem || k.place !== c.place || k.relief !== c.relief || k.slope !== c.slope || k.map.size > 20000)
-    naturals = { seed: c.seed, features: c.features, park: c.park, dem, place: c.place, relief: c.relief, slope: c.slope, map: new Map() }
+  if (k.seed !== c.seed || k.features !== c.features || k.park !== c.park || k.dem !== dem || k.place !== c.place || k.resort !== c.resort || k.relief !== c.relief || k.slope !== c.slope || k.map.size > 20000)
+    naturals = { seed: c.seed, features: c.features, park: c.park, dem, place: c.place, resort: c.resort, relief: c.relief, slope: c.slope, map: new Map() }
   const key = (ix + 32768) * 1048576 + (iz + 524288)
   let f = naturals.map.get(key)
   if (f === undefined) naturals.map.set(key, (f = makeNatural(ix, iz, c)))
@@ -41,7 +41,7 @@ function makeNatural(ix, iz, c) {
   const cx = (ix + 0.5 + (hash2(ix, iz, c.seed + 702) - 0.5) * 0.3) * NCELL
   const cz = (iz + 0.5 + (hash2(ix, iz, c.seed + 703) - 0.5) * 0.3) * NCELL
   if (cx * cx + cz * cz < 45 * 45) return null // keep the start area clear
-  if (nearPark(cx, cz, c, NCELL / 2)) return null // a park is shaped by its own features
+  if (nearPark(cx, cz, c, NCELL / 2) || c.resort?.touches(cx, cz, 30)) return null // a park is shaped by its own features
   let r = hash2(ix, iz, c.seed + 701), type = NATURAL_TYPES[0]
   const allowed = c.dem ? DEM_TYPES : NATURAL_TYPES
   const w = c.dem ? DEM_W : NATURAL_W
@@ -177,8 +177,8 @@ export const MCELL = 8
 let moundCache = { map: new Map() }
 function moundMap(c) {
   const m = moundCache, dem = c.dem || null
-  if (m.seed !== c.seed || m.pillows !== c.pillows || m.features !== c.features || m.park !== c.park || m.dem !== dem || m.place !== c.place || m.slope !== c.slope || m.relief !== c.relief || m.map.size > 60000)
-    moundCache = { seed: c.seed, pillows: c.pillows, features: c.features, park: c.park, dem, place: c.place, slope: c.slope, relief: c.relief, map: new Map() }
+  if (m.seed !== c.seed || m.pillows !== c.pillows || m.features !== c.features || m.park !== c.park || m.dem !== dem || m.place !== c.place || m.resort !== c.resort || m.slope !== c.slope || m.relief !== c.relief || m.map.size > 60000)
+    moundCache = { seed: c.seed, pillows: c.pillows, features: c.features, park: c.park, dem, place: c.place, resort: c.resort, slope: c.slope, relief: c.relief, map: new Map() }
   return moundCache.map
 }
 
@@ -189,7 +189,7 @@ export function moundInCell(ix, iz, c) {
   const tight = smooth(0.56, 0.64, field) // in a field, or a stray out on the open slope
   if (hash2(ix, iz, c.seed + 740) > c.pillows * (0.05 + 1.25 * tight) * (1 - 0.9 * alpineAt(cx, cz, c))) return null
   if (cx * cx + cz * cz < 28 * 28) return null // the start stays smooth
-  if (nearPark(cx, cz, c)) return null // parks are groomed
+  if (nearPark(cx, cz, c) || c.resort?.on(cx, cz) > 0) return null // parks are groomed
   if (!c.dem) {
     // shaped features keep their run-in, lip and landing clean; pillow fields and rock gardens just get more
     const f = naturalAt(cx, cz, c)

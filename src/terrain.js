@@ -69,7 +69,8 @@ export function heightAt(x, z, c) {
   if (c.dem) {
     const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
     const rough = (fbm(x * 0.05, z * 0.05, c.seed + 7, 2) - 0.5) * c.bumpiness * 0.6
-    return parkHeight(demHeight(c.dem, x, z) * (c.relief ?? 1) + fine + rough + featureAdd(x, z, c), x, z, c)
+    const run = c.resort ? 1 - 0.85 * c.resort.on(x, z) : 1 // runs are smoothed
+    return parkHeight(demHeight(c.dem, x, z) * (c.relief ?? 1) + (fine + rough + featureAdd(x, z, c)) * run, x, z, c)
   }
   let h = procBase(x, z, c, plastered(x, z, c)) + featureAdd(x, z, c)
   const lake = lakeAt(x, z, c)
@@ -118,7 +119,7 @@ export function treeInCell(ix, iz, c) {
   const x = (ix + hash2(ix, iz, c.seed + 2)) * TREE_CELL
   const z = (iz + hash2(ix, iz, c.seed + 3)) * TREE_CELL
   if (x * x + z * z < CLEAR_START * CLEAR_START) return null
-  if (nearPark(x, z, c, -12) || lakeAt(x, z, c) || keepClear(x, z, c)) return null // nothing grows out of the ice, or in the line through a feature
+  if (nearPark(x, z, c, -12) || lakeAt(x, z, c) || keepClear(x, z, c) || c.resort?.on(x, z) > 0.35) return null // nothing grows out of the ice, or in the line through a feature
   let local = c.treeDensity * (0.35 + 1.3 * fbm(x * 0.012 + 9, z * 0.012, c.seed + 11, 2))
   const r = hash2(ix, iz, c.seed + 5)
   let kind = r < 0.55 ? 0 : r < 0.85 ? 1 : 2 // 0 pine, 1 spruce, 2 aspen/birch, 3 snow monster
@@ -166,7 +167,7 @@ export function rockInCell(ix, iz, c) {
   if (x * x + z * z < CLEAR_START * CLEAR_START) return null
   let chance = 0.05 + c.treeDensity * 0.2
   chance *= 1 - 0.93 * alpineAt(x, z, c) // up high the rock is in the faces; loose boulders end up lower down
-  if (nearPark(x, z, c, -4) || lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c)) return null
+  if (nearPark(x, z, c, -4) || lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c) || c.resort?.on(x, z) > 0.1) return null
   // rock gardens: a tight field of big boulders under snow pillows
   const f = naturalAt(x, z, c)
   const garden = f && f.type === 'garden' && Math.hypot(x - f.cx, z - f.cz) < GARDEN_R

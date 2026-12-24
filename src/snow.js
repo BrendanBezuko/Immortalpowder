@@ -39,6 +39,8 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   if (inPark(x, z, c)) {
     return fin({ depth: 0.9, hard: 0.52, crust: 0, wet: 0, groomed: true })
   }
+  const run = c.resort?.at(x, z)
+  if (run?.groomed) return fin({ depth: 0.9 + fresh * 0.1, hard: 0.52 - fresh * 0.4, crust: 0, wet: B.wet * 0.7, groomed: fresh < 0.4 })
   // water ice: a frozen lake, or the face of a frozen waterfall
   const lake = lakeAt(x, z, c)
   if (lake && lake.m > 0.55) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })

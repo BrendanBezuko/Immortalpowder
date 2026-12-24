@@ -231,3 +231,6 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 70. As a rider, balance matters while riding when I turn too sharply at speed or go flat out, and otherwise stays out of my way.
 71. As a player, I can show the controls on screen and turn them off (H or Settings). They change with what I am doing. On a phone the thumb stick is labelled instead.
 72. As a player, I get three goals at a time, points for close calls, and a rank that builds up over every run.
+73. As a rider, I see a resort's real runs, lifts and terrain parks on the map and the mini map, start at the top of any named run, and get points for riding it top to bottom. Runs are cut through the trees and the easier ones are groomed.
+74. As a player, maps I have loaded stay on this device: they are not downloaded again, they work offline, and I am asked for permission only once.
+75. As a rider, a mountain's height fits the length of its runs: long runs are true to scale, short hills are made taller. I can set it myself.

@@ -1,0 +1,190 @@
+import { demHeight, lonLatToTile } from './dem.js'
+
+// A resort's real runs, lifts and terrain parks, from OpenStreetMap (downloaded by scripts/fetch-resorts.mjs). Runs are
+// cut through the trees, clear of boulders and rock, and the easier ones are groomed. Pure, so it can be tested.
+const KM_LAT = 110574 // metres in a degree of latitude, as used when the file was written
+const CELL = 6, FADE = 14
+const HALF = { novice: 16, easy: 16, intermediate: 15, advanced: 13, expert: 12, freeride: 14, extreme: 12 } // half a run's width, metres
+export const RUN_COLOR = { novice: '#2fa84f', easy: '#2fa84f', intermediate: '#2b6fe0', advanced: '#15171c', expert: '#15171c', freeride: '#ff7a3d', extreme: '#15171c' }
+export const runColor = (d) => RUN_COLOR[d] || '#5b6b82'
+export const RUN_WORD = { novice: 'beginner', easy: 'green', intermediate: 'blue', advanced: 'black', expert: 'double black', freeride: 'freeride', extreme: 'extreme' }
+
+export function unpack(p) {
+  const out = []
+  let x = 0, z = 0
+  for (let i = 0; i < p.length; i += 2) out.push({ x: (x += p[i]), z: (z += p[i + 1]) })
+  return out
+}
+export const toLatLon = (place, q) => [place.lat - q.z / KM_LAT, place.lon + q.x / (111320 * Math.cos((place.lat * Math.PI) / 180))]
+export const lengthOf = (pts) => pts.reduce((s, q, i) => (i ? s + Math.hypot(q.x - pts[i - 1].x, q.z - pts[i - 1].z) : 0), 0)
+const extent = (pts) => {
+  const xs = pts.map((q) => q.x), zs = pts.map((q) => q.z)
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2, size: Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) }
+}
+
+// The runs worth offering as a start: one entry a name, the longest piece of it, longest first.
+export function namedRuns(data) {
+  const by = new Map()
+  for (const r of data?.runs || []) {
+    if (!r.n || r.a) continue
+    const len = lengthOf(unpack(r.p)), had = by.get(r.n)
+    if (len > 60 && (!had || len > had.len)) by.set(r.n, { name: r.n, d: r.d, len })
+  }
+  return [...by.values()].sort((a, b) => b.len - a.len)
+}
+
+// Terrain parks: where the map has them, each lies there under its own name. A place whose parks nobody has mapped keeps
+// the ones listed for it. Pieces with one name are
+// one park, unless they are well apart. Listed ones that nobody has mapped fill up the number.
+export function parkDefs(place, data) {
+  const listed = place?.parks || []
+  const by = new Map()
+  for (const k of data?.parks || []) {
+    const e = extent(unpack(k.p)), first = k.n || listed[by.size]?.name || 'Terrain park'
+    let name = first
+    for (let i = 2; by.has(name) && Math.hypot(by.get(name).at.x - e.x, by.get(name).at.z - e.z) > 90 + (by.get(name).at.size + e.size) / 2; i++) name = `${first} ${i}`
+    const had = by.get(name)
+    if (!had || e.size > had.at.size) by.set(name, { name, at: e })
+  }
+  const real = [...by.values()].sort((a, b) => b.at.size - a.at.size).slice(0, 4).map((k) => ({
+    name: k.name, at: { x: k.at.x, z: k.at.z },
+    size: k.at.size > 520 ? 4 : k.at.size > 320 ? 3 : k.at.size > 170 ? 2 : 1,
+    pipe: /pipe/i.test(k.name),
+  }))
+  if (!real.length) return listed
+  if (listed.some((p) => p.pipe) && !real.some((p) => p.pipe)) real[0].pipe = true
+  return [...real, ...listed.filter((p) => !real.some((q) => q.name === p.name)).slice(0, Math.max(0, listed.length - real.length))]
+}
+
+// The resort on a loaded mountain. World metres: +x east, +z south, origin at the pick.
+export function layResort(data, place, dem) {
+  if (!data) return null
+  const t = lonLatToTile(place.lon, place.lat, dem.z)
+  const ox = (t.x * 256 - dem.gx) * dem.res, oz = (t.y * 256 - dem.gy) * dem.res
+  const x0 = -dem.px0 * dem.res, z0 = -dem.pz0 * dem.res, n = Math.ceil((dem.size * dem.res) / CELL)
+  const near = new Uint8Array(n * n), id = new Uint16Array(n * n) // how much of a run is here, and which
+  const inside = (q) => { const i = (q.x - x0) / CELL, j = (q.z - z0) / CELL; return i > 2 && j > 2 && i < n - 3 && j < n - 3 }
+  const place1 = (list) => (list || []).map((e) => ({ name: e.n, d: e.d, kind: e.k, area: !!e.a, pts: unpack(e.p).map((q) => ({ x: q.x + ox, z: q.z + oz })).filter(inside) })).filter((e) => e.pts.length > 1)
+  const H = (q) => demHeight(dem, q.x, q.z)
+  const put = (i, j, w, k) => {
+    if (i < 0 || j < 0 || i >= n || j >= n) return
+    const o = j * n + i, v = Math.round(255 * Math.min(1, w))
+    if (v > near[o]) { near[o] = v; id[o] = k + 1 }
+  }
+  const runs = place1(data.runs)
+  runs.forEach((r, k) => {
+    const hw = HALF[r.d] || 14
+    if (r.area) fill(r.pts, (i, j) => put(i, j, 1, k), x0, z0)
+    else if (H(r.pts[0]) < H(r.pts[r.pts.length - 1])) r.pts.reverse() // drawn from the bottom up
+    r.len = lengthOf(r.pts)
+    r.drop = H(r.pts[0]) - H(r.pts[r.pts.length - 1])
+    r.groomed = r.d === 'novice' || r.d === 'easy' || r.d === 'intermediate'
+    for (let s = 1; s < r.pts.length; s++) {
+      const a = r.pts[s - 1], b = r.pts[s], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1, R = hw + FADE
+      const lo = (p, q, o) => Math.floor((Math.min(p, q) - R - o) / CELL), hi = (p, q, o) => Math.ceil((Math.max(p, q) + R - o) / CELL)
+      for (let j = lo(a.z, b.z, z0); j <= hi(a.z, b.z, z0); j++) for (let i = lo(a.x, b.x, x0); i <= hi(a.x, b.x, x0); i++) {
+        const px = x0 + i * CELL - a.x, pz = z0 + j * CELL - a.z, u = Math.min(1, Math.max(0, (px * dx + pz * dz) / l2))
+        const d = Math.hypot(px - u * dx, pz - u * dz)
+        if (d < R) put(i, j, (R - d) / FADE, k)
+      }
+    }
+  })
+  const out = { runs, lifts: place1(data.lifts), parks: parkDefs(place, data).map((p) => (p.at ? { ...p, at: { x: p.at.x + ox, z: p.at.z + oz } } : p)) }
+  // 0 off the runs .. 1 on one, easing over the last few metres
+  out.on = (x, z) => {
+    const u = (x - x0) / CELL, v = (z - z0) / CELL, i = Math.floor(u), j = Math.floor(v)
+    if (i < 0 || j < 0 || i > n - 2 || j > n - 2) return 0
+    const o = j * n + i, a = near[o], b = near[o + 1], c = near[o + n], d = near[o + n + 1]
+    if (!(a | b | c | d)) return 0
+    const f = u - i, g = v - j
+    return ((a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g) / 255
+  }
+  out.at = (x, z) => {
+    const i = Math.round((x - x0) / CELL), j = Math.round((z - z0) / CELL), o = j * n + i
+    return i < 0 || j < 0 || i >= n || j >= n || near[o] < 200 ? null : runs[id[o] - 1]
+  }
+  // does a run come within r of here
+  out.touches = (x, z, r) => {
+    for (let a = -r; a <= r; a += CELL * 2) for (let b = -r; b <= r; b += CELL * 2) if (a * a + b * b <= r * r && out.on(x + a, z + b) > 0.3) return true
+    return false
+  }
+  out.find = (name) => runs.filter((r) => r.name === name && !r.area).sort((a, b) => b.len - a.len)[0] || null
+  out.longest = runs.reduce((m, r) => (!r.area && r.len > m ? r.len : m), 0)
+  return out
+}
+// every cell inside a polygon
+function fill(pts, put, x0, z0) {
+  const zs = pts.map((q) => q.z)
+  for (let j = Math.ceil((Math.min(...zs) - z0) / CELL); j <= (Math.max(...zs) - z0) / CELL; j++) {
+    const z = z0 + j * CELL, xs = []
+    pts.forEach((a, i) => {
+      const b = pts[(i + 1) % pts.length]
+      if (a.z > z !== b.z > z) xs.push(a.x + ((z - a.z) / (b.z - a.z)) * (b.x - a.x))
+    })
+    xs.sort((a, b) => a - b)
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let i = Math.ceil((xs[k] - x0) / CELL); i <= (xs[k + 1] - x0) / CELL; i++) put(i, j)
+  }
+}
+
+// How long the ride down from a point is: straight down the fall line until it runs out.
+export function fallLine(dem, x = 0, z = 0) {
+  let len = 0
+  const e = dem.res * 1.5, step = 25, top = demHeight(dem, x, z)
+  let flat = 0, y = top
+  while (len < 9000 && flat < 4) {
+    const gx = (demHeight(dem, x + e, z) - demHeight(dem, x - e, z)) / (2 * e), gz = (demHeight(dem, x, z + e) - demHeight(dem, x, z - e)) / (2 * e), g = Math.hypot(gx, gz)
+    if (g < 1e-4) break
+    x -= (gx / g) * step
+    z -= (gz / g) * step
+    const now = demHeight(dem, x, z)
+    flat = y - now < step * 0.04 ? flat + 1 : 0
+    y = now
+    len += step
+  }
+  return { len: Math.max(0, len - flat * step), drop: top - y }
+}
+// How much to stretch a real mountain's height. A long run is ridden at its true scale; a short hill, over in half a
+// minute, is made up to 1.6 times taller so there is something to it.
+export const reliefFor = (length) => Math.round((1.6 - 0.6 * Math.min(1, Math.max(0, (length - 250) / 2250))) * 100) / 100
+
+// Follows you down a named run and says when you have ridden it.
+export class RunWatch {
+  constructor() {
+    this.run = null
+    this.from = this.to = 0
+  }
+  update(resort, x, z) {
+    let r = resort?.at(x, z)
+    if (r && this.run && this.along(this.run, x, z).d < 14) r = this.run // where runs cross, stay on yours
+    this.on = r || null
+    if (r && r !== this.run && r.name && !r.area && !(this.run?.name === r.name)) {
+      this.start(r, x, z)
+      return { entered: r }
+    }
+    if (!this.run) return null
+    if (r === this.run) this.to = Math.max(this.to, this.along(r, x, z).at)
+    const part = (this.to - this.from) / this.run.len
+    if (!this.done && part > 0.8) {
+      this.done = true
+      return { finished: this.run }
+    }
+    return null
+  }
+  start(r, x, z) {
+    this.run = this.on = r
+    this.from = this.to = this.along(r, x, z).at
+    this.done = false
+  }
+  // the nearest point of a run: how far down it, and how far off it
+  along(r, x, z) {
+    let best = Infinity, at = 0, s = 0
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1
+      const u = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (l * l)))
+      const d = Math.hypot(x - a.x - u * dx, z - a.z - u * dz)
+      if (d < best) { best = d; at = s + u * l }
+      s += l
+    }
+    return { at, d: best }
+  }
+}

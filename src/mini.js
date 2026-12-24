@@ -2,6 +2,7 @@ import L from 'leaflet'
 import { heightAt } from './terrain.js'
 import { parksOf, parkOutline, parkTop } from './park.js'
 import { tileBlob } from './tiles.js'
+import { runColor } from './resort.js'
 
 // OpenTopoMap tiles, read through the on-device cache.
 export const OTM = 'https://tile.opentopomap.org/{z}/{x}/{y}.png'
@@ -173,7 +174,15 @@ export class MiniMap {
     reliefLayer(cfg).addTo(map)
     if (dem) {
       cachedTiles({ maxNativeZoom: 15, maxZoom: 16, opacity: 0.92 }).addTo(map)
-      L.control.attribution({ prefix: false }).addAttribution('© OpenStreetMap, SRTM | OpenTopoMap (CC-BY-SA)').addTo(map)
+      L.control.attribution({ prefix: false }).addAttribution('© OpenStreetMap contributors, SRTM | OpenTopoMap (CC-BY-SA)').addTo(map)
+    }
+    // a resort's own runs and lifts; click a run to start from its top
+    if (cfg.resort) {
+      const line = (e, o) => L.polyline((e.area ? [...e.pts, e.pts[0]] : e.pts).map((q) => this.ll(q.x, q.z)), { opacity: 0.85, bubblingMouseEvents: false, ...o })
+      const drawn = L.canvas({ padding: 0.2, tolerance: 4 })
+      for (const e of cfg.resort.lifts) line(e, { renderer: drawn, color: '#c22', weight: 1.5, dashArray: '2 4', interactive: false }).addTo(map)
+      for (const e of cfg.resort.runs) line(e, { renderer: drawn, color: runColor(e.d), weight: 2.5 }).bindTooltip(e.name || 'Unnamed run', { sticky: true })
+        .on('click', () => { this.setTarget(e.pts[0]); this.info.textContent = `${e.name || 'Unnamed run'}, ${Math.round(e.len)} m` }).addTo(map)
     }
     // every terrain park, by name: click one to start from its top
     this.parks = parksOf(cfg)
