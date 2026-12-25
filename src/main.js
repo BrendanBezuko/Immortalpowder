@@ -20,7 +20,7 @@ import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './places.js'
 import { fallLine, reliefFor, RunWatch, RUN_WORD } from './resort.js'
 import { parksOf, parkTop, parkOutline } from './park.js'
-import { makeFirstPersonRig, makeHollowGeometry, flexAt } from './models.js'
+import { makeFirstPersonRig, makeHollowGeometry, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
 import { Sky } from './sky.js'
 import { skyAt, lightDir, clock } from './daynight.js'
 import { readPad, rumble } from './gamepad.js'
@@ -75,7 +75,7 @@ camera.add(rig, hands)
 const inFront = (sh) => {
   sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = gl_Position.z * 0.01 - 0.99 * gl_Position.w;')
 }
-// The board bends: both tips lift when the middle is loaded (crouch, landing), one end lifts in a press.
+// The board bends: both tips lift when the middle is loaded (crouch, landing), in a press it peels up off the pressed end (flexAt in models.js).
 const boardFlex = { uFlex: { value: 0 }, uPress: { value: 0 } }
 // the hollow gets the sliver behind that one: over the slope, never over the board or boots
 const behindRig = (sh) => {
@@ -85,13 +85,15 @@ const flexing = (sh) => {
   inFront(sh)
   Object.assign(sh.uniforms, boardFlex)
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\nuniform float uFlex; uniform float uPress;')
-    .replace('#include <begin_vertex>', `#include <begin_vertex>
-      {
-        float bz = transformed.z; // along the board, nose is -z
-        float lifted = uPress > 0.0 ? max(bz, 0.0) : max(-bz, 0.0); // a nose press lifts the tail, and the reverse
-        transformed.y += uFlex * bz * bz * 0.2 + abs(uPress) * lifted * lifted * 0.42;
+    .replace('#include <common>', `#include <common>\nuniform float uFlex; uniform float uPress;
+      float bendAt(float z) {
+        float s = max(0.0, (uPress > 0.0 ? z : -z) + ${PRESS_FLAT.toFixed(3)});
+        return uFlex * z * z * 0.2 + abs(uPress) * ${PRESS_RISE.toFixed(3)} * s * s / (s + 0.5);
       }`)
+    .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      objectNormal.z -= objectNormal.y * (bendAt(position.z + 0.01) - bendAt(position.z - 0.01)) / 0.02;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed.y += bendAt(transformed.z);`) // along the board, nose is -z
 }
 // In soft snow the board sits down in a hollow it has pressed for itself. It turns with the board but does not roll with it.
 const hollow = new THREE.Mesh(makeHollowGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.9, side: THREE.DoubleSide }))
@@ -99,6 +101,7 @@ const hollow = new THREE.Mesh(makeHollowGeometry(), new THREE.MeshStandardMateri
 const trailBack = { value: new THREE.Vector3() } // from the board to the far end, in the hollow's own frame
 let trailLen = 0, backAng = 0
 // Board and hollow lie on the slope that is really there, whatever the camera is doing. lay: 1 on the snow, 0 in the air.
+const SIDE = new THREE.Vector3(1, 0, 0) // across the board
 const snowUp = new THREE.Vector3(0, 1, 0), layQ = new THREE.Quaternion(), tmpQ = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0)
 const boardAt = new THREE.Vector3(), trailEnd = new THREE.Vector3()
 let lay = 0
@@ -979,7 +982,8 @@ function frame(now) {
     camera.position.y = Math.max(camera.position.y, heightAt(cx, cz, cfg) + 0.6, Math.min(ahead, camera.position.y + 0.5))
   }
   boardFlex.uFlex.value = Math.max(-0.6, Math.min(1.4, p.flex))
-  boardFlex.uPress.value = p.press * stance
+  const pressed = p.press * (p.switch ? -1 : 1) // by the board's own nose and tail
+  boardFlex.uPress.value = pressed
   // balance meter: only there when it matters
   const showBal = state === 'playing' && cfg.balance > 0 && !p.walking && (p.grind || (p.grounded && (Math.abs(p.bal) > 0.15 || p.pressEnd !== 0)))
   el.bal.classList.toggle('show', showBal)
@@ -990,7 +994,14 @@ function frame(now) {
   const gk = Math.min(1, (g ? 11 : 8) * dt)
   for (const k of ['lift', 'rx', 'ry', 'rz']) grab[k] += ((g ? g.pose[k] : 0) - grab[k]) * gk
   board.rotation.set(grab.rx, grab.ry, grab.rz)
-  for (const o of board.children) if (o.userData.y0 != null) o.position.y = o.userData.y0 + flexAt(o.position.z, boardFlex.uFlex.value, boardFlex.uPress.value)
+  for (const o of board.children) {
+    const b = o.userData.rest
+    if (!b) continue
+    // boots and bindings stand square on the bent board: they tilt about the deck under them
+    const a = Math.atan(flexTilt(b.z, boardFlex.uFlex.value, pressed))
+    o.position.set(b.x, flexAt(b.z, boardFlex.uFlex.value, pressed) + b.y * Math.cos(a), b.z + b.y * Math.sin(-a))
+    o.quaternion.setFromAxisAngle(SIDE, -a).multiply(b.q)
+  }
   mitts.forEach((m, i) => {
     const at = g && (i ? g.rear : g.lead)
     if (at) {
@@ -1006,17 +1017,22 @@ function frame(now) {
     if (m.visible) m.position.set(m.userData.x, 0.01 + (1 - h) * 0.45 + (Math.abs(m.userData.z) > 0.6 ? 0.04 : 0) + flexAt(m.userData.z, boardFlex.uFlex.value, boardFlex.uPress.value), m.userData.z)
   })
   rig.position.y = -EYE + 0.2 + grab.lift
-  rig.rotation.x = p.press * 0.1
+  rig.rotation.x = 0
   rig.rotation.z = (-p.bal * 0.12 + boardEdge) * stance
   rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
   rig.rotation.y = -boardRel - stopAmt * STOP_YAW + (p.grounded ? -p.steerVis * 0.25 * (1 - Math.abs(stopAmt)) : 0)
+    + (p.grounded ? Math.abs(p.press) * 0.38 * stance : 0) // a press opens the board a little, so you see it bend and not just its end
   if (walkAmt > 0.001) {
     // on foot the board is carried upright under the right arm, swinging a little with each step
     const w = walkAmt, sw = Math.sin(p.walkT * 2.6) * 0.04
     rig.position.set(0.62 * w, rig.position.y * (1 - w) + (-0.5 + bob) * w, -2.1 + 1.15 * w)
     rig.rotation.set(rig.rotation.x * (1 - w) + (1.25 + sw) * w, rig.rotation.y * (1 - w) + 0.2 * w, rig.rotation.z * (1 - w) + 0.12 * w)
-  } else rig.position.set(0, rig.position.y, -2.1)
+  } else {
+    // your weight goes over the pressed end, so the board slides the other way under you
+    const off = pressed * 0.3
+    rig.position.set(Math.sin(rig.rotation.y) * off, rig.position.y, -2.1 + Math.cos(rig.rotation.y) * off)
+  }
   const under = gradAt(p.x, p.z, cfg)
   const depth = sink * 0.42 * (1 - bareRock(under.gx, under.gz) * (1 - plastered(p.x, p.z, cfg))) // no snow to sink into on a bare face
   hollow.visible = rig.visible && p.grounded && walkAmt < 0.02 && depth > 0.012

@@ -141,10 +141,15 @@ const boardProfile = (u) => { // camber in the middle, tips rolled up
   return a < 0.72 ? 0.012 * Math.cos((a / 0.72) * Math.PI / 2) : 0.0595 * Math.pow((a - 0.72) / 0.28, 2.2)
 }
 // How far the bent board lifts at z along its length. The board's shader does the same sum (see main.js).
+// A press (1 nose .. -1 tail) keeps the pressed end flat on the snow and peels the rest up off it.
+export const PRESS_FLAT = 0.5 // metres from the middle of the board to where it starts to peel
+export const PRESS_RISE = 0.6
 export function flexAt(z, flex, press) {
-  const lifted = press > 0 ? Math.max(z, 0) : Math.max(-z, 0)
-  return flex * z * z * 0.2 + Math.abs(press) * lifted * lifted * 0.42
+  const s = Math.max(0, (press > 0 ? z : -z) + PRESS_FLAT)
+  return flex * z * z * 0.2 + (Math.abs(press) * PRESS_RISE * s * s) / (s + 0.5)
 }
+// how steep the bent board is at z: what is strapped to it tilts by this much
+export const flexTilt = (z, flex, press) => (flexAt(z + 0.01, flex, press) - flexAt(z - 0.01, flex, press)) / 0.02
 // The centre strip: a ribbon laid on the topsheet, with enough segments to bend with it.
 function stripeGeometry(length = 1.24, half = 0.79) {
   const g = new THREE.PlaneGeometry(0.035, length, 1, 40).rotateX(-Math.PI / 2)
@@ -287,7 +292,7 @@ export function makeFirstPersonRig(boardMat, accentMat) {
       board.add(st)
     }
   }
-  board.children.forEach((o) => { if (o.position.z) o.userData.y0 = o.position.y }) // boots and bindings ride on the flex
+  board.children.forEach((o) => { if (o.position.z) o.userData.rest = { x: o.position.x, y: o.position.y, z: o.position.z, q: o.quaternion.clone() } }) // boots and bindings ride on the flex
   // Grabs: a glove with no arm, closed over the edge of the board. Fingers wrap under, the cuff points up at you.
   const mitts = [0, 1].map(() => {
     const m = new THREE.Group()

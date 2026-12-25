@@ -1471,14 +1471,24 @@ describe('presses, butters and balance', () => {
     expect(ride([[{ pressB: true, left: true }, 30]]).p.butter).toBeLessThan(-2)
     expect(Math.abs(ride([[{ pressB: true, left: true }, 30]]).p.h)).toBeLessThan(0.15) // you keep going where you were going
   })
-  it('names the end that is down, by the board and not by the way you are riding', () => {
+  it('Q+E is always a nose press and Z+X a tail press, whichever end of the board leads', () => {
     const end = (input, sw) => {
       const r = ride([[(p) => { if (sw !== undefined && !p.pressEnd) p.switch = sw; return input }, 60], [none, 2]])
       return r.events.find((e) => e.type === 'butter').end
     }
-    expect([end({ pressF: true }, false), end({ pressB: true }, false), end({ pressF: true }, true), end({ pressB: true }, true)]).toEqual(['Nose', 'Tail', 'Tail', 'Nose'])
+    expect([end({ pressF: true }, false), end({ pressB: true }, false), end({ pressF: true }, true), end({ pressB: true }, true)]).toEqual(['Nose', 'Tail', 'Nose', 'Tail'])
     expect(scoreButter(0, 0, 2, 'Nose').name).toBe('Nose press')
     expect(scoreButter(2, 0, 1, 'Tail').name).toBe('Tail butter 360')
+  })
+  it('keeps the pressed end down and lifts the other, and a half butter eases down the same tip', () => {
+    expect(flexAt(-0.6, 0, 1)).toBe(0)
+    expect(flexAt(0.79, 0, 1)).toBeGreaterThan(0.4)
+    expect(flexAt(-0.79, 0, -1)).toBeCloseTo(flexAt(0.79, 0, 1))
+    const tip = (p) => Math.sign(p.press) * (p.switch ? -1 : 1)
+    const butter = [{ pressF: true, right: true }, 34]
+    const during = ride([butter]).p, after = ride([butter, [none, 3]]).p
+    expect([during.switch, after.switch]).toEqual([false, true])
+    expect(tip(after)).toBe(tip(during))
   })
   it('a butter popped off the snow carries on to a straight landing', () => {
     const { p, events } = ride([[{ pressF: true, right: true }, 18], [{ pressF: true, jumpHeld: true }, 25], [none, 120]])

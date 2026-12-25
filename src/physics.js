@@ -51,7 +51,7 @@ function basePlayerState(cfg, at) {
     airTime: 0, grabTime: 0, peak: 0,
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
     bal: 0, balV: 0, balT: 0, // balance: 0 centred, +-1 is a fall
-    flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (-1 tail .. 1 nose)
+    flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
     walking: false, walkT: 0, // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
@@ -109,8 +109,8 @@ export function stepPlayer(p, input, cfg, dt) {
   p.steerVis = p.edge
   p.tuck = !!input.tuck
 
-  // board flex: a damped spring. Crouching and landing load the middle, a press bends one end, rough snow buzzes it.
-  const load = p.grounded ? p.charge * 1.5 + p.landDip * 2.2 + Math.abs(p.press) * 0.8 + (p.chatter || 0) * 0.25 * Math.sin(p.balT * 47) : -0.15
+  // board flex: a damped spring. Crouching and landing load the middle, rough snow buzzes it.
+  const load = p.grounded ? p.charge * 1.5 + p.landDip * 2.2 + (p.chatter || 0) * 0.25 * Math.sin(p.balT * 47) : -0.15
   p.flexV += (160 * (load - p.flex) - 11 * p.flexV) * dt
   p.flex += p.flexV * dt
   p.balT += dt
@@ -119,7 +119,7 @@ export function stepPlayer(p, input, cfg, dt) {
     p.balV *= Math.exp(-4 * dt)
   }
   if (!p.grounded || p.grind) {
-    p.press *= Math.exp(-8 * dt)
+    if (!p.grind) p.press *= Math.exp(-8 * dt)
     p.stop *= Math.exp(-10 * dt)
     p.sinkD *= Math.exp(-12 * dt)
   }
@@ -221,8 +221,10 @@ export function stepPlayer(p, input, cfg, dt) {
       p.skid = Math.max(p.skid, 0.7 * Math.max(Math.abs(swing), Math.abs(Math.sin(p.butter))))
     } else if (p.pressEnd) {
       const half = Math.round(p.butter / Math.PI)
-      if ((half !== 0 || p.pressT > 0.7) && speed > 2 && p.crashT <= 0) events.push({ type: 'butter', half: Math.abs(half), time: p.pressT, end: (p.pressEnd > 0) === p.switch ? 'Tail' : 'Nose' })
+      if ((half !== 0 || p.pressT > 0.7) && speed > 2 && p.crashT <= 0) events.push({ type: 'butter', half: Math.abs(half), time: p.pressT, end: p.pressEnd > 0 ? 'Nose' : 'Tail' })
+      const was = p.switch
       settleStance(p, stanceYaw(p) + p.yawOff + p.butter)
+      if (p.switch !== was) p.press *= -1 // the same tip of the board eases down, though the other one leads now
       p.butter = p.pressEnd = p.pressT = 0
     }
 
@@ -670,7 +672,7 @@ function stepGrind(p, input, lean, cfg, dt, events) {
   p.press += (end - p.press) * Math.min(1, 9 * dt)
   if (end) {
     g.pressT = (g.pressT || 0) + dt
-    if (g.pressT > 0.35) g.press = (end > 0) === p.switch ? 'Tail' : 'Nose'
+    if (g.pressT > 0.35) g.press = end > 0 ? 'Nose' : 'Tail'
   }
   const B = p.human ? cfg.balance ?? 0 : 0
   if (B > 0) {

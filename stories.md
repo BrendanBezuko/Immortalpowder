@@ -226,7 +226,7 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 65. As a rider, I brake with S+A on my heels and S+D on my toes.
 66. As a rider, I wind a trick up before I jump: hold Space, then press and hold directions. W front flip, S back flip, A/D spin, W then A/D rodeo, A/D then W cork. How long I hold it sets how fast and how far it goes; it cannot be started in the air.
 67. As a rider, once I am spinning I press Space again with a direction to grab.
-68. As a rider, Q+E is a nose press and Z+X a tail press (swapped riding switch), and holding one while I steer butters the board round.
+68. As a rider, Q+E is a nose press and Z+X a tail press (the nose is whichever end was leading when I began, never swapped), and holding one while I steer butters the board round.
 69. As a rider, rails lock me in with no button, and I balance along them with A/D.
 70. As a rider, balance matters while riding when I turn too sharply at speed or go flat out, and otherwise stays out of my way.
 71. As a player, I can show the controls on screen and turn them off (H or Settings). They change with what I am doing. On a phone the thumb stick is labelled instead.
@@ -235,3 +235,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 74. As a player, maps I have loaded stay on this device: they are not downloaded again, they work offline, and I am asked for permission only once.
 75. As a rider, a mountain's height fits the length of its runs: long runs are true to scale, short hills are made taller. I can set it myself.
 76. As a rider on a computer, on a clear day I see for kilometres: full detail near me, coarser ground and simple trees further out, then the whole mountain and, on a real one, the real ranges about 35 km around. Storms still close in. I can set the distance.
+77. As a rider, a nose press looks like one: the leading end stays flat on the snow, the rest of the board peels up off it with my boots tilting along, and it stays on that same end all through a butter. A tail press is the mirror of it.

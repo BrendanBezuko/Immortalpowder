@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { makeBoard } from './models.js'
+import { makeBoard, PRESS_FLAT } from './models.js'
 import { GRABS } from './tricks.js'
 
 // A companion: one smooth skinned body in loose snow clothes, on a board. Every limb is solved from where its boot is
@@ -302,17 +302,17 @@ export function makeRider(jacketColor, boardColor, variant = 0) {
     s.up.lerp(o.up || Y, ease(8)).normalize()
     const t = o.t || 0
 
-    // the board: on its edge in a carve, one end up in a press, pulled up and tweaked in a grab
+    // the board: on its edge in a carve, tipped up off the pressed end in a press, pulled up and tweaked in a grab
     const roll = -s.edge * 0.5
-    board.position.set(0, 0.02 + Math.abs(Math.sin(roll)) * 0.12 + Math.abs(s.press) * 0.12 + s.lift * 0.85, 0)
-    board.rotation.set(s.rx - s.press * 0.22, s.ry, s.rz + roll)
+    board.position.set(0, 0.02 + Math.abs(Math.sin(roll)) * 0.12 + PRESS_FLAT * Math.sin(Math.abs(s.press) * 0.32) + s.lift * 0.85, 0)
+    board.rotation.set(s.rx - s.press * 0.32, s.ry, s.rz + roll)
     board.updateMatrix()
 
     // hips: over the board, between square to the slope and plumb, leaning into the turn, sitting back as they bend
     const c = clamp(s.crouch + s.grab * 0.15 + s.crash * 0.3, 0, 1)
     U.copy(Y).multiplyScalar(0.4).addScaledVector(s.up, 0.6)
     U.x += Math.cos(s.look - Math.PI / 2) * s.edge * 0.42
-    U.z += -Math.sin(s.look - Math.PI / 2) * s.edge * 0.42 + s.press * -0.3
+    U.z += -Math.sin(s.look - Math.PI / 2) * s.edge * 0.42 + s.press * -0.5
     U.normalize()
     const tall = lerp(0.9, 0.55, c)
     hipC.copy(U).multiplyScalar(tall)
