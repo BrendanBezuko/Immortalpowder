@@ -28,13 +28,15 @@ async function fetchPlace(p, tries = 0) {
   const at = `(around:${R},${p.lat},${p.lon})`
   const q = `[out:json][timeout:60];(way${at}["piste:type"~"^(downhill|snow_park)$"];way${at}["man_made"="piste:halfpipe"];way${at}["aerialway"~"^(cable_car|gondola|mixed_lift|chair_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet)$"];relation${at}["piste:type"~"^(downhill|snow_park)$"]["type"="multipolygon"];);out tags geom;`
   const res = await fetch(API[tries % API.length], { method: 'POST', body: new URLSearchParams({ data: q }), headers: { 'User-Agent': 'snowboard-game-data-fetch/1.0' }, signal: AbortSignal.timeout(90000) }).catch((e) => ({ ok: false, status: e.name }))
-  if (!res.ok) {
-    if (tries > 5) throw new Error(`gave up (${res.status})`)
+  // an overloaded server also answers "200 OK" with a remark and only part of the data: that is a failure too
+  const json = res.ok ? await res.json().catch(() => ({ remark: 'broken answer' })) : null
+  if (!json || json.remark) {
+    if (tries > 5) throw new Error(`gave up (${json?.remark || res.status})`)
     await sleep(6000 * (tries + 1))
     return fetchPlace(p, tries + 1)
   }
   const out = { runs: [], lifts: [], parks: [] }
-  for (const e of (await res.json()).elements) {
+  for (const e of json.elements) {
     const t = e.tags || {}
     const lines = e.type === 'relation' ? (e.members || []).filter((m) => m.role === 'outer' && m.geometry).map((m) => m.geometry) : [e.geometry]
     for (const g of lines) {
@@ -50,6 +52,7 @@ async function fetchPlace(p, tries = 0) {
       }
     }
   }
+  if (p.kind === 'resort' && !out.runs.length) throw new Error('no runs near the pin: is it in the right place?')
   return out
 }
 

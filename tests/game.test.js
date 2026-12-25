@@ -1442,6 +1442,11 @@ describe('terrain parks', () => {
     expect(PRESETS.length).toBeGreaterThan(100)
     expect(new Set(PRESETS.map((p) => p.name)).size).toBe(PRESETS.length)
     for (const p of PRESETS) { expect(Math.abs(p.lat)).toBeLessThan(70); expect(p.kind === 'spot' || p.parks.length > 0).toBe(true); expect(REGIONS[p.region]).toBeTruthy() }
+    // a resort whose map came back without runs has its pin in the wrong place
+    for (const p of PRESETS.filter((q) => q.kind === 'resort')) {
+      const f = new URL(`../public/resorts/${slugOf(p)}.json`, import.meta.url)
+      if (existsSync(f)) expect(JSON.parse(readFileSync(f)).runs.length, p.name).toBeGreaterThan(0)
+    }
     for (const n of ['Sunridge', 'Rabbit Hill']) expect(PRESETS.find((p) => p.name.startsWith(n)).parks).toHaveLength(3)
     expect(placeNear(53.566, -113.372).name).toMatch(/Sunridge/)
     expect(placeNear(0, 0)).toBeNull()
@@ -1562,7 +1567,7 @@ describe('goals, close calls and rank', () => {
   })
 })
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { layResort, parkDefs, namedRuns, unpack, fallLine, reliefFor, RunWatch } from '../src/resort.js'
 import { slugOf } from '../src/places.js'
 
