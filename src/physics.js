@@ -278,7 +278,7 @@ export function stepPlayer(p, input, cfg, dt) {
     if (input.jumpHeld && p.crashT <= 0) p.charge = Math.min(0.6, p.charge + dt)
     let pop = 0
     if (!input.jumpHeld && p.charge > 0) {
-      pop = 4.5 + 7.5 * Math.min(1, p.charge / 0.5)
+      pop = popSpeed(p.charge, cfg)
       p.charge = 0
     }
     if (p.crashT > 0) p.charge = 0
@@ -302,10 +302,12 @@ export function stepPlayer(p, input, cfg, dt) {
       p.grounded = false
       p.vy = vyL + pop
       p.gvy = null
-      p.y = expectY + 0.05
+      p.y = expectY + 0.02
+      const lip = realAir(p, pop, cfg) ? lipKick(p, cfg) : 0
+      p.vy += pop * LIP_BOOST * lip
       launch(p, events, true)
       p.flipHeld = false
-      startThrow(p, cfg)
+      startThrow(p, cfg, pop, events)
     } else if (expectY > ground && fallsClear(nx, expectY, nz, p.vx, vyL, p.vz, p.butter ? 0.8 : LEG_REACH, cfg, dt)) {
       p.grounded = false
       p.vy = vyL
@@ -331,10 +333,11 @@ export function stepPlayer(p, input, cfg, dt) {
     // crouched for a jump when the snow dropped away: letting go just after the edge still pops
     if (p.charge > 0 && !input.jumpHeld) {
       if (p.airTime < LATE_POP) {
-        p.vy += 4.5 + 7.5 * Math.min(1, p.charge / 0.5)
+        const pop = popSpeed(p.charge, cfg)
+        p.vy += pop
         p.flipHeld = false
         if (p.throw) p.wind = p.throw // already on its way round: there is more air for it now
-        startThrow(p, cfg)
+        startThrow(p, cfg, pop, events)
         events.push({ type: 'launch', pop: true })
       }
       p.charge = 0
@@ -508,10 +511,30 @@ export function airLeft(p, cfg) {
   }
   return 3
 }
-export function startThrow(p, cfg) {
+// Popping off the snow with your legs: a tap is a hop, a full crouch about 3 ft (0.9 m) over the snow, whatever the
+// gravity is set to. Everything bigger comes from the ground: a lip throws you, and a pop timed on it adds to that.
+const POP_LOW = 0.12, POP_HIGH = 0.88 // metres
+const LIP_BOOST = 0.3 // up to this much more pop off a lip that kicks
+export const popSpeed = (charge, cfg) => Math.sqrt(2 * cfg.gravity * (POP_LOW + (POP_HIGH - POP_LOW) * Math.min(1, charge / 0.5)))
+// Is there more air here than your own legs give you: a jump, a drop, a roll-over? Asked just after leaving the snow.
+const realAir = (p, pop, cfg) => airLeft(p, cfg) - (2 * pop) / cfg.gravity > 0.3
+// 0..1: how much steeper the take-off is than the way up to it
+function lipKick(p, cfg) {
+  const sp = Math.hypot(p.vx, p.vz) || 1
+  const h = (back) => heightAt(p.x - (p.vx / sp) * back, p.z - (p.vz / sp) * back, cfg)
+  const near = h(0.8), mid = h(2.3), far = h(8) // from just behind you: the lip itself may be under you already
+  return Math.max(0, Math.min(1, ((near - mid) / 1.5 - (mid - far) / 5.7) / 0.3))
+}
+// pop: the part of the take-off that was your own legs. On those alone there is only time for spins and a quick front
+// flip, tucked and wound right up; a back flip, cork or rodeo needs a jump or a drop.
+export function startThrow(p, cfg, pop = 0, events = null) {
   const w = p.wind || (p.human && p.spin ? { kind: 'spin', dir: Math.sign(p.spin), way: 1, amt: 0 } : null) // a butter carries on round
   p.wind = null
   if (!w) return false
+  if (w.kind !== 'spin' && !realAir(p, pop, cfg) && (w.kind !== 'flip' || w.way < 0 || w.amt < 0.55)) {
+    if (p.human) events?.push({ type: 'nojump', what: w.kind !== 'flip' ? w.kind[0].toUpperCase() + w.kind.slice(1) : w.way < 0 ? 'Back flip' : '' })
+    return false
+  }
   const off = w.kind === 'cork' || w.kind === 'rodeo', unit = w.kind === 'spin' ? Math.PI : TAU
   const plan = throwTurns(w, airLeft(p, cfg))
   if (!plan) return false
@@ -723,7 +746,7 @@ function stepGrind(p, input, lean, cfg, dt, events) {
     const oldH = p.h
     p.grind = null
     p.grounded = false
-    p.vy = at.slope * g.sign * g.speed + (hop ? 4.5 + 4 * Math.min(1, p.charge / 0.5) : 1) // off the end the way it points: a pole jam throws you up
+    p.vy = at.slope * g.sign * g.speed + (hop ? popSpeed(p.human ? p.charge : 0.3, cfg) : 1) // off the end the way it points: a pole jam throws you up
     if (Math.hypot(p.vx, p.vz) > 1) p.h = Math.atan2(p.vx, -p.vz)
     settleStance(p, oldH + stanceYaw(p) + p.spin - p.h)
     p.spin = 0
@@ -737,7 +760,7 @@ function stepGrind(p, input, lean, cfg, dt, events) {
     p.throw = null
     p.holdover = p.charge > 0
     if (hop) p.charge = 0
-    if (p.wind) startThrow(p, cfg)
+    if (p.wind) startThrow(p, cfg, hop ? popSpeed(0.5, cfg) : 1, events)
     events.push({ type: 'grind', name: g.name + (g.press ? ' ' + g.press.toLowerCase() + ' press' : ''), press: g.pressT || 0, time: g.time, kind: r.kind, worth: r.worth || 0 })
   }
 }

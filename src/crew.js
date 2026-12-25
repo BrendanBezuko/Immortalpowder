@@ -177,6 +177,8 @@ export class Crew {
             startCork(p, cfg)
           }
           r.hold = r.cork = r.butter = 0
+          // off a real jump or a drop they pop on the lip, like you would
+          if (!ev.pop && !ev.grind && Math.random() < 0.8 && airLeft(p, cfg) > 0.4) p.charge = 0.5
         } else if (ev.type === 'land') {
           if (ev.airTime > 0.4) this.powder?.burst(p.x, p.y, p.z, Math.min(1, ev.impact / 18))
           if (ev.clean && ev.airTime > 0.5 && Math.abs(ev.spin) + Math.abs(ev.flip) + Math.abs(ev.cork) > 3) r.cheer = 1.4 // stomped it

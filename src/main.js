@@ -435,6 +435,8 @@ function handle(ev) {
     flash(`${r.name}  +${r.points}`)
     if (ev.type === 'bonk') sound.thump(0.9)
     rumble(0.35, 90, cfg.rumble)
+  } else if (ev.type === 'nojump') {
+    flash(ev.what ? `${ev.what}: needs a jump or a drop` : 'Hold it longer for a front flip')
   } else if (ev.type === 'launch') {
     if (ev.pop) sound.thump(0.4)
   } else if (ev.type === 'land') {

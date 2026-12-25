@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { DEFAULTS } from '../src/config.js'
 import { heightAt, treesInRect, treeHit } from '../src/terrain.js'
-import { createPlayer, stepPlayer } from '../src/physics.js'
+import { createPlayer, stepPlayer, popSpeed } from '../src/physics.js'
 import { scoreLanding, scoreButter, airCallout, speedInk } from '../src/scoring.js'
 
 const cfg = { ...DEFAULTS }
@@ -819,7 +819,7 @@ describe('sinking depends on the snow', () => {
 
 describe('corks and the second set of grabs', () => {
   const c = { ...DEFAULTS, slope: 0.5, bumpiness: 0, cliffs: 0, features: 0, park: 0, pillows: 0, treeDensity: 0, balance: 0, conditions: 'packed' }
-  const jump = (held, { crouch = 36, after = none, slope = 0.5, drop = 0 } = {}) => {
+  const jump = (held, { crouch = 36, after = none, slope = 0.5, drop = 0, more = 0 } = {}) => {
     const cc = { ...c, slope }
     const p = createPlayer(cc)
     p.human = true
@@ -829,7 +829,8 @@ describe('corks and the second set of grabs', () => {
     for (let i = 0; i < crouch; i++) stepPlayer(p, { ...Object.fromEntries(keys.filter((_, k) => i >= k * 5).map((k) => [k, true])), jumpHeld: true }, cc, 1 / 60)
     let maxFlip = 0
     for (let i = 0; i < 400; i++) {
-      if (i === 1) p.y += drop // as if off a cliff
+      if (i === 0) p.y += drop // as if off a cliff
+      if (i === 1) p.y += more // and it turns out higher than it looked
       const land = stepPlayer(p, after, cc, 1 / 60).find((e) => e.type === 'land')
       maxFlip = Math.max(maxFlip, Math.abs(p.flip))
       if (land) return { land, p, maxFlip }
@@ -840,7 +841,7 @@ describe('corks and the second set of grabs', () => {
     const T = Math.PI * 2
     for (const side of ['left', 'right']) {
       const dir = side === 'right' ? 1 : -1
-      const cork = jump({ [side]: true, tuck: true }), rodeo = jump({ tuck: true, [side]: true }), spin = jump({ [side]: true })
+      const cork = jump({ [side]: true, tuck: true }, { drop: 5 }), rodeo = jump({ tuck: true, [side]: true }, { drop: 5 }), spin = jump({ [side]: true })
       expect([cork.p.corkDir, cork.land.rodeo, cork.land.clean]).toEqual([dir, false, true])
       expect(cork.land.cork).toBeGreaterThan(T - 0.1)
       expect(scoreLanding(cork.land, 0).name).toMatch(/Cork \d+$/)
@@ -849,9 +850,48 @@ describe('corks and the second set of grabs', () => {
       expect(spin.land.spin * dir).toBeGreaterThan(Math.PI - 0.1)
       expect([spin.land.clean, spin.land.cork, spin.maxFlip]).toEqual([true, 0, 0])
     }
-    expect(jump({ tuck: true }).land.flip).toBeGreaterThan(T - 0.1)
-    expect(jump({ brake: true }).land.flip).toBeLessThan(-T + 0.1)
-    expect(jump({ brake: true, left: true }).land.back).toBe(true)
+    expect(jump({ tuck: true }, { drop: 5 }).land.flip).toBeGreaterThan(T - 0.1)
+    expect(jump({ brake: true }, { drop: 5 }).land.flip).toBeLessThan(-T + 0.1)
+    expect(jump({ brake: true, left: true }, { drop: 5 }).land.back).toBe(true)
+  })
+  it('an ollie is 3 ft at most, with time for a spin or a quick front flip and nothing bigger', () => {
+    const T = Math.PI * 2
+    for (const gravity of [12, 18, 28]) for (const slope of [0, 0.5, 1]) {
+      const cc = { ...c, slope, gravity }, p = createPlayer(cc)
+      Object.assign(p, { human: true, vx: 0, vz: -15 })
+      for (let i = 0; i < 60; i++) stepPlayer(p, { jumpHeld: true }, cc, 1 / 60)
+      let top = 0
+      for (let i = 0; i < 90; i++) { stepPlayer(p, none, cc, 1 / 60); top = Math.max(top, p.y - heightAt(p.x, p.z, cc)) }
+      expect(top).toBeLessThan(0.95)
+      expect(top).toBeGreaterThan(0.7)
+    }
+    const front = jump({ tuck: true }, { crouch: 60 }).land
+    expect([front.flip > T - 0.1, front.clean]).toEqual([true, true])
+    expect(jump({ tuck: true }, { crouch: 15 }).land.flip).toBe(0)
+    for (const held of [{ brake: true }, { left: true, tuck: true }, { tuck: true, right: true }]) {
+      const { land } = jump(held, { crouch: 70 })
+      expect([land.flip, land.cork, land.clean]).toEqual([0, 0, true])
+    }
+    expect(Math.abs(jump({ right: true }).land.spin)).toBeGreaterThan(3)
+  })
+  it('a pop on the lip of a jump goes higher than the lip and the pop do on their own', () => {
+    const cc = { ...DEFAULTS, treeDensity: 0, balance: 0, conditions: 'packed' }, park = parksOf(cc)[0]
+    const gain = (lip) => { // how much faster upward you leave, with a pop on the lip against just riding off it
+      const off = (pop) => {
+        const q = park.at(lip.a - 11, lip.v), p = createPlayer(cc, q)
+        Object.assign(p, { human: true, h: Math.atan2(park.dx, -park.dz), vx: park.dx * 15, vz: park.dz * 15 })
+        for (let i = 0; i < 90; i++) {
+          const a = (p.x - park.x0) * park.dx + (p.z - park.z0) * park.dz
+          if (stepPlayer(p, { jumpHeld: pop && a < lip.a - 0.4 }, cc, 1 / 60).some((e) => e.type === 'launch') && (!pop || p.charge === 0)) return p.vy
+        }
+        return NaN
+      }
+      return off(true) - off(false)
+    }
+    const lips = park.props.filter((q) => q.t === 'lip').map(gain).filter(Number.isFinite)
+    expect(lips.length).toBeGreaterThan(3)
+    expect(Math.max(...lips)).toBeGreaterThan(popSpeed(0.5, cc) * 1.1)
+    expect(Math.max(...lips)).toBeLessThan(popSpeed(0.5, cc) * 1.6) // a little, not a rocket
   })
   it('winding longer spins faster and further, off the same jump', () => {
     const far = (crouch) => Math.abs(jump({ right: true }, { crouch, drop: 14 }).land.spin)
@@ -868,7 +908,7 @@ describe('corks and the second set of grabs', () => {
   })
   it('big air with the keys held goes round again', () => {
     const keys = { right: true, tuck: true }
-    const { land } = jump(keys, { after: keys, drop: 14, crouch: 12 })
+    const { land } = jump(keys, { after: keys, drop: 5, more: 30, crouch: 12 })
     expect(land.cork).toBeGreaterThan(Math.PI * 4 - 0.1)
     expect(land.clean).toBe(true)
     expect(scoreLanding(land, 0).name).toMatch(/^(Double|Triple) Cork/)
@@ -1076,7 +1116,7 @@ describe('gravity is all that holds you to the snow', () => {
       stepPlayer(p, {}, c, 1 / 60)
       return p
     }
-    expect(late(0.05).vy).toBeGreaterThan(8)
+    expect(late(0.05).vy).toBeGreaterThan(4.5)
     expect(late(0.5).vy).toBeLessThan(0)
     expect(late(0.5).charge).toBe(0) // and it does not go off on landing
   })

@@ -59,7 +59,8 @@ export function stepWind(p, input, dt) {
 const LIMITS = { spin: [5.5, 11.5, 6], flip: [6, 9.5, 3], cork: [6, 9.5, 3], rodeo: [6, 9.5, 3] } // slowest and fastest rad/s, most turns (spins: half turns)
 export const turnsFor = (w) => 1 + Math.floor(Math.min(0.999, w.amt) * LIMITS[w.kind][2])
 export function throwTurns(w, air) {
-  const [lo, hi] = LIMITS[w.kind], unit = w.kind === 'spin' ? Math.PI : TAU
+  const [lo, top] = LIMITS[w.kind], hi = w.kind === 'flip' && w.way > 0 ? 11.8 : top // forwards you can throw yourself into a tight tuck
+  const unit = w.kind === 'spin' ? Math.PI : TAU
   const room = air * 0.84, max = lo + (hi - lo) * w.amt
   let n = turnsFor(w)
   while (n > 1 && (n * unit) / room > max) n--
