@@ -90,6 +90,26 @@ describe('physics', () => {
     }
     expect(turn(1)).toBeGreaterThan(turn(0.3) * 2)
   })
+  it('a fast carve runs a long way across the hill, giving up little height and keeping its speed', () => {
+    const traverse = (slope, aim, conditions = 'packed') => {
+      const c = { ...cfg, slope, conditions, bumpiness: 0, treeDensity: 0, cliffs: 0, pillows: 0, features: 0, park: 0, balance: 0 }
+      const p = createPlayer(c), a = (aim * Math.PI) / 180
+      Object.assign(p, { human: true, vx: 0, vz: -20 })
+      for (let i = 0; i < 600 && p.h < a; i++) stepPlayer(p, { right: true }, c, 1 / 60)
+      const from = { x: p.x, y: p.y, v: Math.hypot(p.vx, p.vz) }
+      for (let i = 0; i < 360; i++) { stepPlayer(p, none, c, 1 / 60); p.h = a }
+      return { across: p.x - from.x, down: from.y - p.y, turned: from.v, v: Math.hypot(p.vx, p.vz) }
+    }
+    for (const slope of [0.35, 0.6, 1]) {
+      const level = traverse(slope, 90), falling = traverse(slope, 75)
+      expect(level.turned).toBeGreaterThan(17) // of 20: the turn keeps it
+      expect(level.across).toBeGreaterThan(70)
+      expect(level.down).toBeLessThan(level.across * 0.12)
+      expect(falling.v).toBeGreaterThan(12) // a slight angle down holds its speed
+      expect(falling.v).toBeLessThan(32)
+    }
+    expect(traverse(0.6, 75, 'icy').down / traverse(0.6, 75, 'icy').across).toBeGreaterThan(traverse(0.6, 75).down / traverse(0.6, 75).across)
+  })
   it('skidding sideways scrubs more speed than carving', () => {
     const c = { ...cfg, treeDensity: 0, cliffs: 0, cliffs: 0 }
     const run = (input) => {

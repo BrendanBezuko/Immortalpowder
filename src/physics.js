@@ -51,6 +51,7 @@ function basePlayerState(cfg, at) {
     airTime: 0, grabTime: 0, peak: 0,
     crashT: 0, treeCd: 0, steerVis: 0, tuck: false, skid: 0,
     bal: 0, balV: 0, balT: 0, // balance: 0 centred, +-1 is a fall
+    hang: 0, // the uphill edge holding you across the slope: -1 (hill on your left) .. 1 (on your right)
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
     walking: false, walkT: 0, // on foot, board under your arm
@@ -82,6 +83,18 @@ function settleStance(p, rel) {
   const r = wrapPi(rel)
   p.switch = Math.abs(r) > Math.PI / 2
   p.yawOff = p.switch ? wrapPi(r - Math.PI) : r
+}
+// A carve bends your path instead of scrubbing it: as much of the speed as the edge holds comes round with the board.
+// Speed is kept along the slope, not on the map: out of a steep fall line you carry all of it into the traverse.
+function carveRound(p, dh, held, gx, gz) {
+  if (!dh || held <= 0) return
+  const m = Math.min(1, 1 / (Math.hypot(gx, gz) || 1)), along = () => Math.hypot(p.vx, p.vz, (p.vx * gx + p.vz * gz) * m)
+  const c = Math.cos(dh * held), s = Math.sin(dh * held), was = along()
+  const vx = p.vx * c - p.vz * s
+  p.vz = p.vx * s + p.vz * c
+  p.vx = vx
+  const now = along()
+  if (now > 0.5) { p.vx *= was / now; p.vz *= was / now }
 }
 const stanceYaw = (p) => (p.switch ? Math.PI : 0)
 
@@ -145,7 +158,8 @@ export function stepPlayer(p, input, cfg, dt) {
     // carve: yaw rate follows speed/radius, limited by what the edge can hold; plus a low-speed pivot
     const carve = Math.min(speed / 8, (G * 1.35) / Math.max(speed, 4))
     const pivot = cfg.turnRate * (1 - Math.min(1, speed / 12)) * 0.9
-    p.h += e * (carve + pivot) * dt
+    const dh = e * (carve + pivot) * dt
+    p.h += dh
 
     const { gx, gz } = gradAt(p.x, p.z, cfg)
     const sf = surfaceAt(p.x, p.z, gx, gz, cfg, cfg.fresh || 0, p.y)
@@ -157,6 +171,7 @@ export function stepPlayer(p, input, cfg, dt) {
     // makes it plane. Being down in it holds you back, which is how you get stuck on a flat.
     p.sinkD += (sprm.settle * SINK_MAX * Math.max(0, 1 - speed / 13) - p.sinkD) * Math.min(1, 2.5 * dt)
     const k = G / (1 + gx * gx + gz * gz)
+    if (p.crashT <= 0) carveRound(p, dh, Math.min(0.9, sprm.grip) * Math.min(1, ae * 1.6) * (1 - Math.abs(p.stop)), gx, gz)
     p.vx -= gx * k * dt
     p.vz -= gz * k * dt
 
@@ -169,7 +184,13 @@ export function stepPlayer(p, input, cfg, dt) {
     p.stop += (stopIn - p.stop) * Math.min(1, 12 * dt)
     if (!stopIn && Math.abs(p.stop) < 0.01) p.stop = 0
     const as = Math.abs(p.stop)
-    const gripRate = cfg.grip * (0.5 + 4 * ae * ae) * (1 - 0.55 * as) * sprm.grip
+    // Across the hill you stand on the uphill edge without being told to: it holds you up against the slope, so you
+    // run on sideways and give up only a little height. It lets go as you slow to a crawl, stop, or press.
+    const steep = Math.hypot(gx, gz)
+    const hangT = p.crashT > 0 || stopIn || p.pressEnd || steep < 0.02 ? 0 : ((gx * rx + gz * rz) / steep) * Math.min(1, steep / 0.25) * Math.min(1, speed / 7)
+    p.hang += (hangT - p.hang) * Math.min(1, 10 * dt)
+    const hold = Math.max(ae, 0.95 * Math.abs(p.hang))
+    const gripRate = cfg.grip * (0.5 + 4 * hold * hold) * (1 - 0.55 * as) * sprm.grip
     lat *= Math.exp(-gripRate * dt)
     // rough snow (crust, crud, thin cover) chatters the board and sometimes catches
     p.chatter = sprm.chatter * Math.min(1, speed / 18)
@@ -184,7 +205,8 @@ export function stepPlayer(p, input, cfg, dt) {
     p.skid = Math.max(Math.min(1, Math.abs(lat) / 6), as * Math.min(1, speed / 5))
     const sp = Math.hypot(fwd, lat)
     const kd = 0.0072 * (p.tuck ? 0.55 : 1)
-    const f = Math.max(0, 1 - (kd * sp + 0.05 + 0.06 * ae + as * 2.2 + p.skid * 0.12 + sprm.drag + p.sinkD * 0.7) * dt)
+    const glide = 1 - 0.55 * p.hang * p.hang * (1 - p.skid) * (1 - ae) // a clean edge set across the hill runs, it does not plough
+    const f = Math.max(0, 1 - ((kd * sp + 0.05 + sprm.drag) * glide + 0.06 * ae + as * 2.2 + p.skid * 0.12 + p.sinkD * 0.7) * dt)
     fwd *= f
     lat *= f
     if (as > 0 && sp > 0) {

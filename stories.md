@@ -236,3 +236,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 75. As a rider, a mountain's height fits the length of its runs: long runs are true to scale, short hills are made taller. I can set it myself.
 76. As a rider on a computer, on a clear day I see for kilometres: full detail near me, coarser ground and simple trees further out, then the whole mountain and, on a real one, the real ranges about 35 km around. Storms still close in. I can set the distance.
 77. As a rider, a nose press looks like one: the leading end stays flat on the snow, the rest of the board peels up off it with my boots tilting along, and it stays on that same end all through a butter. A tail press is the mirror of it.
+78. As a rider, when I carve hard across the hill at speed I travel a long way sideways, losing only a little height, and a slight angle down carries my speed for the whole traverse. Slow right down, or hit ice, and the edge lets go.

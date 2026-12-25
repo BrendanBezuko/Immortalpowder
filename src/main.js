@@ -941,7 +941,8 @@ function frame(now) {
   roll += (-p.steerVis * 0.24 * Math.min(1, speedNow / 12) - roll) * Math.min(1, 6 * dt)
   const stopAmt = p.grounded ? p.stop : 0
   // the board rolls onto its edge: the inside edge in a carve (more the faster you go), the uphill edge in a stop
-  const edgeT = p.grounded ? -p.edge * 0.55 * Math.min(1, 0.25 + speedNow / 12) * (1 - Math.abs(stopAmt)) - stopAmt * 0.5 : 0
+  const lean = p.edge + p.hang * 0.45 * (1 - Math.abs(p.edge)) // on the uphill edge in a traverse
+  const edgeT = p.grounded ? -lean * 0.55 * Math.min(1, 0.25 + speedNow / 12) * (1 - Math.abs(stopAmt)) - stopAmt * 0.5 : 0
   stance += ((p.switch ? -1 : 1) - stance) * Math.min(1, 14 * dt) // riding switch the board rolls the other way in its own frame
   boardEdge += (edgeT - boardEdge) * Math.min(1, 12 * dt)
   shake = Math.max(0, shake - dt * 2)
