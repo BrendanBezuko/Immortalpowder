@@ -913,12 +913,29 @@ describe('corks and the second set of grabs', () => {
     expect(land.clean).toBe(true)
     expect(scoreLanding(land, 0).name).toMatch(/^(Double|Triple) Cork/)
   })
-  it('directions held from before the crouch, or a tap with no air, are just a pop', () => {
-    const p = createPlayer(c)
-    p.human = true
-    p.vz = -10
-    for (let i = 0; i < 40; i++) stepPlayer(p, { tuck: true, right: true, jumpHeld: i > 5 }, c, 1 / 60)
-    expect(p.wind).toBe(null)
+  const wound = (at, n = 40, more = {}) => { // at: the step each key goes down on
+    const p = Object.assign(createPlayer(c), { human: true, vx: 0, vz: -10, ...more })
+    for (let i = 0; i < n; i++) stepPlayer(p, Object.fromEntries(Object.entries(at).map(([k, s]) => [k, i >= s])), c, 1 / 60)
+    return p.wind
+  }
+  it('a spin winds the same whether the direction or Space went down first', () => {
+    const before = wound({ right: 0, jumpHeld: 10 }), after = wound({ jumpHeld: 0, right: 10 })
+    expect([before.kind, before.dir, after.kind, after.dir]).toEqual(['spin', 1, 'spin', 1])
+    expect(before.amt).toBeCloseTo(after.amt, 1)
+    expect(wound({ right: 0, jumpHeld: 34 })).toBe(null) // a tap out of a carve is just a pop
+  })
+  it('between a cork and a rodeo only the order of the two directions counts', () => {
+    expect(wound({ left: 0, jumpHeld: 10, tuck: 20 })).toMatchObject({ kind: 'cork', dir: -1 })
+    expect(wound({ jumpHeld: 0, left: 10, tuck: 20 })).toMatchObject({ kind: 'cork', dir: -1 })
+    expect(wound({ jumpHeld: 0, tuck: 10, left: 20 })).toMatchObject({ kind: 'rodeo', dir: -1 })
+  })
+  it('a full ollie off flat snow has time for a 360, and a short one for a 180', () => {
+    const half = (crouch) => { const { land } = jump({ right: true }, { crouch, slope: 0 }); return [Math.round(land.spin / Math.PI), land.clean] }
+    expect([half(20), half(40), half(70)]).toEqual([[1, true], [2, true], [2, true]])
+  })
+  it('a tuck held from before the crouch does not flip you, and a tap with no air is just a pop', () => {
+    expect(wound({ tuck: 0, jumpHeld: 6 })).toBe(null)
+    expect(wound({ tuck: 0, right: 0, jumpHeld: 6 })).toMatchObject({ kind: 'spin' })
     const small = jump({ right: true, tuck: true }, { crouch: 1, slope: 0 }).land
     expect([small.cork, small.flip, small.clean]).toEqual([0, 0, true]) // no room for more than a quick 180
   })

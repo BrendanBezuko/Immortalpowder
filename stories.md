@@ -238,3 +238,5 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 77. As a rider, a nose press looks like one: the leading end stays flat on the snow, the rest of the board peels up off it with my boots tilting along, and it stays on that same end all through a butter. A tail press is the mirror of it.
 78. As a rider, when I carve hard across the hill at speed I travel a long way sideways, losing only a little height, and a slight angle down carries my speed for the whole traverse. Slow right down, or hit ice, and the edge lets go.
 79. As a rider, my ollie is a real one: 3 ft at most, with time for a spin or a quick front flip wound right up, but never a back flip, cork or rodeo. Those need a jump or a drop, and a pop timed on a lip goes a little higher.
+80. As a rider, a spin winds up whether I press A/D or Space first. Order only matters between a cork (A/D then W) and a rodeo (W then A/D).
+81. As a rider, I can spin a 360 off flat ground from a full crouch.

@@ -44,7 +44,7 @@ function basePlayerState(cfg, at) {
     edge: 0, // -1..1 board roll: sign = turn direction, magnitude = how hard it is on its edge
     spin: 0, flip: 0, flipOff: 0, yawOff: 0, butter: 0, charge: 0, landDip: 0,
     cork: 0, corkOff: 0, corkDir: 1, corkWay: 1, rodeo: false, // off-axis spin: how far round the tilted axis, and which axis
-    wind: null, windKeys: [], windWait: [], windHold: 0, windGone: 0, windOn: false, // the trick being wound up in the crouch (wind.js)
+    wind: null, windKeys: [], windWait: [], windHold: 0, windGone: 0, windOn: false, windHeld: false, windCarry: 0, // the trick being wound up in the crouch (wind.js)
     throw: null, holdover: false, // the rotation you left the snow with; jump still down from before you did
     flipHeld: false, // W/S still down from before a bump threw you
     grabTimes: {}, grabName: null, grabSet: 0, grind: null, surf: null, surfP: null, catchCd: 0, chatter: 0, scrape: 0,
@@ -525,7 +525,7 @@ function lipKick(p, cfg) {
   const near = h(0.8), mid = h(2.3), far = h(8) // from just behind you: the lip itself may be under you already
   return Math.max(0, Math.min(1, ((near - mid) / 1.5 - (mid - far) / 5.7) / 0.3))
 }
-// pop: the part of the take-off that was your own legs. On those alone there is only time for spins and a quick front
+// pop: the part of the take-off that was your own legs. On those alone there is only time for a spin (a 360 from a full crouch) and a quick front
 // flip, tucked and wound right up; a back flip, cork or rodeo needs a jump or a drop.
 export function startThrow(p, cfg, pop = 0, events = null) {
   const w = p.wind || (p.human && p.spin ? { kind: 'spin', dir: Math.sign(p.spin), way: 1, amt: 0 } : null) // a butter carries on round

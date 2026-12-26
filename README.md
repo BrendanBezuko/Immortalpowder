@@ -7,7 +7,7 @@
 Original first-person backcountry snowboard game (Three.js + Vite). Inspired by the genre; no third-party code or assets.
 
 - `npm install && npm run dev` (localhost only), `npm test`, `npm run build`
-- Controls (shown on screen while you ride, H hides them): A/D carve, W tuck, S+A / S+D brake on heels / toes, F walk when stopped. Hold Space to crouch and wind a trick up with the directions, in order: A or D spin, W front flip, S back flip, W then A/D rodeo, A/D then W cork; let go to throw it, press Space again in the air to grab. Q+E nose press, Z+X tail press, plus A/D to butter. Rails lock in by themselves: balance with A/D. C look back, G map, N mini map size, P pause, O settings. Gamepad and touch work too.
+- Controls (shown on screen while you ride, H hides them): A/D carve, W tuck, S+A / S+D brake on heels / toes, F walk when stopped. Hold Space to crouch and wind a trick up with the directions: A or D spin (before or after Space), W front flip, S back flip, W then A/D rodeo, A/D then W cork; let go to throw it, press Space again in the air to grab. Q+E nose press, Z+X tail press, plus A/D to butter. Rails lock in by themselves: balance with A/D. C look back, G map, N mini map size, P pause, O settings. Gamepad and touch work too.
 - Phones and tablets: left thumb steers (up tucks, down brakes), buttons for jump/grab, nose and tail; tricks are wound up on the stick while Jump is held; starts in a low-resolution graphics mode that lowers itself further if frames are slow. Both can be changed in Settings
 - Tweak defaults in `src/config.js`; physics in `src/physics.js`; terrain in `src/terrain.js`
 - License: MIT. Contributions welcome (see issues).

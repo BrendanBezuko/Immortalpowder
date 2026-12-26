@@ -1,13 +1,17 @@
 // Winding a trick up in the crouch. Pure, so it can be tested.
 //
-// Hold jump, then press directions, and keep them held. The order matters:
+// Hold jump and directions together, and keep them held. Which direction went down first only matters between a cork and
+// a rodeo:
 //   A / D       spin                     W / S         front flip / back flip
 //   A then W    cork                     W then A      rodeo        (D mirrors it, S does it backwards)
-// The longer it is held, the harder it is wound: a faster rotation and more turns. A direction that was already down
-// when you crouched (carving, tucking) goes on doing what it did, and only counts once you press it again.
+// The longer it is held, the harder it is wound: a faster rotation and more turns. A / D count
+// whether they went down before jump or after, but out of a carve only once jump has been held a moment, so a quick tap is
+// just a pop. W / S that were already down (tucking, braking) go on doing what they did until pressed again, and so does
+// anything held through a landing with jump still down, as in a grab.
 const TAU = Math.PI * 2
 const FULL = 0.85 // seconds to wind right up
 const GRACE = 0.2 // fingers never all lift at once: what was wound stays this long after one comes off
+const CARRY = 0.15 // how long jump is held before a carve you were already in becomes a spin
 const KEYS = ['up', 'down', 'left', 'right']
 
 export function trickOf(keys) {
@@ -25,6 +29,7 @@ export function stepWind(p, input, dt) {
     if (p.wind && (p.windGone += dt) > 0.2) p.wind = null
     p.windKeys = []
     p.windOn = false
+    p.windHeld = !!input.jumpHeld
     return input
   }
   const s = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
@@ -32,8 +37,10 @@ export function stepWind(p, input, dt) {
   if (!p.windOn) {
     p.windOn = true
     p.wind = null
-    p.windKeys = []
-    p.windWait = p.charge > 0 ? [] : KEYS.filter((k) => now[k])
+    const going = p.charge > 0, was = KEYS.filter((k) => now[k]) // going: a crouch that only skipped over a bump
+    p.windWait = going ? [] : was.filter((k) => p.windHeld || k === 'up' || k === 'down')
+    p.windKeys = going ? [] : was.filter((k) => !p.windWait.includes(k))
+    p.windHold = p.windCarry = p.windKeys.length ? CARRY : 0
   }
   p.windGone = 0
   p.windWait = p.windWait.filter((k) => now[k])
@@ -48,7 +55,8 @@ export function stepWind(p, input, dt) {
   p.windHold -= dt
   if (p.windHold <= 0) {
     const t = trickOf(p.windKeys)
-    p.wind = t && { ...t, amt: Math.min(1, (p.wind?.amt || 0) + dt / FULL) }
+    p.wind = t && { ...t, amt: Math.min(1, (p.wind?.amt || 0) + (dt + p.windCarry) / FULL) }
+    p.windCarry = 0 // that moment counted too
   }
   if (!p.windKeys.length) return input
   const w = (k) => p.windKeys.includes(k)
@@ -62,10 +70,11 @@ export function throwTurns(w, air) {
   const [lo, top] = LIMITS[w.kind], hi = w.kind === 'flip' && w.way > 0 ? 11.8 : top // forwards you can throw yourself into a tight tuck
   const unit = w.kind === 'spin' ? Math.PI : TAU
   const room = air * 0.84, max = lo + (hi - lo) * w.amt
+  const snap = w.kind === 'spin' ? lo + (13.3 - lo) * Math.min(1, w.amt * 1.4) : 0 // one quick 360 fits in a full ollie
   let n = turnsFor(w)
-  while (n > 1 && (n * unit) / room > max) n--
+  while (n > 1 && (n * unit) / room > (n === 2 ? Math.max(max, snap) : max)) n--
   const rate = (n * unit) / room
-  if (room <= 0 || rate > hi * 1.1) return null
+  if (room <= 0 || rate > Math.max(hi * 1.1, n === 2 ? snap : 0)) return null
   return { n, rate: Math.max(4.2, rate), max: Math.max(max, rate) }
 }
 
