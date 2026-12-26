@@ -240,3 +240,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 79. As a rider, my ollie is a real one: 3 ft at most, with time for a spin or a quick front flip wound right up, but never a back flip, cork or rodeo. Those need a jump or a drop, and a pop timed on a lip goes a little higher.
 80. As a rider, a spin winds up whether I press A/D or Space first. Order only matters between a cork (A/D then W) and a rodeo (W then A/D).
 81. As a rider, I can spin a 360 off flat ground from a full crouch.
+82. As a rider, I can learn the grabs before I am in the air: they are listed on screen the whole time (B hides them), and a Grabs page in the pause and main menus shows every one with its keys, hands and points.

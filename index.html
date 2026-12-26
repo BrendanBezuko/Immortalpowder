@@ -16,15 +16,16 @@
       <div class="stat tl"><b id="speed">0</b> km/h <span id="mute" hidden>Muted</span><br /><span id="dist">0</span> m<br /><span id="place"></span><br /><span id="clock"></span><br /><span id="weather"></span><br /><span id="snow"></span></div>
       <div class="stat tr">Score <b id="score">0</b><br /><span id="best">Best 0</span><br /><span id="combo"></span></div>
       <div id="trick"></div>
-      <div id="paused" hidden>Paused<div class="pause-actions"><button id="resume" class="primary">Resume</button><button id="restart" class="alt">Restart run</button><button id="pause-settings" class="alt">Settings</button><button id="fullscreen" class="alt">Full screen</button><button id="to-menu" class="alt">Main menu</button></div><small class="keys">Esc or P resumes</small></div>
+      <div id="paused" hidden>Paused<div class="pause-actions"><button id="resume" class="primary">Resume</button><button id="restart" class="alt">Restart run</button><button id="pause-grabs" class="alt">Grabs</button><button id="pause-settings" class="alt">Settings</button><button id="fullscreen" class="alt">Full screen</button><button id="to-menu" class="alt">Main menu</button></div><small class="keys">Esc or P resumes</small></div>
       <div id="chat"></div>
       <div id="look" hidden>Your line</div>
       <div id="balance" aria-hidden="true"><i id="balance-dot"></i><span class="keys">Balance · A/D to stay centred</span><span class="thumbs">Balance · steer to stay centred</span></div>
       <div id="goals"><b id="rank"></b><i><u id="rank-bar"></u></i><ul id="goal-list"></ul></div>
       <div id="toast" role="status"></div>
       <div id="keys" class="keys" aria-hidden="true"></div>
+      <div id="grabs" class="keys" aria-hidden="true"></div>
       <div id="vignette"></div>
-      <div id="hint" class="hint"><span class="thumbs">Left thumb steers. Hold Jump, push the stick to wind up a trick, let go to throw it</span><span class="keys">H controls on screen · G map · P pause · O settings</span></div>
+      <div id="hint" class="hint"><span class="thumbs">Left thumb steers. Hold Jump, push the stick to wind up a trick, let go to throw it</span><span class="keys">H controls on screen · B grabs · G map · P pause · O settings</span></div>
       <div id="mini" hidden>
         <div id="mini-canvas"></div>
         <button id="mini-size" title="Bigger or smaller (N)" aria-label="Resize the mini map">⤢</button>
@@ -60,6 +61,7 @@
             <button id="start" class="primary">Drop in</button>
             <button id="open-map" class="alt">🌍 Pick any mountain on a map</button>
             <button id="dice" class="alt"><span class="die">🎲</span> Roll the dice</button>
+            <button id="open-grabs" class="alt">🤚 Learn the grabs</button>
             <button id="open-settings" class="alt">⚙ All settings</button>
             <details>
               <summary>Controls</summary>
@@ -77,7 +79,7 @@
                 <li>Rails and boxes lock in by themselves, straight or sideways. Balance with <kbd>A</kbd><kbd>D</kbd>; let go of <kbd>Space</kbd> to hop off. Presses work there too</li>
                 <li>Balance: a hard edge held at speed tips you in until you ease off, and flat out you have to hold it. Keep the dot near the middle</li>
                 <li>Park: tap balls and barrels near the top (bonk), carve up a wall ride, or roll slowly up to the lip of a quarter pipe to stall</li>
-                <li><kbd>F</kbd> when stopped: step off and walk &nbsp; <kbd>C</kbd> look back &nbsp; <kbd>H</kbd> controls on screen &nbsp; <kbd>G</kbd> map &nbsp; <kbd>N</kbd> mini map size &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>O</kbd> settings</li>
+                <li><kbd>F</kbd> when stopped: step off and walk &nbsp; <kbd>C</kbd> look back &nbsp; <kbd>H</kbd> controls on screen &nbsp; <kbd>B</kbd> grabs list &nbsp; <kbd>G</kbd> map &nbsp; <kbd>N</kbd> mini map size &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>O</kbd> settings</li>
                 <li>Gamepad: <b>A</b> jump and grab, left stick winds tricks, <b>LB</b> tail press, <b>RB</b> nose press, <b>RT</b> tuck, <b>LT</b> brake.</li>
               </ul>
             </details>
@@ -95,6 +97,15 @@
         <button id="reset-defaults">Reset defaults</button>
       </div>
     </aside>
+
+    <section id="grab-menu" class="overlay" role="dialog" aria-label="Grabs" hidden>
+      <div class="sheet">
+        <header><h2>Grabs</h2><button id="close-grabs" class="alt">Close</button></header>
+        <p class="keys">In the air, hold <kbd>Space</kbd> and a direction. Let go of <kbd>Space</kbd> before you land.</p>
+        <p class="thumbs">In the air, hold <b>Grab</b> and push the stick. Let go before you land.</p>
+        <div id="grab-sets"></div>
+      </div>
+    </section>
 
     <section id="map" class="overlay full" hidden>
       <div id="map-consent" class="card">

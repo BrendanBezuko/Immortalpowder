@@ -34,3 +34,11 @@ export const GRAB_POINTS = Object.fromEntries(Object.values(GRABS).map((g) => [g
 export function grabName(gx, gy, set = 0) {
   return SETS[set][`${Math.sign(gx || 0)},${Math.sign(gy || 0)}`].name
 }
+// every direction with its grab from each set, for the lists
+export const grabList = () => [[0, 0], [-1, 0], [1, 0], [0, 1], [0, -1], [-1, 1], [1, 1], [-1, -1], [1, -1]].map(([gx, gy]) => ({ gx, gy, sets: SETS.map((s) => s[`${gx},${gy}`]) }))
+// where the hands go, in words
+const spot = ([x, z]) => (z <= -0.7 ? 'nose' : z >= 0.7 ? 'tail' : (x > 0 ? 'toe edge' : 'heel edge') + (z < -0.3 ? ' near the nose' : z > 0.3 ? ' near the tail' : ''))
+export function holdOf(g) {
+  if (g.lead && g.rear && spot(g.lead) === spot(g.rear)) return `Both hands, ${spot(g.lead)}`
+  return [g.lead && `Front hand, ${spot(g.lead)}`, g.rear && `${g.lead ? 'back' : 'Back'} hand, ${spot(g.rear)}`].filter(Boolean).join('; ')
+}

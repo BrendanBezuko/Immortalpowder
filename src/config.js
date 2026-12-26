@@ -36,6 +36,7 @@ export const DEFAULTS = {
   touch: 'auto',
   minimap: 1,
   showKeys: 1,
+  showGrabs: 1,
   goals: 1,
   mapCache: 1,
 }
@@ -82,6 +83,7 @@ export const SCHEMA = [
   { key: 'viewDist', label: 'View distance x (0 = short, not on phones)', type: 'range', min: 0, max: 1.5, step: 0.25, restart: true },
   { key: 'touch', label: 'Touch controls', type: 'select', options: [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']] },
   { key: 'showKeys', label: 'Show controls on screen (H)', type: 'range', min: 0, max: 1, step: 1 },
+  { key: 'showGrabs', label: 'Show the grabs list on screen (B)', type: 'range', min: 0, max: 1, step: 1 },
   { key: 'goals', label: 'Goals and ranks (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1 },
   { key: 'minimap', label: 'Mini map (0 off, 1 on)', type: 'range', min: 0, max: 1, step: 1 },
   { key: 'mapCache', label: 'Save maps on this device (0 off)', type: 'range', min: 0, max: 1, step: 1 },
@@ -100,6 +102,7 @@ export function loadConfig() {
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}')
     if (isPhone() && !('touch' in raw)) delete raw.quality // saved before the phone mode existed
     if (!('pillows' in raw)) for (const k of ['slope', 'features']) delete raw[k] // saved before the mountains got steeper
+    if (raw.showKeys === 0 && !('showGrabs' in raw)) raw.showGrabs = 0 // had turned the help off before the grabs list existed
     delete raw.relief // worked out from the run length now
     return { ...deviceDefaults(), ...raw }
   } catch {

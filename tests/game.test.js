@@ -326,7 +326,7 @@ import { surfaceAt, surfaceParams, CONDITIONS, REGIONS } from '../src/snow.js'
 import { featureAdd, naturalInCell, NCELL } from '../src/features.js'
 import { PARK, parkRelief, parksOf, railAt, railPoint, inPark, FEATURES, parkTop } from '../src/park.js'
 import { PRESETS, placeNear } from '../src/places.js'
-import { grabName, GRAB_POINTS, GRABS } from '../src/tricks.js'
+import { grabList, grabName, GRAB_POINTS, GRABS, holdOf } from '../src/tricks.js'
 
 const surf = (c, x = 40, z = -120) => {
   const { gx, gz } = gradAt(x, z, c)
@@ -818,6 +818,11 @@ describe('sinking depends on the snow', () => {
 })
 
 describe('corks and the second set of grabs', () => {
+  it('the grabs list has every grab once, under the direction that does it', () => {
+    const names = grabList().flatMap((g) => g.sets.map((s, set) => (expect(grabName(g.gx, g.gy, set)).toBe(s.name), s.name)))
+    expect(names.sort()).toEqual(Object.keys(GRABS).sort())
+    expect([holdOf(GRABS.Indy), holdOf(GRABS['Rocket Air']), holdOf(GRABS['Truck Driver'])]).toEqual(['Back hand, toe edge', 'Both hands, nose', 'Front hand, heel edge; back hand, toe edge'])
+  })
   const c = { ...DEFAULTS, slope: 0.5, bumpiness: 0, cliffs: 0, features: 0, park: 0, pillows: 0, treeDensity: 0, balance: 0, conditions: 'packed' }
   const jump = (held, { crouch = 36, after = none, slope = 0.5, drop = 0, more = 0 } = {}) => {
     const cc = { ...c, slope }

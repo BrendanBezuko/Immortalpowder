@@ -15,7 +15,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 #trick.bad { color: #ff6b6b; }
 #paused small { display: block; font-size: 13px; font-weight: 400; letter-spacing: 0; opacity: .7; margin-top: 8px; }
 .pause-actions { display: flex; gap: 12px; justify-content: center; margin-top: 14px; pointer-events: auto; }
-.pause-actions button { width: 190px; font-size: 17px !important; padding: 12px !important; text-align: center !important; }
+.pause-actions button { width: 176px; font-size: 17px !important; padding: 12px !important; text-align: center !important; }
 #paused { position: absolute; top: 42%; left: 0; right: 0; text-align: center; font-size: 40px; font-weight: 800; letter-spacing: 0.08em; }
 #chat { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700; opacity: 0; transition: opacity .5s; }
 #chat.show { opacity: 1; transition: none; }
@@ -296,3 +296,36 @@ body:not(.touch) #map-actions .alt, body:not(.touch) #map-side > button.alt, bod
 #toast.show { opacity: 1; }
 body.touch #goals { display: none; }
 body.touch #paused:not([hidden]) ~ #goals:not([hidden]) { display: block; left: calc(env(safe-area-inset-left) + 14px); top: auto; bottom: calc(env(safe-area-inset-bottom) + 14px); }
+
+/* ----- grabs: the list on screen and the full page ----- */
+#grabs { position: absolute; right: 18px; bottom: 16px; padding: 10px 12px; border-radius: 10px; background: rgba(10,18,32,.5); font-size: 12px; line-height: 1; }
+#grabs > div { display: grid; grid-template-columns: 84px 84px 98px; align-items: center; min-height: 21px; white-space: nowrap; }
+#grabs .head { min-height: 20px; opacity: .85; }
+#grabs .head span { font-size: 11px; }
+#grabs span.on { color: #ffd166; font-weight: 800; }
+#hud:has(#mini.big) #grabs { display: none; } /* the big map needs that corner */
+.caps { display: inline-flex; align-items: center; gap: 4px; }
+.caps i { opacity: .75; }
+.caps kbd { min-width: 20px; padding: 2px 5px; border-color: #ffffff66; text-align: center; font: 600 11px/1.1 inherit; }
+#grab-menu { inset: 0; z-index: 800; display: grid; place-items: center; overflow-y: auto; padding: 16px; background: rgba(8,16,28,.97); }
+#grab-menu .sheet { width: min(1180px, 100%); }
+#grab-menu header { display: flex; justify-content: space-between; align-items: center; }
+#grab-menu h2 { margin: 0; font-size: 28px; }
+#grab-menu h3 { margin: 0 0 8px; font-size: 15px; }
+#grab-menu p { margin: 6px 0 16px; }
+#grab-sets { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.compass { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.compass > div { display: flex; flex-direction: column; gap: 4px; min-height: 112px; padding: 10px; border-radius: 8px; background: #ffffff14; }
+.compass b { font-size: 16px; line-height: 1.2; }
+.compass small { font-size: 12px; line-height: 1.35; opacity: .8; }
+.push { display: flex; justify-content: space-between; align-items: center; min-height: 22px; font-size: 12px; }
+.push .thumbs { font-size: 18px; line-height: 1; }
+.push em { font-style: normal; color: #ffd166; }
+@media (max-width: 800px) {
+  #grab-menu { place-items: start center; }
+  #grab-sets { grid-template-columns: 1fr; gap: 18px; }
+  .compass > div { min-height: 0; padding: 8px; }
+  .compass b { font-size: 14px; }
+}
+@media (max-width: 700px) { #grabs { display: none; } }
+@media (max-height: 500px) and (min-width: 800px) { body.touch #mini { left: auto; right: calc(env(safe-area-inset-right) + 14px); transform: none; } } /* beside the pause buttons, not over them */

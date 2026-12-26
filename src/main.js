@@ -31,6 +31,7 @@ import { qualityOf } from './quality.js'
 import { Touch, mergePads } from './touch.js'
 import { windLabel } from './wind.js'
 import { KeyHelp } from './keyhelp.js'
+import { GrabList, fillGrabMenu } from './grabmenu.js'
 import { Goals, rankOf } from './goals.js'
 
 const cfg = loadConfig()
@@ -197,6 +198,7 @@ function applyLive() {
   setTileCache(cfg.mapCache > 0)
   $('mini').hidden = !(cfg.minimap > 0)
   $('keys').hidden = !(cfg.showKeys > 0)
+  $('grabs').hidden = !(cfg.showGrabs > 0)
   $('touch').classList.toggle('plain', !(cfg.showKeys > 0))
   $('goals').hidden = !(cfg.goals > 0)
   crew.riders.forEach((r, i) => r.mesh.userData.jacketMat.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
@@ -276,6 +278,8 @@ const mini = new MiniMap($('mini'), {
 
 // ---------- HUD ----------
 const help = new KeyHelp($('keys'), $('touch'), $('touch-jump'))
+const grabHelp = new GrabList($('grabs'))
+fillGrabMenu($('grab-sets'))
 const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), bal: $('balance'), balDot: $('balance-dot'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow'), mute: $('mute'), look: $('look'), hint: $('hint') }
 let trickTimer, chatTimer
 let ridden = 0
@@ -465,10 +469,15 @@ const MAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right
 const both = (a, b) => keys.has(a) && keys.has(b)
 // C (hold) = look back at your line
 const settingsEl = $('settings')
+const grabMenu = $('grab-menu')
 addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
   if (state === 'map') {
     if (e.code === 'Escape') closeMap()
+    return
+  }
+  if (!grabMenu.hidden) {
+    if (e.code === 'Escape' || e.code === 'KeyB' || e.code === 'KeyP') grabMenu.hidden = true
     return
   }
   if (e.code === 'Escape') {
@@ -500,7 +509,14 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'KeyH') {
-    cfg.showKeys = cfg.showKeys > 0 ? 0 : 1
+    cfg.showKeys = cfg.showGrabs = cfg.showKeys > 0 ? 0 : 1
+    saveConfig(cfg)
+    applyLive()
+    return
+  }
+  if (e.code === 'KeyB') {
+    if (e.repeat) return
+    cfg.showGrabs = cfg.showGrabs > 0 ? 0 : 1
     saveConfig(cfg)
     applyLive()
     return
@@ -595,6 +611,11 @@ $('restart').addEventListener('click', () => {
   newRun()
   state = 'playing'
 })
+for (const id of ['pause-grabs', 'open-grabs']) $(id).addEventListener('click', (e) => {
+  grabMenu.hidden = false
+  e.currentTarget.blur() // or Space would press it again
+})
+$('close-grabs').addEventListener('click', () => (grabMenu.hidden = true))
 $('pause-settings').addEventListener('click', () => toggleSettings(true))
 $('touch-pause').addEventListener('click', () => {
   if (state === 'playing') state = 'paused'
@@ -806,7 +827,10 @@ function frame(now) {
   const lookHeld = state !== 'menu' && state !== 'map' && (keys.has('KeyC') || !!pad?.look)
 
   let suppressJump = false
-  if (pad) {
+  if (pad && !grabMenu.hidden) {
+    if (pad.pause || pad.jumpPressed) grabMenu.hidden = true
+    suppressJump = true
+  } else if (pad) {
     if (state === 'menu' && pad.jumpPressed) {
       startGame()
       suppressJump = true // A starts the run; don't also treat it as a jump
@@ -854,6 +878,7 @@ function frame(now) {
   if (state === 'playing' || state === 'paused') {
     showAir(player)
     if (cfg.showKeys > 0 || touchOn) help.update(player, keys, touchOn)
+    if (cfg.showGrabs > 0 && !touchOn) grabHelp.update(player.grabName)
     mini.update(player, dt)
   }
   // ---------- weather ----------
