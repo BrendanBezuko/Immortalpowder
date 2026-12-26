@@ -70,7 +70,7 @@ export function throwTurns(w, air) {
   const [lo, top] = LIMITS[w.kind], hi = w.kind === 'flip' && w.way > 0 ? 11.8 : top // forwards you can throw yourself into a tight tuck
   const unit = w.kind === 'spin' ? Math.PI : TAU
   const room = air * 0.84, max = lo + (hi - lo) * w.amt
-  const snap = w.kind === 'spin' ? lo + (13.3 - lo) * Math.min(1, w.amt * 1.4) : 0 // one quick 360 fits in a full ollie
+  const snap = w.kind === 'spin' ? lo + (14.6 - lo) * Math.min(1, w.amt * 1.4) : 0 // one quick 360 fits in a full ollie, with a little to spare for uneven snow
   let n = turnsFor(w)
   while (n > 1 && (n * unit) / room > (n === 2 ? Math.max(max, snap) : max)) n--
   const rate = (n * unit) / room
