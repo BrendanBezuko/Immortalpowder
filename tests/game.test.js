@@ -1371,6 +1371,7 @@ describe('companions', () => {
 })
 
 import { alpineAt, massifIn, massifAt, massifAdd, inMassif, plastered } from '../src/alpine.js'
+import { makeFallenTree } from '../src/deadfall.js'
 import { gnarl, streamEdge } from '../src/gnarl.js'
 import { makeFallIce, makeFallRock, runWater, rockFace, FALL_H } from '../src/icefall.js'
 import { FIELD_R, featurePropsInRect, fromFeature, turnOf, caveSize, icefallLook, icefallIce, creekLen, pillowCountry, lakeOpen } from '../src/features.js'
@@ -2532,9 +2533,31 @@ describe('a real mountain', () => {
     for (const p of PLACES) for (let up = -0.2; up < 1.3; up += 0.1) for (const r of [0, 0.5, 0.9999]) for (const bank of [true, false]) expect(SPECIES[speciesAt(floraOf({ dem: p }), up, bank, r)]).toBeTruthy()
   })
   it('logs lie about and saplings stick out of the snow', () => {
-    let logs = 0, young = 0
-    for (const [x, z] of spots(120)) { logs += logsInRect(x, z, x + 60, z + 60, c).length; young += plantsInRect(x, z, x + 60, z + 60, c).filter((p) => p.young).length }
-    expect(logs).toBeGreaterThan(20)
+    let logs = 0
+    for (const [x, z] of spots(120)) { logs += logsInRect(x, z, x + 60, z + 60, c).length; }
+    expect(logs).toBeGreaterThan(150)
+  })
+  it('fallen trees lie all through the forest, thickest where a storm came through, and never where you ride a run or the water', () => {
+    const g = { ...DEFAULTS }, all = logsInRect(-900, -3000, 900, -600, g), looks = new Set(all.map((l) => l.look))
+    expect([...looks].sort()).toEqual(['fallen', 'log', 'snapped', 'stump'])
+    const cells = new Map()
+    for (const l of all) { const k = Math.floor(l.x / 60) + ',' + Math.floor(l.z / 60); cells.set(k, (cells.get(k) || 0) + 1) }
+    const n = [...cells.values()].sort((a, b) => a - b)
+    expect(n[n.length - 1]).toBeGreaterThan(12) // a blown-down patch
+    expect(n[Math.floor(n.length / 2)]).toBeGreaterThan(3) // some nearly everywhere
+    for (const l of all) { expect(openWater(l.x, l.z, g)).toBeNull(); expect(inPark(l.x, l.z, g)).toBe(false); expect(l.half).toBeLessThanOrEqual(5) }
+    for (const roots of [true, false]) {
+      const t = makeFallenTree(roots, 1), p = t.attributes.position
+      expect(t.groups).toHaveLength(2) // wood, and the snow on it
+      expect(p.count / 3).toBeLessThan(2500)
+      expect([...p.array].every(Number.isFinite)).toBe(true)
+      const top = (k) => { let y = -9; for (let i = t.groups[k].start; i < t.groups[k].start + t.groups[k].count; i++) if (Math.abs(p.getX(i)) < 2) y = Math.max(y, t.attributes.normal.getY(i) > 0.8 ? p.getY(i) : -9); return y }
+      expect(top(1)).toBeGreaterThan(0.3) // the snow lies on top, facing up
+    }
+  })
+  it('saplings stick out of the snow', () => {
+    let young = 0
+    for (const [x, z] of spots(120)) young += plantsInRect(x, z, x + 60, z + 60, c).filter((p) => p.young).length
     expect(young).toBeGreaterThan(60)
   })
   it('the ground is broken up, but not on the runs of the tutorial', () => {

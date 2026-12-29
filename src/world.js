@@ -551,12 +551,13 @@ export class World {
         o.updateMatrix()
         stand(q.young ? this.kind(q.young === 'gnarl' ? 'pine' : q.young, 'young') : this.sorts[q.look], o.matrix)
       }
-      for (const l of logsInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)) {
+      const G = Math.min(RANGE, 150)
+      for (const l of logsInRect(px - G, pz - G, px + G, pz + G, this.cfg)) {
         // a trunk lies along the ground it fell on, most of it above the snow on one side
-        const e = 2.4 * l.s, y = (k) => heightAt(l.x + l.dx * e * k, l.z + l.dz * e * k, this.cfg), a = y(-1), b = y(1)
-        o.position.set(l.x, l.look === 'log' ? (a + b) / 2 - 0.12 : y(0) - 0.35, l.z)
+        const e = l.half * 0.95, y = (k) => heightAt(l.x + l.dx * e * k, l.z + l.dz * e * k, this.cfg), a = y(-1), b = y(1)
+        o.position.set(l.x, l.look === 'stump' ? y(0) - 0.35 : (a + b) / 2 + (l.look === 'log' ? -0.12 : 0.08 * l.s), l.z)
         o.scale.setScalar(l.s)
-        o.rotation.set(0, -Math.atan2(l.dz, l.dx), l.look === 'log' ? Math.atan2(b - a, 2 * e) : 0, 'YXZ')
+        o.rotation.set(0, -Math.atan2(l.dz, l.dx), l.half ? Math.atan2(b - a, 2 * e) : 0, 'YXZ')
         o.updateMatrix()
         stand(this.sorts[l.look], o.matrix)
       }

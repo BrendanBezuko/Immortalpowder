@@ -271,3 +271,10 @@ distance, and the water shaders read the same bytes as a texture, so the drawn e
 replaces `lakeCove` (two sine waves, written twice). Lakes are cut slightly deeper into the slope to make room.
 **Alternatives:** Noise computed separately in JS and GLSL (drifts apart at large coordinates); a finely cut water mesh (heavy).
 **Decided by:** Owner request ("way too uniform"), approach by Claude.
+
+### 2026-12-29 — Deadfall through the whole forest
+**Decision:** Logs are placed on an 8.5 m grid (was 17 m, thick low forest only), with wind-thrown patches lying one way.
+`src/deadfall.js` makes two long fallen trees (roots, snapped) with a modelled loaf of snow. They stay rideable humps,
+not walls. `logHump` keeps a per-square list of the logs that reach it, because it runs for every ground point.
+**Alternatives:** Solid logs that crash you (unfair when half buried); more copies of the one scanned log (too short, all alike).
+**Decided by:** Owner request, approach by Claude.

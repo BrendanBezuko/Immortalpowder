@@ -156,10 +156,10 @@ export const bareRock = (gx, gz) => Math.min(1, Math.max(0, (0.5 - 1 / Math.hypo
 
 // Trees and boulders are worked out once per cell and kept: the ground itself asks for them, for the wells around the trunks.
 const KEYS = ['seed', 'slope', 'cliffs', 'bumpiness', 'treeDensity', 'features', 'pillows', 'park', 'dem', 'place', 'resort', 'relief', 'region', 'school']
-let kept = { trees: new Map(), rocks: new Map(), logs: new Map() }
+let kept = { trees: new Map(), rocks: new Map(), logs: new Map(), humps: new Map() }
 function keptFor(c) {
-  if (KEYS.some((k) => kept[k] !== c[k]) || kept.trees.size > 150000 || kept.rocks.size > 60000) {
-    kept = { trees: new Map(), rocks: new Map(), logs: new Map() }
+  if (KEYS.some((k) => kept[k] !== c[k]) || kept.trees.size > 150000 || kept.rocks.size > 60000 || kept.humps.size > 100000) {
+    kept = { trees: new Map(), rocks: new Map(), logs: new Map(), humps: new Map() }
     for (const k of KEYS) kept[k] = c[k]
   }
   return kept
@@ -234,7 +234,7 @@ export const trunkOf = (t) => t.trunk + (t.h < YOUNG ? 0.12 + 0.04 * t.h : 0.12)
 
 // ---------- what lies and grows on the forest floor ----------
 // Fallen trunks and stumps under the snow, bushes along the water, and dry grass standing out of the snow of the meadows.
-const PLANT_CELL = 3.5, LOG_CELL = 17
+const PLANT_CELL = 3.5, LOG_CELL = 8.5
 export function plantsInRect(x0, z0, x1, z1, c) {
   const out = []
   if (c.school || !((c.features ?? 0) > 0)) return out
@@ -260,6 +260,7 @@ export function plantsInRect(x0, z0, x1, z1, c) {
     }
   return out
 }
+const steepAt = (x, z, c) => { const { gx, gz } = gradAt(x, z, c, 2.5, true); return Math.hypot(gx, gz) } // nothing rests on a cliff
 export function logInCell(ix, iz, c) {
   const map = keptFor(c).logs, key = cellKey(ix, iz)
   let l = map.get(key)
@@ -267,10 +268,15 @@ export function logInCell(ix, iz, c) {
   const x = (ix + hash2(ix, iz, c.seed + 55)) * LOG_CELL, z = (iz + hash2(ix, iz, c.seed + 56)) * LOG_CELL
   l = null
   if (!c.school && (c.features ?? 0) > 0 && x * x + z * z > 900) {
-    const g = lieAt(x, z, c), { dense } = lowAt(x, z, c.dem ? demHeight(c.dem, x, z) * (c.relief ?? 1) : 0, g.g, c)
-    if (hash2(ix, iz, c.seed + 57) < 0.75 * dense * Math.min(1, c.treeDensity * 3.3) && !riverAt(x, z, c) && !nearPark(x, z, c, 0) && !(c.resort?.on(x, z) > 0) && !shapedAt(x, z, c)) {
-      const stump = hash2(ix, iz, c.seed + 58) < 0.35, a = Math.atan2(g.fz, g.fx) + Math.PI / 2 + (hash2(ix, iz, c.seed + 59) - 0.5) * 1.6 // mostly across the hill
-      l = { x, z, look: stump ? 'stump' : 'log', dx: Math.cos(a), dz: Math.sin(a), s: 0.75 + 0.6 * hash2(ix, iz, c.seed + 60) }
+    // some wherever there is forest, more in the thick of it, and most where a storm has laid a whole patch flat, all one way
+    const g = lieAt(x, z, c), { dense, meadow, up } = at(c, x, z, g), forest = (c.dem ? smoothstep(1, 0.9, up) : 1 - alpineAt(x, z, c)) * (1 - 0.9 * meadow)
+    const blown = smoothstep(0.52, 0.68, fbm(x * 0.017 + 31, z * 0.017, c.seed + 63, 2)), river = riverAt(x, z, c)
+    if (hash2(ix, iz, c.seed + 57) < (0.17 + 0.3 * dense + 0.36 * blown) * forest * Math.min(1, c.treeDensity * 3.3) && g.g < 1.3 && !(river && river.d < river.w + 6) && !lakeAt(x, z, c) && !keepClear(x, z, c) && !c.resort?.under?.(x, z) && !nearPark(x, z, c, 0) && !(c.resort?.on(x, z) > 0) && !shapedAt(x, z, c) && !inMassif(x, z, c) && steepAt(x, z, c) < 0.95) {
+      const kind = hash2(ix, iz, c.seed + 58), turn = hash2(ix, iz, c.seed + 59) - 0.5
+      const look = kind < 0.2 ? 'stump' : kind < 0.48 ? 'log' : kind < 0.76 ? 'fallen' : 'snapped', long = look === 'fallen' || look === 'snapped'
+      const a = blown > 0.5 && long ? fbm(x * 0.004, z * 0.004, c.seed + 64, 2) * 12 + turn * 0.7 : Math.atan2(g.fz, g.fx) + Math.PI / 2 + turn * 1.6 // mostly across the hill
+      const s = long ? 0.65 + 0.6 * hash2(ix, iz, c.seed + 60) : 0.75 + 0.6 * hash2(ix, iz, c.seed + 60)
+      l = { x, z, look, dx: Math.cos(a), dz: Math.sin(a), s, half: look === 'stump' ? 0 : (long ? 4 : 2.5) * s }
     }
   }
   map.set(key, l)
@@ -283,9 +289,13 @@ export function logsInRect(x0, z0, x1, z1, c) {
 }
 // The hump of snow over them, which you ride over or pop off.
 function logHump(x, z, c) {
+  // which of them reach into this square, worked out once: this is asked for every point of the ground
+  const ix = Math.floor(x / LOG_CELL), iz = Math.floor(z / LOG_CELL), map = keptFor(c).humps, key = cellKey(ix, iz)
+  let near = map.get(key)
+  if (!near) map.set(key, (near = logsInRect(ix * LOG_CELL - 7, iz * LOG_CELL - 7, (ix + 1) * LOG_CELL + 7, (iz + 1) * LOG_CELL + 7, c)))
   let h = 0
-  for (const l of logsInRect(x - 6, z - 6, x + 6, z + 6, c)) {
-    const rx = x - l.x, rz = z - l.z, along = Math.max(0, Math.abs(rx * l.dx + rz * l.dz) - (l.look === 'log' ? 2.6 * l.s : 0)), off = Math.hypot(along, rx * -l.dz + rz * l.dx) / 1.9
+  for (const l of near) {
+    const rx = x - l.x, rz = z - l.z, along = Math.max(0, Math.abs(rx * l.dx + rz * l.dz) - l.half), off = Math.hypot(along, rx * -l.dz + rz * l.dx) / 1.9
     if (off < 1) h = Math.max(h, 0.62 * l.s * (1 - off * off) ** 2)
   }
   return h

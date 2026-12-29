@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { makeFallenTree } from './deadfall.js'
 // Tree, log and plant models from free packs (CC0; see docs/references.md), packed by scripts/build-trees.mjs. The shapes are
 // theirs; bark, needles, grass and the snow lying on them are coloured here so that they belong with the rest.
 
@@ -8,6 +9,11 @@ const NOISE = /* glsl */ `
     return mix(mix(mix(fHash(i), fHash(i+vec3(1,0,0)), f.x), mix(fHash(i+vec3(0,1,0)), fHash(i+vec3(1,1,0)), f.x), f.y),
                mix(mix(fHash(i+vec3(0,0,1)), fHash(i+vec3(1,0,1)), f.x), mix(fHash(i+vec3(0,1,1)), fHash(i+vec3(1,1,1)), f.x), f.y), f.z); }`
 const LOOK = {
+  // wood that lies on the ground: grain along it, moss down its flanks, snow over everything that faces up
+  fallen: `vec3 base = mix(vec3(0.05, 0.04, 0.033), vec3(0.21, 0.17, 0.135), fNoise(vec3(vL.x * 1.3, vL.y * 9.0, vL.z * 9.0)));
+    base *= 0.6 + 0.8 * fNoise(vL * 17.0);
+    base = mix(base, vec3(0.06, 0.1, 0.03) * (0.6 + 0.9 * fNoise(vL * 23.0)), 0.8 * smoothstep(0.55, 0.72, fNoise(vL * 2.3 + 7.0)) * smoothstep(-0.6, 0.1, vN.y));
+    float snowy = smoothstep(0.12, 0.5, vN.y + (fNoise(vL * 3.1) - 0.5) * 0.5);`,
   wood: `vec3 base = mix(vec3(0.06, 0.048, 0.04), vec3(0.2, 0.17, 0.145), fNoise(vec3(vL.x * 7.0, vL.y * 1.3, vL.z * 7.0)));
     base *= 0.6 + 0.8 * fNoise(vL * 19.0);
     float snowy = smoothstep(0.45, 0.8, vN.y + (fNoise(vL * 3.0) - 0.5) * 0.5);`,
@@ -19,9 +25,9 @@ const LOOK = {
     float snowy = smoothstep(0.16, 0.05, vL.y);`,
 }
 function material(kind, shared, map) {
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, side: kind === 'wood' ? THREE.FrontSide : THREE.DoubleSide })
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, side: kind === 'wood' || kind === 'fallen' ? THREE.FrontSide : THREE.DoubleSide })
   if (map) Object.assign(mat, { map, alphaTest: 0.45 })
-  const sway = kind === 'grass' ? '0.045 * position.y * position.y' : 'position.y * position.y * 0.0005'
+  const sway = kind === 'fallen' ? '0.0' : kind === 'grass' ? '0.045 * position.y * position.y' : 'position.y * position.y * 0.0005'
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
     sh.uniforms.uWind = shared.uWind
@@ -53,9 +59,12 @@ export async function loadForest(shared, base = import.meta.env.BASE_URL + 'mode
   const got = async (f) => { const r = await fetch(base + f); if (!r.ok) throw new Error(f + ' ' + r.status); return r }
   const tex = async (f) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = false; return t }
   const [index, bin, needles, leaves] = await Promise.all([got('forest.json').then((r) => r.json()), got('forest.bin').then((r) => r.arrayBuffer()), tex('needles.png'), tex('leaves.png')])
-  const mats = { wood: material('wood', shared), needles: material('needles', shared, needles), leaves: material('leaves', shared, leaves), grass: material('grass', shared) }
+  const mats = { wood: material('wood', shared), needles: material('needles', shared, needles), leaves: material('leaves', shared, leaves), grass: material('grass', shared), fallen: material('fallen', shared) }
   const out = {}
-  for (const [name, parts] of Object.entries(index)) out[name] = { geometry: unpackParts(parts, bin), material: parts.map((p) => mats[p.kind]) }
+  for (const [name, parts] of Object.entries(index)) out[name] = { geometry: unpackParts(parts, bin), material: parts.map((p) => mats[name === 'log' || name === 'stump' ? 'fallen' : p.kind]) }
+  const snow = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.86, 0.9, 0.96), roughness: 0.85, metalness: 0, side: THREE.DoubleSide })
+  out.fallen = { geometry: makeFallenTree(true, 1), material: [mats.fallen, snow] }
+  out.snapped = { geometry: makeFallenTree(false, 2), material: [mats.fallen, snow] }
   return out
 }
 // One geometry from the packed parts, with a group for each material.
