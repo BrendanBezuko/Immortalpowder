@@ -256,3 +256,5 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 95. As a player, the tutorial crew are cheesy 90s low-poly women in loud ski suits, coached by Polly. I can have that look for my crew anywhere (Settings, Crew look).
 96. As a rider, what I hold going into a rail or box picks the slide: A or D boardslide, W nose press, S tail press, W with A or D nose slide, S with A or D tail slide. Balance only starts once I am locked in.
 97. As a rider, real resorts are steepened to suit their blue runs: a typical blue is a proper 40% grade, with greens gentler and blacks steeper than that.
+98. As a rider, terrain parks are laid out like real ones: sections of rails side by side, then lines of jumps that get bigger, a pipe beside them, each in the manner of a real park (Freeway, Park Lane, Absolut Park, Laax, The Stash, an Olympic slopestyle course).
+99. As a player, real terrain parks are marked on the world map with their names. I click one and start at the top of it.

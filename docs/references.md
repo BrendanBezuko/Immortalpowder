@@ -21,3 +21,10 @@ Nothing here is bundled yet: current models are generated in code (`src/models.j
 - Real runs, lifts and terrain parks (`public/resorts/*.json`): OpenStreetMap contributors, ODbL 1.0, through the public Overpass API. Resorts' own printed trail maps are copyrighted artwork, so none are copied; the files here stay under ODbL
 - Gap: no snow-covered spruce / alpine image reference was found by search; use your own photos or Poly Haven HDRIs for lighting checks.
 - Resorts and park names (`src/places.js`): written by hand; locations approximate. Sunridge (three parks: Porcupine, Yellowhead, Big Park) https://www.skisunridge.com/terrain.aspx, https://en.wikipedia.org/wiki/Sunridge_Ski_Area; Rabbit Hill (three parks, one the Grom Park) https://www.rabbithill.com/explore-rabbit-hill/terrain-park/, https://en.wikipedia.org/wiki/Rabbit_Hill_Snow_Resort
+
+## Terrain park layouts (section order and jump counts only; no plans, pictures or text copied)
+- Breckenridge Freeway, four jumps and three rail options: https://www.freeskier.com/winter-dew-tour-breckenridge-course-preview
+- Absolut Park, five kickers in a row, jib park, The Stash: https://www.blue-tomato.com/en-GB/blue-world/parks/absolut-park-flachauwinkl
+- Laax, four Olympic size kickers, rails and quarter pipes, superpipe: https://www.myswitzerland.com/en-ie/experiences/snowpark-p60/
+- Livigno 2026 slopestyle, three rail then three jump sections: https://www.fis-ski.com/snowboard-park-and-pipe/news/2025-26/milano-cortina-2026-olympic-winter-games-big-air-and-slopestyle-preview
+- Park positions and names: OpenStreetMap contributors (ODbL), collected by scripts/index-parks.mjs

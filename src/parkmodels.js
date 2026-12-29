@@ -122,6 +122,21 @@ export function buildParkMeshes(park, heightAt) {
         const A = park.at(o.a - 0.25, o.v + v), B = park.at(o.a - 0.25, o.v + v + 0.8)
         plank({ ...A, y: heightAt(A.x, A.z) + 0.07 }, { ...B, y: heightAt(B.x, B.z) + 0.07 }, 0.3, 0.04, DYE)
       }
+    } else if (o.t === 'kicker') {
+      // dye as the crews spray it, to see it by in flat light: the lip, both edges of the run up, and a dashed line on the knuckle
+      const line = (a0, v0, a1, v1, w = 0.22) => {
+        const A = park.at(a0, v0), B = park.at(a1, v1)
+        plank({ ...A, y: heightAt(A.x, A.z) + 0.06 }, { ...B, y: heightAt(B.x, B.z) + 0.06 }, w, 0.04, DYE)
+      }
+      for (let v = -o.W + 0.4; v < o.W - 0.5; v += 0.8) line(o.a - 0.25, o.v + v, o.a - 0.25, o.v + v + 0.8, 0.45)
+      for (const k of [-1, 1]) for (let u = 1; u < o.L - 0.5; u += 1.2) line(o.a - o.L + u, o.v + k * (o.W - 0.9), o.a - o.L + Math.min(o.L - 0.3, u + 1.2), o.v + k * (o.W - 0.9))
+      for (let v = -o.W - 1; v < o.W + 1; v += 1.8) line(o.a + o.T, o.v + v, o.a + o.T, o.v + v + 0.9, 0.3)
+      // a flag either side in the colour of its size: green, blue, red, black
+      for (const k of [-1, 1]) {
+        const P = park.at(o.a - 0.4, o.v + k * (o.W + 1.1)), y = heightAt(P.x, P.z), c = [0x23c16b, 0x2e86ff, 0xe5383b, 0x15171c][o.s], top = o.H + 2.6
+        tube({ ...P, y: y - 0.4 }, { ...P, y: y + top }, 0.035, 0xe8c27a, false, 6)
+        add(new THREE.BoxGeometry(0.03, 1.5, 0.55), c, place(P.x + park.dx * 0.3, y + top - 0.8, P.z + park.dz * 0.3, new THREE.Quaternion().setFromAxisAngle(Y, cross)))
+      }
     } else if (o.t === 'stairs') {
       const n = 11
       for (let i = 0; i < n; i++) {
@@ -143,6 +158,14 @@ export function buildParkMeshes(park, heightAt) {
         add(g, i % 2 ? 0xb8875a : 0xa87848, place(M.x, heightAt(M.x, M.z) + 0.1, M.z, rot.multiply(tip).multiply(roll)))
       }
     }
+  }
+
+  // bamboo with orange discs down both edges
+  if (!park.endless) for (let a = 4; a < park.L; a += 16) for (const k of [-1, 1]) {
+    at(a)
+    const P = park.at(a, k * (park.hw + 1.5)), y = heightAt(P.x, P.z)
+    tube({ ...P, y: y - 0.3 }, { ...P, y: y + 1.7 }, 0.03, 0xe8c27a, false, 5)
+    add(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 10), 0xff7a1a, place(P.x, y + 1.5, P.z, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(park.dz, 0, -park.dx), Math.PI / 2)))
   }
 
   // the way in: two posts and a banner with the park's name

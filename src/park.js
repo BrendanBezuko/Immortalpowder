@@ -36,6 +36,11 @@ export function parkRelief(z, c) {
 const SIZE = [ // take-off length, height, table length, half width
   { L: 6, H: 1.2, T: 4, W: 3.2 }, { L: 7.5, H: 1.9, T: 7, W: 4 }, { L: 9, H: 2.8, T: 11, W: 4.8 }, { L: 11, H: 3.8, T: 15, W: 5.6 },
 ]
+// Kickers as park crews shape them: a lip that keeps getting steeper, a long flat deck to clear, a knuckle, and a landing
+// steeper and wider than the hill. Small, medium, large, extra large: 20, 33, 46 and 62 feet from lip to knuckle.
+export const KICK = [
+  { L: 6, H: 1.5, T: 6, W: 2.8 }, { L: 8, H: 2.3, T: 10, W: 3.4 }, { L: 10, H: 3.3, T: 14, W: 4.2 }, { L: 12, H: 4.3, T: 19, W: 5 },
+]
 const across = (W, v) => smooth(W + 1.2, W - 0.8, Math.abs(v))
 const lerpAt = (pts, t) => {
   for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) {
@@ -113,6 +118,11 @@ export const FEATURES = {
     const { L, H, T, W } = SIZE[s]
     return (u <= L ? takeoff(u, L, H) : u <= L + T ? H : H * (1 - smooth(L + T, L + T + H * 6, u))) * across(u > L ? W + 1 : W, w)
   }, (b, a, v, s) => b.prop({ t: 'lip', a: a + SIZE[s].L, v, W: SIZE[s].W })),
+  kicker: jump('kicker', (s) => KICK[s].L + KICK[s].T + KICK[s].H * 5.5, 0, (u, w, s) => {
+    const { L, H, T, W } = KICK[s], k = L + T
+    if (u <= L) return H * Math.pow(u / L, 2.1) * across(W, w)
+    return H * (u <= k ? 1 : 1 - smooth(k, k + H * 5.5, u)) * across(W + 3.2 * smooth(L, L + 5, u), w)
+  }, (b, a, v, s) => b.prop({ t: 'kicker', a: a + KICK[s].L, v, s, ...KICK[s] })),
   gapJump: jump('gap jump', (s) => SIZE[s].L + SIZE[s].T + SIZE[s].H * 6, 0, (u, w, s) => {
     const { L, H, T, W } = SIZE[s], k = L + T
     return (u <= L ? takeoff(u, L, H) : H * 0.75 * smooth(k - 5, k - 1, u) * (1 - smooth(k, k + H * 5, u))) * across(W, w)
@@ -166,12 +176,42 @@ const pipe = { id: 'halfpipe', build(b, a, v, s, room) {
   }, v)
 } }
 
-// What goes in which lane. Everything in a list turns up before anything repeats, if the park is long enough.
-const JIBS = ['box', 'rail', 'poleJam', 'rainbow', 'tube', 'crail', 'updown', 'kink', 'down', 'table', 'srail', 'wide', 'aframe', 'gapRail', 'log', 'rainbowRail', 'dfd', 'donkey', 'up', 'coaster', 'double']
-const EASY = ['box', 'wide', 'rail', 'poleJam', 'rainbow', 'tube', 'updown', 'crail', 'log', 'kink', 'aframe']
-const BIG = ['battleship', 'ball', 'stairs', 'barrel', 'container', 'tyre', 'mailbox']
-const SIDES = ['quarter', 'wall', 'berm']
-const JUMPS = ['jump', 'hip', 'rollers', 'jump', 'stepUp', 'spine', 'gapJump', 'volcano', 'stepDown', 'jump']
+// ---------- laying one out ----------
+// Real parks are ridden as lines: section after section straight down the hill, and in each one a few features side by side
+// to choose from. What comes after what is taken from well known ones:
+//   freeway   Breckenridge's Freeway: three rail sections, then four big jumps, with the pipe beside them
+//   triple    Breckenridge's Park Lane: lines of three jumps, two sizes next to each other
+//   kickers   Absolut Park's five in a row, with the jibs before and after
+//   laax      long runs of rails with quarter pipes between them, and a line of four big kickers
+//   stash     The Stash: logs, wall rides, hips and bumps, hardly any metal
+//   olympic   a slopestyle course: three rail sections, then three jumps, each bigger than the one before
+//   pipe      just that, with a few rails above it
+//   first     somewhere to learn: wide boxes, rollers and small jumps
+// The setups are ours in that manner, not surveys of the real ones, which are rebuilt all winter.
+const R = 'rails', K = 'kick', F = 'flow', C = 'centre', N = 'natural'
+export const STYLES = {
+  freeway: [R, R, R, K, K, K, K, C, F, R, K, K, F, C],
+  triple: [K, K, K, R, F, K, K, K, C, R],
+  kickers: [R, K, K, K, K, K, C, R, F, R],
+  laax: [R, C, F, R, R, K, K, K, K, F, R, C, F],
+  stash: [N, N, F, N, C, N, F, N, N, F, N],
+  olympic: [R, C, R, K, K, K, F, R, C, K, K],
+  pipe: [R, R],
+  first: [R, 'rollers', K, R, F, K, R, K, R, F],
+  all: [R, C, F, K, K, K, N, R, F, C, F, K, K, R, C, F, R],
+}
+const KNOWN = [[/stash/i, 'stash'], [/freeway/i, 'freeway'], [/park lane/i, 'triple'], [/absolut|penken|stubai|main park/i, 'kickers'], [/laax|curnius|plauns/i, 'laax'], [/slopestyle|freestyle|3 kings|carinthia|buttermilk/i, 'olympic'], [/powder park/i, 'all'], [/pipe$/i, 'pipe'], [/beginner|small|kids|mini|grom|easy|junior|progression|play/i, 'first']]
+export const styleOf = (def) => KNOWN.find(([re]) => re.test(def.name))?.[1] || (def.size === 1 ? 'first' : ['olympic', 'kickers', 'laax', 'triple', 'freeway'][Math.floor(hash2(def.name.length, def.name.charCodeAt(0), 77) * 5)])
+const DECKS = {
+  easy: ['box', 'wide', 'rail', 'rainbow', 'tube', 'updown', 'log', 'poleJam', 'aframe', 'double'],
+  hard: ['rail', 'tube', 'down', 'crail', 'box', 'rainbow', 'kink', 'poleJam', 'gapRail', 'updown', 'srail', 'double', 'wide', 'dfd', 'rainbowRail', 'aframe', 'donkey', 'coaster', 'up', 'table', 'log'],
+  centre: ['battleship', 'stairs', 'container'],
+  tap: ['barrel', 'ball', 'tyre', 'mailbox'],
+  flow: ['hip', 'spine', 'stepUp', 'volcano', 'gapJump', 'stepDown', 'rollers'],
+  natural: ['log', 'table', 'poleJam', 'log', 'rainbow', 'log', 'wide'],
+  mound: ['hip', 'spine', 'volcano', 'rollers'],
+}
+const PIPE_V = 27 // where the pipe lies in a wide park, with the jump lines beside it
 
 // ---------- building one ----------
 const STEP = 2, PAD = 40, BIN = 8, FADE = 24
@@ -215,46 +255,90 @@ function makePark(def, c, dem) {
     },
   }
   const seed = [...def.name].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 7)
-  const lane = (list, v, from, to, k) => {
-    const order = list.map((id, i) => [id, i + hash2(i, k, seed) * 2.5]).sort((q, r) => q[1] - r[1]).map((q) => q[0]) // a different park everywhere, still easy to hard
-    let a = from + hash2(k, 5, seed) * 8, i = 0, skipped = 0, jumps = 0
-    while (skipped < order.length) {
-      const id = order[i++ % order.length], f = FEATURES[id]
-      const big = id === 'jump' || id === 'gapJump' ? Math.min(s, Math.floor(jumps * 0.7)) : s // the jumps grow down the line
-      const len = typeof f.len === 'function' ? f.len(big) : f.len
-      if (a + len > to) { skipped++; continue }
-      skipped = 0
-      if (id === 'jump' || id === 'gapJump') jumps++
-      f.build(b, a, v, big)
-      p.used.add(id)
-      a += len + (v === p.mid ? 16 : 11)
-    }
-  }
+  const put1 = (id, a, v, k = s) => { FEATURES[id].build(b, a, v, k); p.used.add(id) }
+  const sizeOf = (id, k = s) => { const f = FEATURES[id]; return typeof f.len === 'function' ? f.len(k) : f.len }
   if (def.line) {
     p.mid = 0
-    for (const [id, a, v, k] of def.line) { FEATURES[id].build(b, a, v, k); p.used.add(id) }
+    for (const [id, a, v, k] of def.line) put1(id, a, v, k)
   } else {
-  const end = L - 14
-  const pipeL = def.pipe ? pipeSize(s, L * 0.36) : null
-  const jumpsTo = pipeL ? L - pipeL.L - 30 : end
-  p.mid = hw > 35 ? 0 : 4
-  if (hw > 35) {
-    lane(size > 1 ? JIBS : EASY, -hw + 7, 12, end, 1)
-    lane([...(size > 1 ? JIBS : EASY)].reverse(), -hw + 18, 18, end, 2)
-    lane(JUMPS, p.mid, 14, jumpsTo, 3)
-    lane(BIG, 18, 20, end, 4)
-    lane(SIDES, hw - 8, 26, end, 5)
-  } else {
-    lane(size > 1 ? JIBS : EASY, -hw + 7, 12, end, 1)
-    lane(size > 1 ? ['battleship', 'ball', 'crail', 'stairs', 'rainbow', 'barrel', 'kink'] : ['ball', 'rainbow', 'tyre', 'crail', 'poleJam', 'barrel'], -hw + 18, 18, end, 2)
-    lane(JUMPS, p.mid, 14, jumpsTo, 3)
-    lane(SIDES, hw - 8, 24, end, 5)
-  }
-  if (pipeL) {
-    pipe.build(b, L - pipeL.L - 14, p.mid, s, pipeL.L)
-    p.used.add('pipe')
-    p.halfpipe = b.pipe
-  }
+    const wide = hw > 35, end = L - 12, style = (p.style = styleOf(def))
+    p.mid = 0
+    // each deck is shuffled once for this park, a little, so it still runs from easy to hard, and dealt round
+    const decks = {}
+    const deal = (name, room = Infinity) => {
+      const d = (decks[name] ||= { i: 0, ids: DECKS[name].map((id, i) => [id, i + hash2(i, name.length, seed) * 3]).sort((q, r) => q[1] - r[1]).map((q) => q[0]) })
+      for (let t = 0; t < d.ids.length; t++) {
+        const id = d.ids[(d.i + t) % d.ids.length]
+        if (sizeOf(id) > room) continue
+        d.ids.splice((d.i + t) % d.ids.length, 1)
+        d.ids.splice(d.i % (d.ids.length + 1), 0, id)
+        d.i = (d.i + 1) % d.ids.length
+        return id
+      }
+      return null
+    }
+    let a = 16, jumps = 0, pipeTo = -1, sides = 0, flows = 0
+    const plan = STYLES[style], jibs = s === 0 || style === 'first' ? 'easy' : 'hard'
+    const free = (v, w = 6) => a > pipeTo || v + w < PIPE_V - 11
+    // a row: the features begin level with each other. Returns whether there was room for it.
+    const row = (list) => {
+      const got = []
+      for (const [v, name] of list) {
+        if (!free(v)) continue
+        const id = FEATURES[name] ? name : deal(name, end - a)
+        if (id && a + sizeOf(id) <= end) got.push([id, v])
+      }
+      if (!got.length) return false
+      got.forEach(([id, v]) => put1(id, a, v))
+      a += Math.max(...got.map(([id]) => sizeOf(id))) + 15
+      return true
+    }
+    const lanes = wide ? [-28, -14, 0, 14, 28] : [-17, -4, 9]
+    const edge = (id) => { sides++; return [hw - 8, id] } // on the right, clear of the rails
+    const build = {
+      rails: () => row(lanes.map((v, i) => [v, wide && i === 4 ? 'tap' : jibs])),
+      centre: () => (s === 0 ? build.rails() : row(wide ? [[-28, 'tap'], [-15, jibs], [0, 'centre'], [15, jibs], edge('wall')] : [[-16, jibs], [2, 'centre'], [17, 'tap']])),
+      flow: () => row(wide ? [[-(hw - 8), 'quarter'], [-12, 'flow'], [12, 'flow'], [hw - 8, flows++ % 2 ? 'wall' : 'quarter']] : [[-10, 'flow'], [hw - 8, flows++ % 2 ? 'wall' : 'quarter']]),
+      natural: () => row(wide ? [[-28, 'natural'], [-12, 'mound'], [4, 'natural'], [18, 'natural'], edge(sides % 3 === 2 ? 'wall' : 'berm')] : [[-16, 'natural'], [0, 'mound'], [hw - 8, sides++ % 2 ? 'wall' : 'berm']]),
+      rollers: () => row([[lanes[0], jibs], [wide ? 0 : -1, 'rollers']]),
+      // the lips stand level, the biggest line on the left and an easier one beside it; each jump of a line is bigger than the last
+      kick: () => {
+        const top = style === 'first' ? Math.min(1, s) : s
+        let big = Math.min(top, Math.max(0, top - 2) + jumps)
+        // big ones need the hill to be steep enough to reach the landing: on the flats it is rails instead
+        const pitch = Math.min((p.ground(a - 14) - p.ground(a + 10)) / 24, (p.ground(a) - p.ground(a + 24)) / 24)
+        if (pitch < 0.15) return false
+        big = Math.min(big, pitch < 0.2 ? 0 : pitch < 0.24 ? 1 : pitch < 0.27 ? 2 : 3)
+        while (big > 0 && a + sizeOf('kicker', big) > end) big--
+        if (a + sizeOf('kicker', big) > end) return false
+        if (def.pipe && wide && !p.halfpipe) { // the pipe runs down beside the jumps
+          const room = pipeSize(s, Math.min(230, end - a - 24))
+          if (room.L >= 60) {
+            pipe.build(b, a + 12, PIPE_V, s, room.L)
+            p.halfpipe = b.pipe
+            p.used.add('pipe')
+            pipeTo = a + 12 + room.L + 14
+          }
+        }
+        const lines = wide ? [[a > pipeTo ? -22 : -26, big], [a > pipeTo ? 0 : -5, Math.max(0, big - 1)], [22, Math.max(0, big - 2)]] : [[-9, big], [11, Math.max(0, big - 1)]]
+        const lip = a + KICK[big].L
+        for (const [v, k] of lines) if (free(v, 8)) put1('kicker', lip - KICK[k].L, v, k)
+        jumps++
+        a += sizeOf('kicker', big) + 22 + big * 3 // and a straight run at the next one
+        return true
+      },
+    }
+    if (def.pipe && (!wide || style === 'pipe')) { // a narrow park has it at the bottom
+      const z = pipeSize(s, L * (style === 'pipe' ? 0.7 : 0.36))
+      pipe.build(b, L - z.L - 14, 0, s, z.L)
+      p.halfpipe = b.pipe
+      p.used.add('pipe')
+      build.stop = L - z.L - 40
+    }
+    for (let i = 0, tries = 0; tries < 3 && !(build.stop && a > build.stop - 30); i++) {
+      if (plan[i % plan.length] !== K) jumps = Math.max(0, jumps - (plan[(i + 1) % plan.length] === K ? 1 : 0))
+      tries = build[plan[i % plan.length]]() || build.rails() ? 0 : tries + 1
+    }
   }
   // what is near a given distance down the park, so that asking for a height stays cheap
   const bins = Math.ceil((L + 2 * PAD) / BIN), bin = (a) => clamp(Math.floor((a + PAD) / BIN), 0, bins - 1)

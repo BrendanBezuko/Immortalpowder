@@ -4,7 +4,8 @@ import { cachedTiles, worldToPixel } from './mini.js'
 import { savedTiles, clearTiles } from './tiles.js'
 import { Loading, painted } from './loading.js'
 import { loadDem, demHeight, isSeaLevel } from './dem.js'
-import { PRESETS, randomPreset, placeNear, slugOf } from './places.js'
+import { FAMOUS, PRESETS, randomPreset, placeNear, slugOf } from './places.js'
+import REAL_PARKS from './realparks.json'
 import { namedRuns, parkDefs, unpack, toLatLon, runColor, RUN_WORD, layResort } from './resort.js'
 
 // Asked once per device, not on every visit.
@@ -70,6 +71,7 @@ export function setupMap(root, hooks) {
       })
   }
   const showResort = () => resortLines && (map.getZoom() >= 11 ? resortLines.addTo(map) : resortLines.remove())
+  let wantStart = null // the park that was clicked, until its resort's runs have arrived
   function fillStart(place) {
     const data = resort.place === place ? resort.data : null
     const parks = parkDefs(place, data), runs = namedRuns(data).slice(0, 80)
@@ -79,6 +81,7 @@ export function setupMap(root, hooks) {
     for (const p of parks) start.add(new Option(`Terrain park: ${p.name} (${['small', 'medium', 'large', 'huge'][p.size - 1]}${p.pipe ? ', halfpipe' : ''})`, p.name))
     for (const r of runs) start.add(new Option(`${r.name} (${RUN_WORD[r.d] ? RUN_WORD[r.d] + ', ' : ''}${r.len > 950 ? (r.len / 1000).toFixed(1) + ' km' : Math.round(r.len / 10) * 10 + ' m'})`, 'run:' + r.name))
     if (runs.length) start.value = 'run:' + runs[0].name // the longest way down
+    if (wantStart && [...start.options].some((o) => o.value === wantStart)) start.value = wantStart
   }
   // the parks of the mountain last loaded, drawn where they really lie on it
   let parkLines = null
@@ -123,9 +126,48 @@ export function setupMap(root, hooks) {
       m.on('click', () => goTo(p))
       pins.push(m)
     })
+    // real terrain parks, where they are: the well known ones from far out, with their names, and all of them closer in
+    const known = L.layerGroup(), rest = L.layerGroup()
+    const best = PRESETS.flatMap((p) => (FAMOUS[p.name] || []).map((name) => ({ p, name }))), seen = new Set()
+    for (const { p, name } of best) addPark(p, name, null, known)
+    for (const [name, parks] of Object.entries(REAL_PARKS)) {
+      const p = PRESETS.find((q) => q.name === name)
+      for (const [n, lat, lon] of parks) addPark(p, n, [lat, lon], rest)
+    }
+    function addPark(p, name, at, layer) {
+      const spot = at || REAL_PARKS[p.name]?.find((k) => k[0] === name)?.slice(1) || [p.lat, p.lon]
+      if (seen.has(spot.join() + name)) return // one park can belong to two places
+      seen.add(spot.join() + name)
+      L.marker(spot, { icon: L.divIcon({ className: '', html: '<div class="park-pin">P</div>', iconSize: [20, 20], iconAnchor: at || REAL_PARKS[p.name]?.some((k) => k[0] === name) ? [10, 10] : [-8, 20] }), zIndexOffset: 500 })
+        .bindTooltip(`${name}${name.includes(p.name.split(',')[0]) ? '' : ` · ${p.name.split(',')[0]}`}`, { permanent: layer === known, direction: 'right', offset: [10, 0], className: 'park-name' })
+        .on('click', () => goToPark(p, name, spot))
+        .addTo(layer)
+    }
+    const showKnown = () => {
+      const near = map.getZoom() >= 9
+      canvas.classList.toggle('park-names', map.getZoom() >= 5)
+      known.addTo(map)
+      if (near) rest.addTo(map)
+      else rest.remove()
+    }
+    map.on('zoomend', showKnown)
+    showKnown()
     const list = $('#map-presets')
     list.innerHTML = ''
-    const groups = {}, chips = []
+    // the best known ones head the list too
+    const famous = document.createElement('div'), title = document.createElement('h3')
+    title.textContent = 'Famous terrain parks'
+    famous.className = 'chips'
+    list.append(title, famous)
+    const groups = { famous }, chips = []
+    for (const { p, name } of best) {
+      const b = document.createElement('button')
+      b.textContent = p.name === 'Avoriaz, France' || /^(Snowpark|Superpipe|Slopestyle Park)$/.test(name) ? `${name} (${p.name.split(',')[0]})` : name
+      b.title = p.name
+      b.addEventListener('click', () => goToPark(p, name))
+      famous.appendChild(b)
+      chips.push({ b, p, words: `${name} ${p.name}`.toLowerCase() })
+    }
     PRESETS.forEach((p) => {
       if (!groups[p.group]) {
         const h = document.createElement('h3')
@@ -148,7 +190,18 @@ export function setupMap(root, hooks) {
     })
   }
 
+  // a park on the map: close in on it, with it chosen as the start
+  function goToPark(p, name, at = REAL_PARKS[p.name]?.find((k) => k[0] === name)?.slice(1)) {
+    goTo(p)
+    zoomTo = null
+    if (at) map.setView(at, 14)
+    wantStart = name
+    fillStart(p)
+    setStatus(`${name}, ${p.name}`)
+  }
+
   function goTo(p) {
+    wantStart = null
     map.setView([p.lat, p.lon], 11)
     zoomTo = p
     setPick(p.lat, p.lon, p.name, p.region, p.group ? p : undefined)

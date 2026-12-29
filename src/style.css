@@ -103,7 +103,7 @@ details summary { cursor: pointer; padding: 4px 0; color: #8fb4dd; }
 #map-side header p { margin: 2px 0 0; font-size: 13px; opacity: .7; }
 #map-side .grow { flex: 1; min-height: 6px; }
 #map-side h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: #8fb4dd; }
-#map-presets { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; padding-right: 4px; }
+#map-presets { display: flex; flex-flow: column nowrap; gap: 6px; max-height: 34vh; overflow-y: auto; padding-right: 4px; }
 #map-presets h3 { margin: 6px 0 2px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; opacity: .6; }
 #map-presets .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 #map-presets button { padding: 4px 9px; font-size: 12px; background: #ffffff14; border: 1px solid #ffffff22; border-radius: 999px; }
@@ -371,3 +371,12 @@ body.touch #school p { grid-column: 1 / -1; order: 3; }
 body.touch #school ul { margin: 0; }
 body.touch #school #school-foot button { min-height: 34px; padding: 2px 10px; }
 @media (max-width: 700px) { body.touch #school { max-width: none; width: calc(100vw - 24px); top: calc(env(safe-area-inset-top) + 120px); } }
+
+/* real terrain parks on the map */
+.park-pin { width: 20px; height: 20px; box-sizing: border-box; border: 2px solid #fff; border-radius: 5px; background: #15171c; color: #ffd23f; font: 800 12px/16px system-ui, sans-serif; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.park-pin:hover { background: #ff7a3d; color: #fff; }
+#map-canvas:not(.park-names) .leaflet-tooltip.park-name { display: none; }
+#map-key .park-pin { display: inline-block; width: 16px; height: 16px; font-size: 10px; line-height: 12px; border-width: 1px; font-style: normal; margin-right: 4px; }
+#map-presets > * { flex: none; }
+.leaflet-tooltip.park-name { background: rgba(10,18,32,.85); color: #fff; border: 0; box-shadow: none; padding: 2px 7px; font-weight: 700; }
+.leaflet-tooltip.park-name::before { display: none; }

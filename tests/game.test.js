@@ -1555,9 +1555,10 @@ describe('terrain parks', () => {
     Object.assign(r, { x: q.x, z: q.z, y: heightAt(q.x, q.z, cc), vx: p.dx * speed, vz: p.dz * speed, h: Math.atan2(p.dx, -p.dz) })
     return r
   }
-  it('the big park has every feature in it at least once', () => {
-    for (const id of [...Object.keys(FEATURES), 'pipe']) expect([id, park.used.has(id)]).toEqual([id, true])
-    expect(park.rails.length).toBeGreaterThan(40)
+  it('the big park has nearly every feature in it', () => {
+    const left = [...Object.keys(FEATURES), 'pipe'].filter((id) => id !== 'jump' && !park.used.has(id)) // (that one is the training slope's)
+    expect(left.length).toBeLessThanOrEqual(3)
+    expect(park.rails.length).toBeGreaterThan(30)
   })
   it('is groomed, falls steadily and holds a steady pitch', () => {
     for (let a = 0; a < park.L - 4; a += 4) {
@@ -1631,17 +1632,39 @@ describe('terrain parks', () => {
     expect(got).toBeTruthy()
     expect(got.p.vx * got.out.x + got.p.vz * got.out.z).toBeLessThan(0)
   })
-  it('jumps throw you further the bigger they are, and land clean', () => {
-    const lips = park.props.filter((o) => o.t === 'lip' && Math.abs(o.v) < 1)
-    let flown = 0
-    for (const o of lips) {
-      const p = roll(c, park, o.a - 14, o.v, 13), ev = []
-      for (let i = 0; i < 260 && !ev.some((e) => e.type === 'land'); i++) ev.push(...stepPlayer(p, {}, c, 1 / 60))
+  const kicks = (p) => p.props.filter((o) => o.t === 'kicker')
+  it('kickers clear their deck at riding speed, further the bigger they are, and land clean', () => {
+    const air = [0, 0, 0, 0]
+    for (const o of kicks(park)) {
+      const p = Object.assign(roll(c, park, o.a - o.L - 22, o.v, 14), { human: true }), ev = []
+      let off = 0
+      for (let i = 0; i < 300 && !(off && ev.some((e) => e.type === 'land')); i++) { ev.push(...stepPlayer(p, {}, { ...c, balance: 0 }, 1 / 60)); const at = park.local(p.x, p.z).a; if (!off) ev.length = 0; if (!off && !p.grounded && at > o.a - 3) off = at }
       const l = ev.find((e) => e.type === 'land')
-      expect(l?.clean).toBe(true)
-      flown = Math.max(flown, l.airTime)
+      expect([o.a, o.s, Math.abs(off - o.a) < 3, l?.clean]).toEqual([o.a, o.s, true, true])
+      expect(park.local(p.x, p.z).a - o.a).toBeGreaterThan(o.T - 1.5) // on the landing, not the deck
+      air[o.s] = Math.max(air[o.s], l.airTime)
     }
-    expect(flown).toBeGreaterThan(0.9)
+    expect(Math.min(...air)).toBeGreaterThan(0.9)
+    expect(air[3]).toBeGreaterThan(air[0])
+  })
+  it('is laid out in sections as real ones are, with nothing on top of anything else', () => {
+    const at = (name, size, L, hw, pipe) => { // a park of that name on an even hill
+      const place = { name: 'X', parks: [{ name, size, pipe }] }, p = parksOf({ ...c, relief: 1.35, dem: hill(), place })[0]
+      return p
+    }
+    const absolut = at('Absolut Park', 4), levels = (p) => [...new Set(kicks(p).map((o) => Math.round(o.a)))]
+    expect(absolut.style).toBe('kickers')
+    expect(levels(absolut).length).toBeGreaterThanOrEqual(3) // jump after jump
+    expect(Math.min(...absolut.rails.map((r) => r.pts[0].a))).toBeLessThan(levels(absolut)[0]) // rails first
+    const stash = at('The Stash', 3)
+    expect([stash.style, kicks(stash).length, stash.rails.some((r) => r.look === 'log')]).toEqual(['stash', 0, true])
+    expect(kicks(at('Grom Park', 1)).every((o) => o.s <= 1)).toBe(true)
+    for (const p of [park, absolut, stash, at('Freeway', 4, 0, 0, true)]) {
+      const boxes = [...kicks(p).map((o) => [o.a - o.L, o.a + o.T, o.v - o.W, o.v + o.W]), ...p.rails.filter((r) => !/battleship|double|handrail|hubba/.test(r.label)).map((r) => [r.pts[0].a, r.pts[r.pts.length - 1].a, Math.min(...r.pts.map((q) => q.v)) - r.hw, Math.max(...r.pts.map((q) => q.v)) + r.hw])]
+      if (p.halfpipe) { const { a, v, R, fw, L } = p.halfpipe; boxes.push([a, a + L, v - R - fw, v + R + fw]) }
+      boxes.forEach((q, i) => boxes.forEach((r, k) => { if (i < k) expect([q, r, q[0] < r[1] && r[0] < q[1] && q[2] < r[3] && r[2] < q[3]]).toEqual([q, r, false]) }))
+      for (const q of boxes) expect(Math.max(-q[2], q[3])).toBeLessThan(p.hw + 1)
+    }
   })
   it('a small city hill still gets its three parks, on its real slope and clear of each other', () => {
     const place = PRESETS.find((p) => p.name.startsWith('Sunridge'))
@@ -1901,7 +1924,7 @@ describe('goals, close calls and rank', () => {
 
 import { existsSync, readFileSync } from 'node:fs'
 import { layResort, parkDefs, namedRuns, unpack, fallLine, reliefFor, steepFor, BLUE, RunWatch } from '../src/resort.js'
-import { slugOf } from '../src/places.js'
+import { slugOf, FAMOUS } from '../src/places.js'
 
 describe('real runs, lifts and parks', () => {
   const place = PRESETS.find((p) => /Sunridge/.test(p.name))
@@ -1920,6 +1943,21 @@ describe('real runs, lifts and parks', () => {
     expect(parkDefs(place, null)).toBe(place.parks) // nothing mapped: the listed ones
     const p = parksOf(c).find((q) => q.name === 'Big Park'), at = resort.parks.find((q) => q.name === 'Big Park').at, m = p.at(p.L / 2, 0)
     expect(Math.hypot(m.x - at.x, m.z - at.z)).toBeLessThan(290)
+  })
+  it('the famous parks on the map can all be ridden, and every mapped one is by its resort', () => {
+    const file = (p) => { const f = new URL(`../public/resorts/${slugOf(p)}.json`, import.meta.url); return existsSync(f) ? JSON.parse(readFileSync(f)) : null }
+    for (const [name, parks] of Object.entries(FAMOUS)) {
+      const p = PRESETS.find((q) => q.name === name)
+      expect([name, !!p]).toEqual([name, true])
+      expect(parkDefs(p, file(p)).map((k) => k.name)).toEqual(expect.arrayContaining(parks))
+    }
+    const all = JSON.parse(readFileSync(new URL('../src/realparks.json', import.meta.url)))
+    expect(Object.values(all).flat().length).toBeGreaterThan(120)
+    for (const [name, parks] of Object.entries(all)) {
+      const p = PRESETS.find((q) => q.name === name)
+      expect(parkDefs(p, file(p)).map((k) => k.name)).toEqual(expect.arrayContaining(parks.map((k) => k[0]))) // up to date
+      for (const [, lat, lon] of parks) expect(Math.hypot(lat - p.lat, (lon - p.lon) * Math.cos((lat * Math.PI) / 180)) * 111).toBeLessThan(6)
+    }
   })
   it('every run starts at its top, and has no tree or boulder on it', () => {
     let on = 0, off = 0

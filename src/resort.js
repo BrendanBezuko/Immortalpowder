@@ -1,4 +1,5 @@
 import { demHeight, lonLatToTile } from './dem.js'
+import { FAMOUS } from './places.js'
 
 // A resort's real runs, lifts and terrain parks, from OpenStreetMap (downloaded by scripts/fetch-resorts.mjs). Runs are
 // cut through the trees, clear of boulders and rock, and the easier ones are groomed. Pure, so it can be tested.
@@ -36,10 +37,16 @@ export function namedRuns(data) {
 // Terrain parks: where the map has them, each lies there under its own name. A place whose parks nobody has mapped keeps
 // the ones listed for it. Pieces with one name are
 // one park, unless they are well apart. Listed ones that nobody has mapped fill up the number.
+// mapped as snow parks, but not what anyone would call a terrain park: race and cross courses, adventure trails, plain runs
+const NOT_PARK = /cross|\bx\b|rider x|slalom|bosses|\bsaut\b|ballet|speed|movie|aventure|adventure|glade|fun ?ride|fun ?slope|natural canyon|powder bowl|^\d+$|^(sissy schuss|curé deslauriers|promenade|alpine|dernier cri bas|mitik)$/i
+const plain = (s) => s.toLowerCase().replace(/terrain|snow ?park|park|pipe|[^\p{L}\d]/gu, '')
+const alike = (a, b) => { const p = plain(a), q = plain(b); return /pipe/i.test(a) === /pipe/i.test(b) && (p === q || (p.length > 3 && q.includes(p)) || (q.length > 3 && p.includes(q))) }
+const sameName = (a, b) => alike(a, b) || (/^freeway/i.test(a) && /^freeway/i.test(b))
 export function parkDefs(place, data) {
   const listed = place?.parks || []
   const by = new Map()
   for (const k of data?.parks || []) {
+    if (NOT_PARK.test(k.n)) continue
     const e = extent(unpack(k.p)), first = k.n || listed[by.size]?.name || 'Terrain park'
     let name = first
     for (let i = 2; by.has(name) && Math.hypot(by.get(name).at.x - e.x, by.get(name).at.z - e.z) > 90 + (by.get(name).at.size + e.size) / 2; i++) name = `${first} ${i}`
@@ -48,12 +55,18 @@ export function parkDefs(place, data) {
   }
   const real = [...by.values()].sort((a, b) => b.at.size - a.at.size).slice(0, 4).map((k) => ({
     name: k.name, at: { x: k.at.x, z: k.at.z },
-    size: k.at.size > 520 ? 4 : k.at.size > 320 ? 3 : k.at.size > 170 ? 2 : 1,
+    size: k.at.size > 520 ? 4 : k.at.size > 320 || /super ?pipe/i.test(k.name) ? 3 : k.at.size > 170 ? 2 : 1,
     pipe: /pipe/i.test(k.name),
   }))
   if (!real.length) return listed
+  // one we know of already is at least as big as we have it down for, however little of it was drawn on the map
+  for (const r of real) {
+    const l = listed.find((p) => sameName(p.name, r.name))
+    if (l) Object.assign(r, { size: Math.max(r.size, l.size), pipe: r.pipe || l.pipe })
+  }
   if (listed.some((p) => p.pipe) && !real.some((p) => p.pipe)) real[0].pipe = true
-  return [...real, ...listed.filter((p) => !real.some((q) => q.name === p.name)).slice(0, Math.max(0, listed.length - real.length))]
+  const more = listed.filter((p) => !real.some((q) => sameName(q.name, p.name))), known = FAMOUS[place?.name] || []
+  return [...real, ...more.filter((p, i) => known.includes(p.name) || i < listed.length - real.length)]
 }
 
 // The resort on a loaded mountain. World metres: +x east, +z south, origin at the pick.

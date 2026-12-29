@@ -91,5 +91,16 @@ export function placeNear(lat, lon, km = 4) {
   return best
 }
 
+// The best known terrain parks, marked by name on the world map. By place, as its park is called there (see parkDefs).
+export const FAMOUS = {
+  'Sunridge Ski Area, Edmonton': ['Big Park'],
+  'Park City, USA': ['3 Kings'], 'Breckenridge, USA': ['Freeway Terrain Park & Pipe', 'Park Lane'], 'Copper Mountain, USA': ['Woodward Copper'], 'Keystone, USA': ['Area 51'],
+  'Aspen Buttermilk, USA': ['Buttermilk park'], 'Winter Park, USA': ['Railyard'], 'Whistler Blackcomb, Canada': ['Blackcomb park'], 'Mammoth, USA': ['Main Park', 'South Park'], 'Bear Mountain, USA': ['Bear Mountain park'],
+  'Killington, USA': ['The Stash'], 'Mount Snow, USA': ['Carinthia'],
+  'Laax, Switzerland': ['Snowpark Curnius', 'Superpipe'], 'Mayrhofen, Austria': ['Vans Penken Park'], 'Stubai Glacier, Austria': ['Stubai Zoo'], 'Flachauwinkl, Austria': ['Absolut Park'],
+  'Avoriaz, France': ['The Stash'], 'Les Deux Alpes, France': ['Freestyle Land'], 'Livigno, Italy': ['Snowpark'], 'Grandvalira, Andorra': ['Snowpark El Tarter'], 'Hakuba 47': ['Hakuba 47 park'],
+  'Cardrona, New Zealand': ['Cardrona park'], 'Perisher, Australia': ['Slopestyle Park'],
+}
+
 // The file name of a place's real runs, lifts and parks in public/resorts (see scripts/fetch-resorts.mjs).
 export const slugOf = (p) => p.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
