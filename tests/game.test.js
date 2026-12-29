@@ -2081,7 +2081,8 @@ import { Goals, GOALS, rankOf } from '../src/goals.js'
 import { keysFor, stickFor, modeOf } from '../src/keyhelp.js'
 import { stuckTick, wayOut, STUCK_AFTER } from '../src/escape.js'
 import { BOARD_SHAPES, boardGeo } from '../src/models.js'
-import { bootGeometry, bindingGeometry, gloveGeometry } from '../src/gear.js'
+import { bootGeometry, bindingGeometry, gloveGeometry, FOOTBED } from '../src/gear.js'
+import { boardGeo, makeBoard } from '../src/models.js'
 
 describe('getting out of a terrain trap', () => {
   const c = { ...DEFAULTS, features: 0, pillows: 0, park: 0 }
@@ -3049,7 +3050,7 @@ describe('how the board sits', () => {
     expect(at('crud', { roll: 0.4 })).toEqual(at('crud', { roll: -0.4 }))
   })
   it('never lets the snow close over the whole board, however far it sinks, and sinks into no rock', () => {
-    for (const k in SEATS) expect(at(k, { sink: 0.6, roll: 0.3 }).cover).toBeLessThanOrEqual(0.03)
+    for (const k in SEATS) expect(at(k, { sink: 0.6, roll: 0.3 }).cover).toBeLessThan(0.05) // the deck is 0.03 up, its tips 0.09
     expect(at('powder', { sink: 0.5, bare: 0 }).deep).toBe(0)
   })
 })
@@ -3074,5 +3075,29 @@ describe('wake on water', () => {
     const top = (age) => { let b = 0, at = 0; for (let r = 0; r < 9; r += 0.02) { const h = ringAt(r, age, 1).h; if (h > b) { b = h; at = r } } return { b, at } }
     expect(top(2).at).toBeGreaterThan(top(1).at + 1)
     expect(top(2).b).toBeLessThan(top(1).b * 0.6)
+  })
+})
+
+describe('boots and bindings', () => {
+  const pts = (g, keep) => { const p = g.attributes.position, out = []; for (let i = 0; i < p.count; i++) if (keep(p.getX(i), p.getY(i), p.getZ(i))) out.push([p.getX(i), p.getY(i), p.getZ(i)]); return out }
+  const wide = (l) => Math.max(...l.map((q) => q[2])) - Math.min(...l.map((q) => q[2]))
+  it('the boot is broader over the toes than at the heel, and flat on top where the laces run', () => {
+    const boot = bootGeometry()
+    expect(wide(pts(boot, (x, y) => x > 0.08 && x < 0.13 && y < 0.1))).toBeGreaterThan(wide(pts(boot, (x, y) => x < -0.07 && y < 0.03)) + 0.008)
+    const top = (z) => Math.max(...pts(boot, (x, y, zz) => x > 0.05 && x < 0.075 && Math.abs(Math.abs(zz) - z) < 0.006).map((q) => q[1]))
+    expect(top(0) - top(0.034)).toBeLessThan(0.012)
+  })
+  it('the boot stands on the board: under 5 mm of binding between sole and topsheet', () => {
+    expect(FOOTBED).toBeLessThan(0.005)
+    const b = makeBoard().userData.bindings[0]
+    const deck = Math.max(...pts(boardGeo('twin'), (x, y, z) => Math.abs(x) < 0.05 && Math.abs(z - b.position.z) < 0.04).map((q) => q[1]))
+    expect(Math.abs(b.position.y - deck)).toBeLessThan(0.003)
+  })
+  it('the topsheet faces up and the base faces down', () => {
+    const g = boardGeo('twin'), p = g.attributes.position, n = g.attributes.normal
+    let top = 0, base = 0
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) < 0.3 && Math.abs(p.getX(i)) < 0.06) p.getY(i) > 0 ? (top += n.getY(i)) : (base += n.getY(i))
+    expect(top).toBeGreaterThan(5)
+    expect(base).toBeLessThan(-5)
   })
 })

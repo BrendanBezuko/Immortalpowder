@@ -101,118 +101,153 @@ function solid(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   return g
 }
 const box = (w, h, d, c, ...at) => solid(new THREE.BoxGeometry(w, h, d), c, ...at)
-const rod = (r, h, c, ...at) => solid(new THREE.CylinderGeometry(r, r, h, 12), c, ...at)
 
 // ---------- the boot ----------
-const SHELL = [0.085, 0.09, 0.1], PANEL = [0.2, 0.21, 0.23], RUBBER = [0.025, 0.025, 0.028], MID = [0.82, 0.82, 0.8], LACE = [0.72, 0.72, 0.7], METAL = [0.62, 0.64, 0.67]
-// the middle of the boot from the toe back to the heel and up the leg: [x, y, across (top to bottom), side]
+const PAD = [0.028, 0.028, 0.031], SHELL = [0.02, 0.02, 0.022], PANEL = [0.034, 0.034, 0.037], RUBBER = [0.01, 0.01, 0.011], METAL = [0.3, 0.31, 0.33]
+// the middle of the boot from the toe back to the heel and up the leg: [x, y, across (top to bottom), side]. Broad and
+// blunt over the toes, narrowest at the arch, as a snowboard boot is.
 const SPINE = [
-  [0.158, 0.05, 0.02, 0.03], [0.142, 0.056, 0.04, 0.047], [0.11, 0.062, 0.05, 0.056], [0.06, 0.068, 0.056, 0.058], [0.01, 0.08, 0.066, 0.057],
-  [-0.035, 0.1, 0.078, 0.056], [-0.062, 0.14, 0.076, 0.055], [-0.066, 0.18, 0.066, 0.055], [-0.064, 0.225, 0.063, 0.057], [-0.062, 0.262, 0.066, 0.061], [-0.061, 0.278, 0.06, 0.056],
+  [0.166, 0.046, 0.016, 0.034], [0.152, 0.052, 0.036, 0.055], [0.118, 0.06, 0.05, 0.066], [0.066, 0.068, 0.058, 0.065], [0.012, 0.082, 0.068, 0.059],
+  [-0.035, 0.102, 0.078, 0.055], [-0.062, 0.14, 0.076, 0.055], [-0.066, 0.18, 0.068, 0.056], [-0.064, 0.225, 0.065, 0.058], [-0.062, 0.262, 0.067, 0.062], [-0.061, 0.28, 0.064, 0.06],
 ]
 const lerp = (a, b, k) => a + (b - a) * k
+const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+const curve = (a, b, c, d, f) => b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))) // smooth through b and c
 // The boot's section k of the way along its spine (whole numbers are the sections above): its middle, the axis that
 // points under the foot and then behind the leg, and its two radii.
 function section(k) {
-  const i = Math.min(SPINE.length - 2, Math.max(0, Math.floor(k))), f = k - i, a = SPINE[i], b = SPINE[i + 1]
-  const p = SPINE[Math.max(0, i - 1)], n = SPINE[Math.min(SPINE.length - 1, i + 2)], tx = n[0] - p[0], ty = n[1] - p[1], l = Math.hypot(tx, ty)
-  return { x: lerp(a[0], b[0], f), y: lerp(a[1], b[1], f), ax: -ty / l, ay: tx / l, ra: lerp(a[2], b[2], f), rs: lerp(a[3], b[3], f) }
+  const L = SPINE.length - 1, i = Math.min(L - 1, Math.max(0, Math.floor(k))), f = k - i
+  const a = SPINE[Math.max(0, i - 1)], b = SPINE[i], c = SPINE[i + 1], d = SPINE[Math.min(L, i + 2)], at = (j, u = f) => curve(a[j], b[j], c[j], d[j], u)
+  const tx = at(0, f + 0.05) - at(0, f - 0.05), ty = at(1, f + 0.05) - at(1, f - 0.05), l = Math.hypot(tx, ty)
+  return { x: at(0), y: at(1), ax: -ty / l, ay: tx / l, ra: at(2), rs: at(3) }
 }
-// a point on the boot's skin at section k, `an` round it from the top of the foot (the front of the leg), `out` metres proud
+// A point on the boot's skin at section k, `an` round it from the top of the foot (the front of the leg), `out` metres
+// proud. The top, where the laces run, is a flat broad panel with rounded shoulders; the back of it is rounder.
 function skin(k, an, out = 0) {
-  const q = section(k), c = Math.cos(an)
-  return [q.x - q.ax * c * (q.ra + out), q.y - q.ay * c * (q.ra + out), Math.sin(an) * (q.rs + out)]
+  const q = section(k), c = Math.cos(an), s = Math.sin(an), top = c > 0, foot = 1 - ease(3.6, 6, k)
+  const ra = top ? q.ra * (1 - 0.2 * foot) : q.ra, n = top ? lerp(3, 3.8, foot) : 2.5
+  const m = Math.pow(Math.pow(Math.abs(c), n) + Math.pow(Math.abs(s), n), -1 / n), u = c * m, v = s * m
+  const nu = (Math.sign(u) * Math.pow(Math.abs(u), n - 1)) / ra, nv = (Math.sign(v) * Math.pow(Math.abs(v), n - 1)) / q.rs, l = Math.hypot(nu, nv)
+  const a = u * ra + (nu / l) * out
+  return [q.x - q.ax * a, q.y - q.ay * a, v * q.rs + (nv / l) * out]
 }
-const front = (k, out = 0, z = 0) => { const q = skin(k, 0, out); return [q[0], q[1], z] }
-// A freestyle team boot with speed laces: a clean dark upper with a rubber rand round toe and heel, thin cords run
-// through webbing guides in two zones, and the two pull handles tucked in at the sides of the cuff.
-export function bootGeometry(accent = [0.8, 0.16, 0.1]) {
-  const parts = [], CORD = [0.3, 0.31, 0.33], WEB = [0.16, 0.165, 0.18]
-  parts.push(sweep(SPINE.map(([x, y, a, s]) => ({ p: [x, y, 0], r: [a, s], sq: 2.5 })), {
-    sides: 26, shape: (an, i) => (i < 6 && Math.cos(an) > 0.2 ? 0.78 : 1), // the across axis points down under the foot
-    color: (q) => (q.y < 0.062 && (q.x > 0.1 || q.x < -0.09) ? RUBBER // the rand
-      : q.x < -0.1 && q.y < 0.17 ? PANEL // heel counter
-      : Math.abs(q.z) < 0.012 && q.x < -0.1 && q.y > 0.17 ? WEB // the backstay
-      : q.y > 0.296 ? PANEL : Math.abs(q.z) > 0.043 && q.y > 0.1 && q.y < 0.2 && q.x > -0.1 ? PANEL : SHELL),
-  }))
-  // the sole: a lugged rubber outsole with a midsole over it, rockered at toe and heel
+// the point of the lace panel at section k, z metres off its middle line
+function front(k, out, z) {
+  let lo = 0, hi = 1.3
+  for (let i = 0; i < 14; i++) { const an = (lo + hi) / 2; if (skin(k, an)[2] < Math.abs(z)) lo = an; else hi = an }
+  const q = skin(k, lo, out)
+  return [q[0], q[1], z]
+}
+// the skin of the boot from section k0 to k1, closed at the toe
+function upper(k0, k1, rings, sides, color) {
+  const pos = [], col = [], uvs = [], idx = [], row = sides + 1
+  for (let i = 0; i <= rings; i++) for (let j = 0; j <= sides; j++) {
+    const k = lerp(k0, k1, i / rings), an = (j / sides) * Math.PI * 2, p = skin(k, an)
+    pos.push(...p); col.push(...color(p, k, Math.min(an, Math.PI * 2 - an))); uvs.push((j / sides) * 3, (i / rings) * 3)
+  }
+  for (let i = 0; i < rings; i++) for (let j = 0; j < sides; j++) { const o = i * row + j; idx.push(o, o + row, o + 1, o + 1, o + row, o + row + 1) }
+  const o = pos.length / 3, q = section(k0)
+  pos.push(q.x + 0.004, q.y, 0); col.push(...RUBBER); uvs.push(0, 0)
+  for (let j = 0; j < sides; j++) idx.push(o, j, j + 1)
+  return finish(pos, col, uvs, idx)
+}
+// A freestyle boot, black all over: a broad toe with a rubber rand, a flat lace panel up the front with thin cords through
+// webbing guides in two zones, and the two pull handles tucked in at the sides of the cuff.
+export function bootGeometry(accent = [0.6, 0.06, 0.04]) {
+  const parts = [], CORD = [0.13, 0.135, 0.145], WEB = [0.055, 0.056, 0.06]
+  parts.push(upper(0, 10, 60, 40, (p, k, an) => (p[1] < 0.056 && (k < 2 || p[0] < -0.08) ? RUBBER // the rand
+    : k < 1.7 ? PANEL // toe cap
+    : p[0] < -0.1 && p[1] < 0.16 ? PANEL // heel counter
+    : an > 2.9 && k > 6 ? WEB // the backstay
+    : SHELL)))
+  // the sole: a thin lugged outsole with a midsole over it, as broad at the toes as the boot
   const sole = (y0, y1, grow, c) => {
     const path = []
-    for (let i = 0; i <= 12; i++) {
-      const u = i / 12, x = lerp(-0.146, 0.164, u), end = Math.pow(Math.abs(u * 2 - 1), 3)
-      path.push({ p: [x, (y0 + y1) / 2 + end * 0.002, 0], r: [(y1 - y0) / 2, (0.058 + grow) * Math.sqrt(Math.max(0.04, 1 - Math.pow(Math.abs(u * 2 - 1), 3.2))) * (u < 0.5 ? 0.93 : 1)], c, sq: 4 })
+    for (let i = 0; i <= 22; i++) {
+      const u = i / 22, x = lerp(-0.148, 0.172, u), end = Math.pow(Math.abs(u * 2 - 1), 4)
+      const wide = lerp(0.054, 0.068, ease(0.3, 0.75, u)) + grow
+      path.push({ p: [x, (y0 + y1) / 2 + end * 0.003, 0], r: [(y1 - y0) / 2, wide * Math.sqrt(Math.max(0.05, 1 - Math.pow(Math.abs(u * 2 - 1), 4.5)))], c, sq: 5 })
     }
-    return sweep(path, { sides: 12 })
+    return sweep(path, { sides: 16 })
   }
-  parts.push(sole(0, 0.024, 0.004, RUBBER), sole(0.022, 0.038, 0.002, [0.13, 0.13, 0.14]))
-  // the tongue, standing a little proud up the front
-  parts.push(plate((s, t) => { const k = 2.6 + t * 7.2, w = 0.021 + 0.006 * t; return front(k, 0.004 - 0.004 * Math.pow(Math.abs(s * 2 - 1), 2), (s - 0.5) * 2 * w) }, { nu: 4, nv: 14, thick: 0.007, color: PANEL }))
-  // cords crossing between webbing guides: the lower zone over the foot, the upper zone up the shin
-  const eye = (k, side) => V(...front(k, 0.0045, side * (0.025 + 0.004 * (k / 9))))
-  for (let i = 0; i < 8; i++) {
-    const k = 2.8 + i * 0.8 + (i > 3 ? 0.25 : 0)
+  parts.push(sole(0, 0.016, 0.001, RUBBER), sole(0.015, 0.03, 0, [0.05, 0.05, 0.054]))
+  // the lace panel: a flat tongue lying on the front, edged by the two stays the guides are sewn to
+  const strip = (z0, z1, out, thick, c) => plate((s, t) => front(2.35 + t * 7.2, out, lerp(z0, z1, s)), { nu: 3, nv: 30, thick, color: c })
+  parts.push(strip(-0.024, 0.024, 0.001, 0.003, PANEL), strip(-0.034, -0.024, 0.002, 0.004, WEB), strip(0.024, 0.034, 0.002, 0.004, WEB))
+  // cords crossing between the guides: the lower zone over the foot, the upper zone up the shin
+  const ROWS = [2.6, 3.15, 3.7, 4.25, 6.3, 7, 7.7, 8.4], eye = (k, side) => V(...front(k, 0.0055, side * 0.027))
+  ROWS.forEach((k, i) => {
     for (const side of [-1, 1]) {
-      const a = eye(k, side), e = a.clone()
-      parts.push(box(0.013, 0.004, 0.011, WEB, e.x, e.y + 0.001, e.z + side * 0.004))
+      const a = eye(k, side), tilt = front(k + 0.1, 0, 0), t0 = front(k - 0.1, 0, 0)
+      parts.push(box(0.009, 0.0035, 0.008, [0.12, 0.122, 0.13], a.x, a.y, a.z, 0, 0, Math.atan2(tilt[1] - t0[1], tilt[0] - t0[0])))
       if (i === 3 || i === 7) continue
-      const b = eye(k + 0.8, -side), mid = a.clone().add(b).multiplyScalar(0.5), d = b.clone().sub(a), l = d.length()
-      const g = solid(new THREE.CylinderGeometry(0.0017, 0.0017, l, 5), CORD)
+      const b = eye(ROWS[i + 1], -side), mid = a.clone().add(b).multiplyScalar(0.5), d = b.clone().sub(a), l = d.length()
+      const g = solid(new THREE.CylinderGeometry(0.0016, 0.0016, l, 5), CORD)
       g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize()))
-      g.translate(mid.x, mid.y + 0.002, mid.z)
+      g.translate(mid.x, mid.y, mid.z)
       parts.push(g)
     }
+  })
+  // the two handles, one for each zone, parked in their pockets beside the cuff
+  for (const [side, c] of [[1, accent], [-1, [0.2, 0.2, 0.21]]]) {
+    const q = skin(8.7, side * 1.15, 0.004)
+    parts.push(solid(new THREE.CapsuleGeometry(0.0045, 0.024, 3, 8), c, q[0], q[1], q[2], 0, 0, 0.1))
   }
-  // the lace locks and the two handles: one for each zone, parked in their pockets beside the cuff
-  for (const [side, c] of [[1, accent], [-1, [0.55, 0.56, 0.58]]]) {
-    const q = skin(8.7, side * 1.0, 0.006), lock = skin(8.9, side * 0.5, 0.005)
-    parts.push(box(0.012, 0.016, 0.012, [0.2, 0.2, 0.22], lock[0], lock[1], lock[2]))
-    parts.push(solid(new THREE.CapsuleGeometry(0.005, 0.026, 3, 8), c, q[0], q[1], q[2], 0, 0, 0.15), box(0.004, 0.02, 0.004, CORD, q[0] + 0.004, q[1] + 0.018, q[2] * 0.97))
-  }
-  // the padded collar, a strap across the shin, and the loop to pull the boot on by
-  const cuff = SPINE[9]
-  parts.push(sweep([[-0.006, 0.0], [0.004, 0.006], [0.014, 0.0]].map(([dy, r]) => ({ p: [cuff[0] + 0.002, cuff[1] + 0.006 + dy, 0], r: [cuff[2] + r, cuff[3] + r], c: WEB })), { sides: 22, caps: false }))
-  parts.push(plate((u, t) => skin(7.6 + t * 0.55, (u - 0.5) * 2.9, 0.004), { nu: 14, nv: 2, thick: 0.004, color: WEB }))
-  parts.push(solid(new THREE.TorusGeometry(0.014, 0.0035, 5, 10, Math.PI), WEB, -0.13, 0.256, 0, 0, Math.PI / 2, 0))
+  // a strap across the shin, the padded collar, the liner going down inside it, and the loop to pull the boot on by
+  parts.push(plate((u, t) => skin(8.75 + t * 0.6, (u - 0.5) * 3, 0.003), { nu: 26, nv: 2, thick: 0.004, color: WEB }))
+  const c = SPINE[10], ring = (list, col, caps) => sweep(list.map(([dy, r]) => ({ p: [c[0], c[1] + dy, 0], r: [c[2] + r, c[3] + r], c: col, sq: 2.4 })), { sides: 28, caps })
+  parts.push(ring([[-0.006, 0], [0.002, 0.004], [0.01, 0.003], [0.014, -0.003]], WEB, false))
+  parts.push(plate((u, t) => { const an = u * Math.PI * 2, r = -0.005 - 0.006 * t; return [c[0] + Math.cos(an) * (c[2] + r), c[1] + lerp(0.015, -0.035, t), Math.sin(an) * (c[3] + r)] }, { nu: 28, nv: 3, thick: 0.018, color: PAD }))
+  parts.push(ring([[-0.04, -0.012], [-0.034, -0.012]], [0.006, 0.006, 0.007], true))
+  parts.push(solid(new THREE.TorusGeometry(0.013, 0.003, 5, 10, Math.PI), WEB, -0.127, 0.272, 0, 0, Math.PI / 2, 0))
   return mergeGeometries(parts)
 }
 
 // ---------- the binding ----------
-const FRAME = [0.035, 0.036, 0.04], PAD = [0.07, 0.072, 0.078], ALU = [0.5, 0.52, 0.55], RIB = [0.12, 0.125, 0.135]
-// A strap binding for the boot above, kept clean and simple like a good toy of one: a flat black tray, an aluminium heel
-// cup, a low plain highback, a wide webbed ankle strap, a cap strap over the toes, metal ratchets.
-export function bindingGeometry(accent = [0.62, 0.63, 0.65]) {
-  const parts = []
-  // base: the tray the boot stands in, the disc that bolts it to the board, bushings and a ramp under the toes
-  parts.push(box(0.2, 0.011, 0.13, FRAME, -0.012, 0.0055, 0), rod(0.05, 0.004, [0.16, 0.16, 0.18], 0, 0.0125, 0))
-  for (const [x, z] of [[0.02, 0.02], [-0.02, 0.02], [0.02, -0.02], [-0.02, -0.02]]) parts.push(rod(0.0055, 0.006, ALU, x, 0.0135, z))
-  parts.push(box(0.075, 0.006, 0.112, PAD, 0.118, 0.008, 0), box(0.06, 0.006, 0.112, PAD, -0.085, 0.008, 0))
-  // side rails, low at the toes and rising to carry the heel cup
-  for (const s of [-1, 1]) parts.push(plate((u, t) => [lerp(0.085, -0.125, u), 0.006 + t * lerp(0.022, 0.075, Math.pow(u, 1.6)), s * (0.066 + 0.003 * u)], { nu: 10, nv: 3, thick: 0.006, color: FRAME }))
-  // the heel cup: one band of aluminium round the back of the boot
-  parts.push(plate((u, t) => { const an = (u - 0.5) * Math.PI * 1.08; return [-0.094 - Math.cos(an) * 0.076, 0.05 + t * 0.026 + 0.014 * Math.cos(an), Math.sin(an) * 0.07] }, { nu: 18, nv: 2, thick: 0.007, color: ALU }))
-  // the highback: low and plain, one clean moulded piece cupping the heel of the boot
-  parts.push(plate((u, t) => {
-    const wide = lerp(1.2, 0.85, t), an = Math.PI + (u - 0.5) * 2 * wide, q = skin(5.7 + t * 1.7, an, 0.011)
-    return [q[0], q[1] - (t > 0.6 ? Math.pow(Math.abs(u * 2 - 1), 2.2) * (t - 0.6) * 0.12 : 0), q[2]]
-  }, { nu: 22, nv: 8, thick: 0.008, color: FRAME }))
-  // straps: webbing over padding, down both sides to the rails
-  const strap = (k, wide, reach, lattice) => plate((u, t) => {
-    const q = skin(k + (t - 0.5) * wide, (u - 0.5) * 2 * reach, 0.012)
-    return [q[0], Math.max(0.026, q[1]), q[2]]
-  }, { nu: 44, nv: 10, thick: 0.011, color: (s, t) => {
-    const a = Math.abs(s - 0.5)
-    if (a > 0.36) return FRAME // the plain ends that go to the ratchets
-    const x = s * lattice, d = Math.min(Math.abs(((x + t * 2) % 1) - 0.5), Math.abs(((x - t * 2 + 8) % 1) - 0.5))
-    return t < 0.12 || t > 0.88 || d > 0.36 ? RIB : PAD
-  } })
-  parts.push(strap(4.5, 1.35, 1.95, 11), strap(1.65, 1.0, 1.8, 9))
-  // a ratchet on the outside of each, the ladder it climbs, and the mount on the inside
-  for (const k of [4.5, 1.65]) {
-    const a = skin(k, 1.3, 0.022), b = skin(k, 1.75, 0.018), m = skin(k, -1.5, 0.018)
-    parts.push(box(0.032, 0.03, 0.012, ALU, a[0], a[1], a[2], 0.35), box(0.02, 0.012, 0.016, accent, a[0], a[1] + 0.012, a[2] + 0.002, 0.35))
-    parts.push(box(0.012, 0.05, 0.005, [0.2, 0.2, 0.22], b[0], b[1] - 0.012, b[2], 0.1), box(0.016, 0.03, 0.006, [0.2, 0.2, 0.22], m[0], m[1], m[2], -0.2))
+const WHITE = [0.8, 0.81, 0.83], SHADE = [0.55, 0.56, 0.585], DARK = [0.06, 0.062, 0.067]
+export const FOOTBED = 0.0045 // metres of binding under the sole: next to nothing, the boot stands flat on the board
+// A modern strap binding, white: a thin plate, one low moulded piece that runs along both sides and round the heel, a tall
+// highback that follows the leg, a broad ankle strap and a cap strap over the toes, dark ratchets.
+export function bindingGeometry() {
+  const parts = [], over = [] // over: what goes round the boot, which stands on the footbed
+  // the plate, rounded at the heel, and the thin foam the boot stands on
+  const bed = (x0, x1, w, y0, y1, c) => plate((u, t) => { const x = lerp(x0, x1, t); return [x, (y0 + y1) / 2, (u - 0.5) * 2 * w * Math.sqrt(Math.max(0.12, 1 - Math.pow(ease(x0 + 0.06, x0, x), 2)))] }, { nu: 2, nv: 16, thick: y1 - y0, color: c })
+  parts.push(bed(-0.15, 0.095, 0.067, 0, 0.0032, WHITE), bed(-0.142, 0.132, 0.06, 0.0002, FOOTBED, PAD))
+  // sides and heel cup in one: x from the ball of the foot, round behind the heel, and back
+  const X0 = 0.088, XC = -0.086, W = 0.0685, RUN = X0 - XC, ARC = Math.PI * W, ALL = RUN * 2 + ARC
+  const rail = (u) => { // [x, z, how far back: 0 at the toes, 1 behind the heel]
+    const d = u * ALL
+    if (d < RUN) return [X0 - d, -W, (d / RUN) * 0.75]
+    if (d > RUN + ARC) return [X0 - (ALL - d), W, ((ALL - d) / RUN) * 0.75]
+    const an = ((d - RUN) / ARC) * Math.PI
+    return [XC - Math.sin(an) * W, -Math.cos(an) * W, 0.75 + 0.25 * Math.sin(an)]
   }
-  return mergeGeometries(parts)
+  parts.push(plate((u, t) => { const [x, z, b] = rail(u); return [x, t * lerp(0.009, 0.05, ease(0.1, 0.95, b)), z] }, { nu: 72, nv: 3, thick: 0.0045, color: WHITE }))
+  // the highback: a smooth shield up the back of the leg, waisted at the ankle and round at the top, leaning a little forward
+  const back = (u, t, out = 0) => {
+    const e = Math.abs(u * 2 - 1), half = lerp(1.2, 0.86, ease(0, 0.45, t)) + 0.14 * ease(0.5, 0.85, t), an = (u - 0.5) * 2 * half
+    const y = lerp(0.03, 0.24, t) - 0.045 * Math.pow(e, 2.6) * ease(0.45, 1, t), cx = -0.07, rx = lerp(0.084, 0.069, ease(0.02, 0.24, y)) + out
+    return [cx - Math.cos(an) * rx, y, Math.sin(an) * (0.0675 + out)]
+  }
+  over.push(plate((u, t) => back(u, t), { nu: 30, nv: 22, thick: 0.0045, color: WHITE }))
+  over.push(plate((u, t) => back(lerp(0.12, 0.88, u), lerp(0.55, 0.97, t), -0.0035), { nu: 20, nv: 10, thick: 0.003, color: PAD })) // padding where the leg leans on it
+  // two slots moulded into it, and the block on the spine that sets how far it leans
+  for (const s of [-1, 1]) over.push(plate((u, t) => back(0.5 + s * lerp(0.07, 0.07 + 0.17 * Math.sin(Math.PI * (0.12 + 0.76 * t)), u), lerp(0.4, 0.82, t), 0.0022), { nu: 5, nv: 14, thick: 0.001, color: DARK }))
+  over.push(plate((u, t) => back(lerp(0.455, 0.545, u), lerp(0.2, 0.34, t), 0.0045), { nu: 4, nv: 3, thick: 0.007, color: DARK }))
+  // straps: a white moulded face over dark padding, broad on top and narrowing to where they join the sides
+  const strap = (k, wide, reach, inset, out, thick, c) => plate((u, t) => {
+    const a = Math.abs(u * 2 - 1), q = skin(k + (t - 0.5) * (wide - inset) * (1 - 0.5 * ease(0.35, 0.95, a)), (u - 0.5) * 2 * reach, out)
+    const j = ease(0.74, 1, a) // and down on to the rail at each end
+    return [q[0] - 0.012 * j, lerp(Math.max(0.014, q[1]), 0.012, j), lerp(q[2], Math.sign(q[2]) * (W + out - 0.004), j)]
+  }, { nu: 44, nv: 6, thick, color: c })
+  for (const [k, wide, reach] of [[4.75, 1.3, 1.95], [1.75, 0.85, 1.8]]) {
+    over.push(strap(k, wide, reach, 0, 0.0045, 0.005, PAD), strap(k, wide, reach, wide * 0.24, 0.0085, 0.003, WHITE), strap(k, wide, reach * 0.55, wide * 0.8, 0.0105, 0.0015, SHADE))
+    // the ratchet on the outside, with its lever
+    const a = skin(k, 1.4, 0.014)
+    over.push(box(0.026, 0.026, 0.008, DARK, a[0], a[1], a[2], 0.2), box(0.014, 0.02, 0.006, METAL, a[0], a[1] + 0.006, a[2] + 0.005, 0.35))
+  }
+  for (const g of over) g.translate(0, FOOTBED, 0)
+  return mergeGeometries([...parts, ...over])
 }
 
 // ---------- the glove ----------

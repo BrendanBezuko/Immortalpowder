@@ -382,3 +382,10 @@ Measured skimming a lake: wake 0.6 ms of CPU a frame (p95 0.9); frame time the s
 **Alternatives:** Bending the lake's own surface (its triangles are too coarse, and streams have another mesh); a simulated height
 field (a render pass each frame for something seen for seconds).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Boots and bindings rebuilt, and the board turned right side out
+**Decision:** White moulded bindings (thin plate, side rails and heel cup in one piece, tall shaped highback) and black boots, all
+built from one formula for the boot's skin (`skin` in gear.js), so laces and straps lie on it. The board's top face was wound inside
+out: what showed was the inside of its base, 28 mm too low, which is why everything strapped to it seemed to float. Fixed in
+`boardGeometry`; snow cover per kind in `seat.js` was set again to match.
+**Decided by:** Owner (look), approach by Claude.

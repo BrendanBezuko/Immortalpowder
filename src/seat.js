@@ -7,14 +7,14 @@
 //  cover: the most of the board the snow washes over, m: below that it lies in a trench with the deck still showing
 //  rattle: how it shakes at speed, 0..1     dark: how plain its shadow is
 export const SEATS = {
-  powder:  { bury: 0.03, dig: 0.07, hold: 0.25, tilt: 0.09,  ragged: 0.05,  berm: 0.045, lump: 0.25, dust: 0.42, rattle: 0,    dark: 0.35, cover: 0.022 },
-  crud:    { bury: 0.02, dig: 0.05,  hold: 0.45, tilt: 0.05,  ragged: 0.055, berm: 0.04,  lump: 0.8,  dust: 0.36, rattle: 0.55, dark: 0.45, cover: 0.013 },
-  slush:   { bury: 0.02, dig: 0.05,  hold: 0.45, tilt: 0.035, ragged: 0.022, berm: 0.035, lump: 0.4,  dust: 0.3,  rattle: 0.1,  dark: 0.5, cover: 0.01 },
-  crust:   { bury: 0.017, dig: 0.045, hold: 0.55, tilt: 0.02,  ragged: 0.03,  berm: 0.03,  lump: 1,    dust: 0.2,  rattle: 0.8,  dark: 0.55, cover: 0.006 },
-  groomed: { bury: 0.009, dig: 0.024, hold: 0.8,  tilt: 0.008, ragged: 0.008, berm: 0.01,  lump: 0.1,  dust: 0.16, rattle: 0.08, dark: 0.75, cover: 0.004 },
-  packed:  { bury: 0.007, dig: 0.018, hold: 0.88, tilt: 0.005, ragged: 0.008, berm: 0.008, lump: 0.2,  dust: 0.12, rattle: 0.2,  dark: 0.8, cover: 0.002 },
-  thin:    { bury: 0.006, dig: 0.01,  hold: 0.9,  tilt: 0,     ragged: 0.02,  berm: 0.006, lump: 0.9,  dust: 0.06, rattle: 0.9,  dark: 0.85, cover: 0 },
-  ice:     { bury: 0,     dig: 0.003, hold: 1,    tilt: 0,     ragged: 0.002, berm: 0,     lump: 0,    dust: 0.03, rattle: 0.45, dark: 1, cover: -0.004 },
+  powder:  { bury: 0.03, dig: 0.07, hold: 0.25, tilt: 0.09,  ragged: 0.05,  berm: 0.045, lump: 0.25, dust: 0.42, rattle: 0,    dark: 0.35, cover: 0.044 },
+  crud:    { bury: 0.02, dig: 0.05,  hold: 0.45, tilt: 0.05,  ragged: 0.055, berm: 0.04,  lump: 0.8,  dust: 0.36, rattle: 0.55, dark: 0.45, cover: 0.034 },
+  slush:   { bury: 0.02, dig: 0.05,  hold: 0.45, tilt: 0.035, ragged: 0.022, berm: 0.035, lump: 0.4,  dust: 0.3,  rattle: 0.1,  dark: 0.5, cover: 0.031 },
+  crust:   { bury: 0.017, dig: 0.045, hold: 0.55, tilt: 0.02,  ragged: 0.03,  berm: 0.03,  lump: 1,    dust: 0.2,  rattle: 0.8,  dark: 0.55, cover: 0.027 },
+  groomed: { bury: 0.009, dig: 0.024, hold: 0.8,  tilt: 0.008, ragged: 0.008, berm: 0.01,  lump: 0.1,  dust: 0.16, rattle: 0.08, dark: 0.75, cover: 0.018 },
+  packed:  { bury: 0.007, dig: 0.018, hold: 0.88, tilt: 0.005, ragged: 0.008, berm: 0.008, lump: 0.2,  dust: 0.12, rattle: 0.2,  dark: 0.8, cover: 0.014 },
+  thin:    { bury: 0.006, dig: 0.01,  hold: 0.9,  tilt: 0,     ragged: 0.02,  berm: 0.006, lump: 0.9,  dust: 0.06, rattle: 0.9,  dark: 0.85, cover: 0.012 },
+  ice:     { bury: 0,     dig: 0.003, hold: 1,    tilt: 0,     ragged: 0.002, berm: 0,     lump: 0,    dust: 0.03, rattle: 0.45, dark: 1, cover: 0.004 },
   water:   { bury: 0.03,  dig: 0.06,  hold: 0.4,  tilt: 0.085, ragged: 0.03,  berm: 0,     lump: 0,    dust: 0,    rattle: 0.3,  dark: 0.25, cover: 0.03 },
 }
 export const HALF = 0.125 // metres from the middle of the board to its edge

@@ -9,7 +9,7 @@ import { GRABS } from './tricks.js'
 // (leading) side to -z.
 const HIP = 0.92, HIP_W = 0.1, SHOULDER = 0.47, SHOULDER_W = 0.185 // bind pose, metres; shoulders measured up from the hips
 const THIGH = 0.42, SHIN = 0.42, UPPER = 0.29, FORE = 0.27, PALM = 0.07
-const ANKLE = 0.13, STANCE = 0.29
+const ANKLE = 0.143, STANCE = 0.29
 export const REACH = UPPER + FORE + PALM
 const B = { pelvis: 0, chest: 1, armL: 2, foreL: 3, armR: 4, foreR: 5, thighL: 6, shinL: 7, thighR: 8, shinR: 9 }
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -139,8 +139,8 @@ function geometries(retro) {
   const GEO = {
     jackets: [0, 1, 2, 3].map(jacketGeometry),
     pants: pantsGeometry(),
-    boot: rigid([[0.028, 0.145, 0.052, 0.035], [0.045, 0.15, 0.056, 0.035], [0.075, 0.146, 0.056, 0.035], [0.11, 0.12, 0.053, 0.018], [0.15, 0.086, 0.054, -0.008], [0.24, 0.076, 0.06, -0.018], [0.3, 0.08, 0.064, -0.02]], { sides: 20, sq: 2.6, gap: 0.015 }),
-    sole: rigid([[0.012, 0.142, 0.054, 0.035], [0.034, 0.154, 0.06, 0.035]], { sides: 20, sq: 2.6 }),
+    boot: rigid([[0.028, 0.145, 0.058, 0.035], [0.045, 0.15, 0.063, 0.035], [0.075, 0.146, 0.062, 0.035], [0.11, 0.12, 0.055, 0.018], [0.15, 0.086, 0.054, -0.008], [0.24, 0.076, 0.06, -0.018], [0.3, 0.08, 0.064, -0.02]], { sides: 20, sq: 2.6, gap: 0.015 }),
+    sole: rigid([[0.012, 0.142, 0.06, 0.035], [0.034, 0.154, 0.066, 0.035]], { sides: 20, sq: 2.6 }),
     strap: new THREE.TorusGeometry(0.066, 0.011, 6, 18, Math.PI),
     glove: rigid([[0.05, 0.044, 0.042], [0.0, 0.05, 0.046], [-0.03, 0.04, 0.034], [-0.08, 0.05, 0.034, 0.004], [-0.13, 0.044, 0.03, 0.014], [-0.165, 0.022, 0.018, 0.026]], { sides: 14, sq: 2.4, gap: 0.012 }),
     thumb: rigid([[0, 0.018, 0.018], [-0.05, 0.018, 0.017, 0.012], [-0.07, 0.008, 0.008, 0.014]], { sides: 8, gap: 0.012 }),
@@ -201,7 +201,7 @@ export function makeRider(jacketColor, boardColor, variant = 0, style = 'real') 
   const loud = LOUD[variant % LOUD.length]
   const jacket = std(retro ? loud[0] : jacketColor, 0.78, { vertexColors: true })
   const pants = std(retro ? loud[1] : PANTS[variant % PANTS.length], 0.88)
-  const dark = std(0x1a1c22, 0.7), strapM = std(0x5d636e, 0.5), skin = std(SKIN[variant % 4], 0.65)
+  const dark = std(0x17181b, 0.7), skin = std(SKIN[variant % 4], 0.65)
   const gear = std(HEAD[variant % HEAD.length], variant % 3 === 1 ? 0.95 : 0.35)
   const buffM = std(HEAD[(variant + 3) % HEAD.length], 0.95)
   const lensM = std([0xff9a3c, 0x4fa8ff, 0xb6f0c8, 0xd070ff][variant % 4], 0.12, { metalness: 0.65 })
@@ -218,11 +218,11 @@ export function makeRider(jacketColor, boardColor, variant = 0, style = 'real') 
   root.add(board)
   const feet = [-1, 1].map((s) => {
     const f = new THREE.Group()
-    f.position.set(-0.012, 0.022, s * STANCE)
+    f.position.set(-0.012, 0.0085, s * STANCE) // soles down on the bindings' footbeds
     f.rotation.y = STANCE_TURN[s < 0 ? 0 : 1] // duck stance: toes turned out, as the bindings are
     board.add(f)
     mesh(G.boot, dark, f)
-    mesh(G.sole, strapM, f)
+    mesh(G.sole, dark, f)
     return f
   })
 

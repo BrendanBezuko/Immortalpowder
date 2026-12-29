@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { FORM_H, YOUNG_H } from './trees.js'
-import { bindingGeometry, bootGeometry, gloveGeometry, tex } from './gear.js'
+import { bindingGeometry, bootGeometry, FOOTBED, gloveGeometry, tex } from './gear.js'
 import { hash, rockPoint } from './shapes.js'
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -174,7 +174,7 @@ function boardGeometry(shape = BOARD_SHAPES.twin) {
         const edgeRoll = Math.pow(Math.abs(v), 3) * 0.012
         const y = profile(u) + (k === 0 ? T - edgeRoll : 0)
         pos.push(x, y, u * half - back)
-        uv.push((1 - k + (v + 1) / 2) / 2, 1 - i / N) // the picture: topsheet on its left half, base on its right, nose at the top. (The layer that faces up is the second one.)
+        uv.push((k + (v + 1) / 2) / 2, 1 - i / N) // the picture: topsheet on its left half, base on its right, nose at the top
       }
     }
   const row = M + 1
@@ -184,7 +184,7 @@ function boardGeometry(shape = BOARD_SHAPES.twin) {
     for (let i = 0; i < N; i++)
       for (let m = 0; m < M; m++) {
         const a = k * layer + i * row + m
-        quad(a, a + 1, a + row, a + row + 1, k === 1)
+        quad(a, a + 1, a + row, a + row + 1, k === 0) // the top faces up, the base down
       }
   for (const m of [0, M]) // side walls
     for (let i = 0; i < N; i++) {
@@ -218,7 +218,7 @@ export function makeBoard(boardMat, accentMat, shape = 'twin') {
   const gearMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 })
   g.userData.bindings = [-0.3, 0.3].map((z, i) => {
     const b = new THREE.Group()
-    b.position.set(-0.008, 0.014, z)
+    b.position.set(-0.008, 0.0162, z) // on the topsheet itself
     b.rotation.y = STANCE_TURN[i]
     b.add(new THREE.Mesh(BINDING_GEO, gearMat))
     g.add(b)
@@ -306,7 +306,7 @@ export function makeFirstPersonRig(boardMat, accentMat) {
   const bootGeo = bootGeometry()
   for (const b of board.userData.bindings) {
     const boot = new THREE.Mesh(bootGeo, bootMat)
-    boot.position.y = 0.011 // flat on the tray
+    boot.position.y = FOOTBED // flat on the board, but for the plate and its foam
     b.add(boot)
   }
   board.children.forEach((o) => { if (o.position.z) o.userData.rest = { x: o.position.x, y: o.position.y, z: o.position.z, q: o.quaternion.clone() } }) // boots and bindings ride on the flex
