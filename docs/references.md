@@ -85,3 +85,8 @@ Streamed from the Internet Archive, unchanged, licences as given on each page:
 - Softspace, CC BY 3.0: https://archive.org/details/mt012
 
 Park sizes (real pipes and jumps, for scale only): https://en.wikipedia.org/wiki/Superpipe, https://fivethirtyeight.com/features/how-the-winter-x-games-designs-its-courses/
+
+## Sky and waves (formulas only, no code or art copied)
+- Air, dust and ozone coefficients: S. Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", 2020: https://sebh.github.io/publications/egsr2020.pdf
+- E. Bruneton, "Precomputed Atmospheric Scattering: a New Implementation", 2017: https://ebruneton.github.io/precomputed_atmospheric_scattering/
+- Gerstner waves in a shader: GPU Gems, chapter 1: https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models

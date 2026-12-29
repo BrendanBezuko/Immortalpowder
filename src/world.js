@@ -20,7 +20,8 @@ import { buildParkSnow } from './parksnow.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
-import { featurePropsInRect, icefallSize, icefallLook, caveSize, CAVE, fromFeature, turnOf, lakeRadius, SHORE } from './features.js'
+import { featurePropsInRect, icefallSize, icefallLook, caveSize, CAVE, fromFeature, turnOf, lakeRadius, lakeAt, SHORE } from './features.js'
+import { WAVE_GLSL, seaOf } from './waves.js'
 
 // What a groomer leaves: fine ridges down the hill, the way vSurf.w says, and a low seam where one pass meets the next.
 const CORDUROY = /* glsl */ `
@@ -221,17 +222,24 @@ function iceMaterial() {
   return mat
 }
 
-// Open lake: dark and clear, rippled by the wind, the sky in it at a glancing angle, thin and pale at its edge.
+// Open lake: dark and clear, waves running before the wind (waves.js), the sky in it at a glancing angle, light glowing
+// through the crests, white tops in a gale, and water lapping at its thin, pale edge.
 function pondMaterial(shared) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0, transparent: true })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
+    sh.uniforms.uSea = shared.uSea
     addShore(sh)
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz; float pR = length(instanceMatrix[0].xyz); vPond = vec3(position.xz * pR, pR);')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond; varying float vHigh; uniform float uTime; uniform float uSea;' + GNARL_GLSL + WAVE_GLSL)
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        vWPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz; float pR = length(instanceMatrix[0].xyz); vPond = vec3(position.xz * pR, pR);
+        // they stand highest out in the middle and die away at the shore; vWPos stays where the water was at rest
+        vec3 wv = waveMove(vWPos.xz, uTime, uSea) * smoothstep(0.3, 6.0, pR - length(vPond.xy) - lakeEdge(vWPos.xz, pR - 2.0));
+        vHigh = wv.y;
+        transformed += vec3(wv.x / pR, wv.y, wv.z / pR);`)
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond; uniform float uTime;' + NOISE_GLSL + GNARL_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond; varying float vHigh; uniform float uTime; uniform float uSea;' + NOISE_GLSL + GNARL_GLSL + WAVE_GLSL)
       .replace('#include <color_fragment>', /* glsl */ `
         float pIn = vPond.z - length(vPond.xy) - lakeEdge(vWPos.xz, vPond.z - 2.0); // 2.0: SHORE
         if (pIn < -0.6) discard; // under the bank by then
@@ -241,17 +249,34 @@ function pondMaterial(shared) {
         float grown = 3.2 * smoothstep(0.45, 0.75, wNoiseD(vWPos.xz * 0.16 + 5.0).x); // ice reaches out in the still corners and is missing elsewhere
         float rim = smoothstep(0.25, -0.1, pIn - grown + 0.8 * gnarl(vWPos.xz * 1.7)) * step(0.05, grown);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.76, 0.82), rim * 0.8);
-        diffuseColor.a = max(diffuseColor.a, rim * 0.85);`)
-      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        diffuseColor.a = max(diffuseColor.a, rim * 0.85);
         float pDist = length(vViewPosition);
-        vec2 rip = (wNoiseD(vWPos.xz * 0.9 + vec2(uTime * 0.5, uTime * 0.32)).yz * 0.05 + wNoiseD(vWPos.xz * 2.7 - vec2(uTime * 0.7, -uTime * 0.4)).yz * 0.035) * (1.0 - rim) / (1.0 + pDist * 0.02);
+        vec3 tilt = waveTilt(vWPos.xz, uTime, uSea, pDist) * (0.25 + 0.75 * smoothstep(0.0, 6.0, pIn)) * (1.0 - rim);
+        // white tops where a gale folds the crests over, and a thin line of foam that runs up the shore and slides back
+        float froth = wNoiseD(vWPos.xz * 3.1 + uTime * 0.2).x * 0.45 + wNoiseD(vWPos.xz * 8.3 - uTime * 0.3).x * 0.33 + wNoiseD(vWPos.xz * 21.0 + uTime * 0.4).x * 0.22;
+        float caps = 0.8 * smoothstep(0.13, 0.26, tilt.z + (froth - 0.5) * 0.16) * smoothstep(0.42, 0.68, froth) * smoothstep(0.8, 1.6, uSea);
+        float lap = pIn - 0.45 - 0.35 * sin(uTime * 0.9 + 5.0 * gnarl(vWPos.xz * 0.4));
+        float foam = max(caps, smoothstep(0.22, 0.0, abs(lap)) * smoothstep(0.42, 0.62, froth) * 0.55 * min(1.0, uSea * 1.6)) * (1.0 - rim);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.91), foam);
+        diffuseColor.a = max(diffuseColor.a, foam);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor + 0.05 * min(uSea, 1.0), 0.42, rim), 0.8, foam);')
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        vec2 rip = tilt.xy + (wNoiseD(vWPos.xz * 0.9 + vec2(uTime * 0.5, uTime * 0.32)).yz * 0.05 + wNoiseD(vWPos.xz * 2.7 - vec2(uTime * 0.7, -uTime * 0.4)).yz * 0.035) * (1.0 - rim) / (1.0 + pDist * 0.02);
         normal = normalize((viewMatrix * vec4(normalize(vec3(-rip.x, 1.0, -rip.y)), 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', /* glsl */ `
-        #if NUM_HEMI_LIGHTS > 0
-          float fr = 0.03 + 0.97 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
-          outgoingLight = mix(outgoingLight, hemisphereLights[0].skyColor * 0.42, fr);
+        {
+          vec3 toEye = normalize(cameraPosition - vWPos), wn = normalize(vec3(-rip.x, 1.0, -rip.y));
+          float fr = (0.02 + 0.98 * pow(1.0 - clamp(dot(wn, toEye), 0.0, 1.0), 5.0)) * (1.0 - foam);
+          #if NUM_DIR_LIGHTS > 0
+            // the sun shines through the thin tops of the waves
+            vec3 sunW = (vec4(directionalLights[0].direction, 0.0) * viewMatrix).xyz;
+            outgoingLight += directionalLights[0].color * vec3(0.01, 0.075, 0.07) * smoothstep(0.0, 0.1, vHigh) * pow(clamp(dot(-toEye, sunW) * 0.5 + 0.5, 0.0, 1.0), 3.0) * (1.0 - foam);
+          #endif
+          outgoingLight = min(outgoingLight, vec3(mix(8.0, 1.0, rim))); // ice is too dull to throw the sun back whole
+          vec3 r = reflect(-toEye, wn); r.y = abs(r.y);
+          outgoingLight = mix(outgoingLight, airSky(r) * 0.85, fr);
           diffuseColor.a = max(diffuseColor.a, fr);
-        #endif
+        }
         #include <opaque_fragment>`)
   }
   return mat
@@ -304,7 +329,7 @@ export class World {
     this.radius = 4 // chunks drawn around the rider
     this.near = NEAR_RING // rings of full-detail chunks
     this.range = 140 // metres of trees and rocks around the rider
-    this.shared = { uTime: { value: 0 }, uWind: { value: 2 }, uSparkle: { value: 1 }, uDrift: { value: new THREE.Vector2() }, uBlow: { value: new THREE.Vector2(1, 0) }, uClouds: { value: 0 } }
+    this.shared = { uTime: { value: 0 }, uWind: { value: 2 }, uSparkle: { value: 1 }, uDrift: { value: new THREE.Vector2() }, uBlow: { value: new THREE.Vector2(1, 0) }, uClouds: { value: 0 }, uSea: { value: 0.3 } }
     const mk = (geo, cap = CAP, mat = propMaterial(this.shared)) => {
       const m = new THREE.InstancedMesh(geo, mat, cap)
       m.count = 0
@@ -353,7 +378,7 @@ export class World {
     // each takes a good fraction of a second to grow, so that happens one at a time behind the menu
     this.icefalls.forEach((m, kind) => setTimeout(() => (m.geometry = makeFallIce(kind)), 150 + kind * 120))
     this.fallRocks = [0, 1, 2].map((kind) => prop(makeFallRock(kind), this.rockMat)) // the broken face each one runs down
-    this.ponds = prop(new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2), pondMaterial(this.shared))
+    this.ponds = prop(new THREE.PlaneGeometry(2, 2, 64, 64).rotateX(-Math.PI / 2), pondMaterial(this.shared))
     this.ponds.receiveShadow = true
     this.caves = prop(makeCaveRock(CAVE.R, CAVE.L), this.rockMat)
     this.caveIce = prop(makeCaveIce(CAVE.R, CAVE.L), iceMaterial())
@@ -367,6 +392,7 @@ export class World {
     this.shared.uTime.value = time
     this.lifts.animate(time)
     this.shared.uWind.value = wind
+    this.shared.uSea.value = seaOf(wind)
     this.shared.uSparkle.value = sparkle
   }
 
@@ -488,6 +514,7 @@ export class World {
         if (!far) {
           // by the water: wet stones in its bed and along its edge, and moss on the banks that stand over it
           const r = riverAt(x, z, cfg)
+          if (sf.pond) { const l = lakeAt(x, z, cfg); if (l) pos[i + 1] -= 0.6 * Math.min(1, Math.max(0, (l.R + SHORE - l.d) / 5)) } // room for the troughs of the waves
           if (sf.river || sf.pond) { c.copy(gravel); surf[(i / 3) * 4 + 3] = -0.95 }
           else if (r && r.d < r.w + 9) c.lerp(moss, 0.85 * Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26))) * Math.min(1, (r.w + 9 - r.d) / 5) * (0.55 + 0.45 * Math.sin(x * 1.7) * Math.cos(z * 1.3)))
         }

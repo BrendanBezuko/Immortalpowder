@@ -34,7 +34,10 @@ import { boardTexture } from './gear.js'
 import { boardGeo } from './models.js'
 import { makeFirstPersonRig, makeHollowGeometry, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
 import { Sky } from './sky.js'
-import { skyAt, lightDir, clock } from './daynight.js'
+import { skyAt, lightDir, sunDir, clock } from './daynight.js'
+import { Air, installAir } from './air.js'
+import { swellAt } from './waves.js'
+import { lakeAt, SHORE } from './features.js'
 import { readPad, rumble } from './gamepad.js'
 import { setupMap } from './map.js'
 import { Tracks } from './tracks.js'
@@ -56,6 +59,8 @@ const $ = (id) => document.getElementById(id)
 const EYE = 1.3
 
 // ---------- renderer / scene ----------
+installAir() // before anything is drawn
+const airNow = new Air()
 const canvas = $('game')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
 renderer.shadowMap.enabled = true
@@ -175,6 +180,7 @@ let lookBack = 0
 let school = null // the tutorial, while it runs
 let state = 'menu' // menu | playing | paused | map | scout
 let player, score, combo, hour
+let afloat = 0 // how high the wave under you stands
 let origin = { x: 0, z: 0 } // where this ride began: distance counts from here
 let best = 0
 try {
@@ -1207,8 +1213,11 @@ function frame(now) {
   const brood = (rgb, k) => rgb.map((c, i) => c * (1 - wx.dark * (k + [0.02, 0, -0.02][i]))) // a storm sky is dark, and a little cold
   const SKY_GAIN = 1.3 // the palette is authored for display; lift it so it lands there after tone mapping
   const skyW = { ...sky, top: brood(grayMix(sky.top, wx.gray), 0.72), hor: brood(grayMix(sky.hor, wx.gray), 0.58), gain: SKY_GAIN }
-  scene.fog.color.setRGB(skyW.hor[0], skyW.hor[1], skyW.hor[2], THREE.SRGBColorSpace).multiplyScalar(SKY_GAIN)
-  if (strike > 0.01) scene.fog.color.lerp(tmpC.set(0xcfdcff), strike * 0.45)
+  const linear = (c, rgb) => c.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace).multiplyScalar(SKY_GAIN), bright1 = (c) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722
+  const want = (bright1(linear(tmpC, sky.top)) + bright1(linear(tmpC2, sky.hor))) / 2
+  airNow.update(sunDir(hour), wx, linear(tmpC, skyW.top), linear(tmpC2, skyW.hor), want)
+  if (strike > 0.01) airNow.flash(tmpC.set(0xcfdcff), strike * 0.45)
+  scene.fog.color.copy(airNow.haze)
   const air = fogFor(wx, viewScale(), mid.on)
   scene.fog.near = air.near
   scene.fog.far = air.far
@@ -1225,7 +1234,7 @@ function frame(now) {
   sun.intensity = sky.si * 2.3 * direct
   renderer.toneMappingExposure = 0.84 + 0.3 * sky.stars
   tmpV.set(light.dir[0], light.dir[1], light.dir[2])
-  far.update(camera.position, scene.fog.color, wx.fogFar, tmpV, tmpC.copy(sun.color).multiplyScalar(sun.intensity / Math.PI), tmpC2.copy(hemi.color).multiplyScalar(hemi.intensity / Math.PI))
+  far.update(camera.position, wx.fogFar, tmpV, tmpC.copy(sun.color).multiplyScalar(sun.intensity / Math.PI), tmpC2.copy(hemi.color).multiplyScalar(hemi.intensity / Math.PI))
   glare = Math.min(1, direct) * Math.min(1, sky.si / 2)
   world.setAtmosphere(wxTime, blow, Math.min(1, direct * 1.2) * (light.moon ? 0.5 : 1))
   world.shared.uDrift.value.set(wx.drift * Math.min(1.2, 0.55 + 0.45 * gust), blown)
@@ -1241,7 +1250,7 @@ function frame(now) {
   sun.target.position.set(p.x, p.y, p.z)
   sun.position.set(p.x + light.dir[0] * 120, p.y + light.dir[1] * 120, p.z + light.dir[2] * 120)
   lamp.intensity = cfg.headlamp * Math.max(0, (sky.stars - 0.25) / 0.75) * 130
-  skyDome.update(camera.position, skyW, light, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir, aurora: wx.aurora, dust: wx.dust, flash: strike, bolt: storm.bolt, dark: wx.dark })
+  skyDome.update(camera.position, skyW, light, airNow, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir, aurora: wx.aurora, dust: wx.dust, flash: strike, bolt: storm.bolt, dark: wx.dark })
   stormFront.update(wx.front, wx.wall, camera.position, { x: Math.cos(windDir), z: Math.sin(windDir) }, wxTime, scene.fog.color, strike)
 
   if (state === 'menu' || state === 'map') {
@@ -1327,7 +1336,10 @@ function frame(now) {
   const bob = p.walking ? Math.sin(p.walkT * 2.6) ** 2 * 0.045 : 0
   const dip = p.landDip + Math.abs(stopAmt) * 0.12 + Math.abs(boardEdge) * 0.1 + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 + sink + bob
   footY = p.walking ? (footY === null ? p.y : footY + (p.y - footY) * Math.min(1, 14 * dt)) : null
-  camera.position.set(p.x, (footY ?? p.y) + EYE - dip + Math.sin(t * 40) * 0.004 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
+  // on open water you go up and down with the waves (only the view: the ride itself is on level water)
+  const lake = p.skim || p.swim ? lakeAt(p.x, p.z, cfg) : null
+  afloat += ((lake ? swellAt(p.x, p.z, wxTime, blow, lake.R + SHORE - lake.d) : 0) - afloat) * Math.min(1, 10 * dt)
+  camera.position.set(p.x, (footY ?? p.y) + afloat + EYE - dip + Math.sin(t * 40) * 0.004 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07,
     -(p.h + bankYaw + neck) + Math.PI * lookBack,

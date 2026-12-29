@@ -20,11 +20,11 @@ function waterMaterial(shared, near) {
     sh.uniforms.uNear = near
     addShore(sh)
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aFlow; attribute float aIce; varying vec4 vFlow; varying float vIce; varying vec3 vWp;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow; vIce = aIce; vWp = (modelMatrix * vec4(position, 1.0)).xyz;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aFlow; attribute float aIce; varying vec4 vFlow; varying float vIce; varying vec3 vWp; varying vec2 vWay;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow; vIce = aIce; vWp = (modelMatrix * vec4(position, 1.0)).xyz; vWay = normal.xz / max(length(normal.xz), 1e-4);')
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
-        varying vec4 vFlow; varying float vIce; varying vec3 vWp; uniform vec4 uNear; uniform float uTime; float foamW; float iceW; vec2 wRip;${GNARL_GLSL}
+        varying vec4 vFlow; varying float vIce; varying vec3 vWp; uniform vec4 uNear; uniform float uTime; float foamW; float iceW; vec2 wRip; float wStand; varying vec2 vWay;${GNARL_GLSL}
         float wH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         vec3 wN(vec2 p){ vec2 i = floor(p), f = fract(p), u = f*f*(3.0-2.0*f), du = 6.0*f*(1.0-f);
           float a = wH(i), b = wH(i+vec2(1,0)), c = wH(i+vec2(0,1)), d = wH(i+vec2(1,1));
@@ -62,6 +62,10 @@ function waterMaterial(shared, near) {
         vec2 q = vec2(vFlow.y * 1.4, vFlow.x * 0.42 - uTime * (0.5 + 1.6 * fall));
         float nearW = 1.0 - smoothstep(30.0, 160.0, wDist);
         wRip = (wN(q).yz * 0.1 + wN(q * 2.7 + 4.0).yz * 0.08) * nearW * (0.6 + fall) * (1.0 - iceW);
+        // standing waves: where it runs quick they stay in place, sharp crested, bowed downstream, trembling as it passes under
+        float st = vFlow.x * (6.283 / (0.7 + 0.45 * vFlow.z)) - 2.2 * side * side + 6.0 * wN(vec2(vFlow.x * 0.3, vFlow.y * 0.55)).x + 0.35 * sin(uTime * 5.0 + vFlow.x);
+        wStand = smoothstep(0.03, 0.3, fall) * (1.0 - smoothstep(0.4, 0.95, side)) * nearW * (1.0 - iceW) * smoothstep(0.4, 0.75, wN(vec2(vFlow.x * 0.35, vFlow.y * 0.6 + 7.0)).x) * (1.0 - smoothstep(12.0, 45.0, wDist));
+        wRip += vWay * cos(st) * (0.75 + 0.25 * sin(st)) * 0.2 * wStand;
         // how deep it is: it shelves up to the banks, runs thin over riffles and stands in pools
         float depth = (0.1 + 0.11 * vFlow.z) * smoothstep(1.03, 0.3, side) * (0.45 + 1.1 * wN(vec2(vFlow.x * 0.07, 3.0)).x);
         // the bed, seen where the line of sight really meets it
@@ -97,9 +101,10 @@ function waterMaterial(shared, near) {
           // the sky lies on it, the more so the flatter you look across: straight down you see only the bed
           float ndv = max(dot(normal, normalize(vViewPosition)), 0.0);
           float mirror = min(0.5, 0.02 + 0.98 * pow(1.0 - ndv, 5.0)) * (1.0 - foamW) * (1.0 - 0.55 * iceW);
-          outgoingLight = mix(outgoingLight, fogColorW * 0.85, mirror);
+          vec3 r = reflect(-vd, normalize((vec4(normal, 0.0) * viewMatrix).xyz)); r.y = abs(r.y);
+          outgoingLight = mix(outgoingLight, airSky(r) * 0.85, mirror);
         }
-        #include <opaque_fragment>`.replace('fogColorW', '\n#ifdef USE_FOG\nfogColor\n#else\nvec3(0.6)\n#endif\n'))
+        #include <opaque_fragment>`)
   }
   return mat
 }

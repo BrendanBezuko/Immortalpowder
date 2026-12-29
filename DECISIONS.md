@@ -330,3 +330,14 @@ Trunks rest on their two highest contact points (`restOn`). Paused, the frame's 
 Measured on three generated mountains: stream edge more than 15 cm above the ground in about 8-9% of places before, under 2% after.
 **Alternatives:** A finer grid everywhere (too heavy); a separate bed mesh as for the parks (more code, little more to gain).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Scattered sunlight and real waves
+**Decision:** `atmosphere.js` follows sunlight through molecules, dust and ozone (single scattering, plus a rough stand-in for
+light that bounces again) and fills a 32 x 48 table on the CPU, only when the sun has moved (2-6 ms). The sky, the fog of every
+built-in material (`air.js` patches three's fog chunks), the far ranges and the water's reflections all read it. Brightness is
+still set by the palette in `daynight.js`, which also keeps night, heavy cloud and the lights. The loss of blue with distance is softened.
+Lakes are a grid moved by three Gerstner waves, tilted by six (`waves.js`); the view bobs with the same waves, the physics stays
+on level water. Streams get standing waves in the shading only: their mesh has a row every 3 m, too coarse to move.
+**Alternatives:** three's Sky example (does not reach the fog or the ranges); ray marching per pixel (dear on a retina screen);
+FFT ocean (made for open sea, far more than a 30 m lake needs).
+**Decided by:** Owner request, approach by Claude.

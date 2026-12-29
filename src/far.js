@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { demHeight, treeLine } from './dem.js'
 import { panoramaHeight } from './terrain.js'
 import { hazeLength } from './mid.js'
+import { air, AIR_GLSL } from './air.js'
 
 // Distant terrain. On a real mountain: a coarse mesh of the whole downloaded elevation area, so the real
 // ridgelines around the pick are on the horizon. On a generated mountain: a ring of procedural ranges around the
@@ -14,10 +15,10 @@ const VERT = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * w;
   }`
 const FRAG = /* glsl */ `
-  uniform vec3 uHaze; uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSkyCol;
+  uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSkyCol;
   uniform float uDensity; uniform float uTree; uniform float uSnowLine; uniform float uValley;
   uniform vec4 uHole;
-  varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vSlope;
+  varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vSlope;${AIR_GLSL}
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }
@@ -41,7 +42,8 @@ const FRAG = /* glsl */ `
     float haze = 1.0 - exp(-d * uDensity);
     // haze pools in the valleys below the rider
     haze = max(haze, smoothstep(0.0, -uValley, vW.y - cameraPosition.y) * 0.97);
-    gl_FragColor = vec4(mix(lit, uHaze, clamp(haze, 0.0, 0.985)), 1.0);
+    // blue goes first and comes back as the air's own light: near ranges blue, far ones pale, golden towards a low sun
+    gl_FragColor = vec4(mix(lit, airlight(dot(normalize(vW - cameraPosition), uAirSun)), airLoss(clamp(haze, 0.0, 0.985))), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`
@@ -127,7 +129,7 @@ export class FarTerrain {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, fog: false,
       uniforms: {
-        uHaze: { value: new THREE.Color(0xbcd8f2) }, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+        ...air, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
         uSunCol: { value: new THREE.Color(1, 1, 1) }, uSkyCol: { value: new THREE.Color(0.3, 0.4, 0.5) },
         uDensity: { value: 1 / 9000 }, uTree: { value: 1800 }, uSnowLine: { value: 2400 }, uValley: { value: 4000 }, uHole: { value: new THREE.Vector4() },
       },
@@ -137,7 +139,7 @@ export class FarTerrain {
   get wideMat() {
     if (this._wide) return this._wide
     const m = this.mat.clone(), u = this.mat.uniforms
-    for (const k of ['uHaze', 'uSun', 'uSunCol', 'uSkyCol', 'uDensity', 'uValley']) m.uniforms[k] = u[k] // lit and hazed as one
+    for (const k of [...Object.keys(air), 'uSun', 'uSunCol', 'uSkyCol', 'uDensity', 'uValley']) m.uniforms[k] = u[k] // lit and hazed as one
     m.uniforms.uHole = { value: new THREE.Vector4() }
     return (this._wide = m)
   }
@@ -179,13 +181,12 @@ export class FarTerrain {
     this.scene.add(this.wide)
   }
 
-  // haze: horizon colour, fogFar: weather visibility, sun: direction, sunCol/skyCol: light reaching the slopes
-  update(camPos, hazeColor, fogFar, sunDir, sunCol, skyCol) {
+  // the air's colours come from air.js. fogFar: weather visibility, sun: direction, sunCol/skyCol: light reaching the slopes
+  update(camPos, fogFar, sunDir, sunCol, skyCol) {
     if (!this.mesh) return
     const u = this.mat.uniforms
     // the ring travels with the rider, like the far side of a valley that never gets closer
     if (this.follow) this.mesh.position.set(camPos.x, camPos.y, camPos.z)
-    u.uHaze.value.copy(hazeColor)
     u.uDensity.value = 1 / hazeLength(fogFar)
     u.uSun.value.copy(sunDir)
     u.uSunCol.value.copy(sunCol)

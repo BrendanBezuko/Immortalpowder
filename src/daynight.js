@@ -38,6 +38,12 @@ export function lightDir(hour) {
   return { dir: v.map((c) => c / l), moon, elevation: y }
 }
 
+// Where the sun itself is, also when it is below the horizon: the sky needs that, while the light above never lies quite flat.
+export function sunDir(hour) {
+  const a = ((hour - 6) / 12) * Math.PI, v = [Math.cos(a), Math.sin(a), 0.35], l = Math.hypot(...v)
+  return v.map((c) => c / l)
+}
+
 export function clock(hour) {
   const h = ((hour % 24) + 24) % 24
   const hh = Math.floor(h), mm = Math.floor((h - hh) * 60)

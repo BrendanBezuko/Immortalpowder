@@ -1,12 +1,13 @@
 import * as THREE from 'three'
+import { air, skyAir, AIR_GLSL, SKY_AIR_GLSL } from './air.js'
 
-// Sky dome: atmosphere gradient, sun disc with a scattering halo, moon, and two cloud layers that are lit from
+// Sky dome: scattered sunlight (air.js), sun disc, moon, and two cloud layers that are lit from
 // the sun's side (bright rims, darker cores). Stars are points. Everything follows the camera.
 const FRAG = /* glsl */ `
   uniform vec3 top; uniform vec3 hor; uniform float cover; uniform float uTime; uniform vec2 uWind;
   uniform vec3 cloudLight; uniform vec3 cloudDark; uniform vec3 uSunDir; uniform vec3 uSunCol;
   uniform float uSunAmt; uniform float uMoonAmt; uniform float uAurora; uniform float uFlash; uniform vec4 uBolt; uniform float uFork; uniform float uDust; uniform float uDark;
-  varying vec3 vP;
+  varying vec3 vP;${AIR_GLSL}${SKY_AIR_GLSL}
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }
@@ -33,6 +34,11 @@ const FRAG = /* glsl */ `
     // forward scattering around the sun, strongest in the low hazy air
     float lowAir = 1.0 - smoothstep(0.0, 0.55, h);
     vec3 halo = uSunCol * (pow(mu, 6.0) * (0.10 + 0.22 * lowAir) + pow(mu, 48.0) * 0.35 + pow(mu, 400.0) * 1.2);
+    // by day, in clear air, the real thing: sunlight followed through the atmosphere (the gradient is for night and cloud)
+    if (uAirAmt > 0.0) {
+      col = mix(col, scattered(d, uAirSun), uAirAmt);
+      halo = mix(halo, uSunCol * pow(mu, 400.0) * 0.8, uAirAmt);
+    }
 
     // ice in the air bends the light: a ring round the sun, a bright dog either side of it, a pillar through it
     if (uDust > 0.01) {
@@ -79,7 +85,7 @@ const FRAG = /* glsl */ `
       col += vec3(0.8, 0.86, 1.0) * uFlash * smoothstep(0.5, 0.38, y) * (line * 6.0 + 0.35 * exp(-abs(x - path) * 14.0));
     }
     // the last few degrees melt into the haze colour so fogged terrain meets the sky without a seam
-    col = mix(col, hor + halo * 0.35 * uSunAmt, smoothstep(0.07, 0.0, d.y) * 0.85);
+    col = mix(col, airlight(dot(d, uAirSun)) + halo * 0.35 * uSunAmt * (1.0 - uAirAmt), smoothstep(0.07, 0.0, d.y) * 0.85);
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -94,6 +100,7 @@ export class Sky {
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
         uniforms: {
+          ...air, ...skyAir,
           top: { value: this.top }, hor: { value: this.hor },
           cover: { value: 0.1 }, uTime: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0) },
           cloudLight: { value: new THREE.Color(1, 1, 1) }, cloudDark: { value: new THREE.Color(0.6, 0.65, 0.72) },
@@ -127,7 +134,8 @@ export class Sky {
     scene.add(this.stars)
   }
 
-  update(camPos, sky, light, wx = { cloud: 0.1, bright: 1, wind: 2, time: 0, windDir: 0 }) {
+  // sun: { dir, color, amount } of the scattered sky (air.js), haze: the air's colour at the horizon
+  update(camPos, sky, light, sun, wx = { cloud: 0.1, bright: 1, wind: 2, time: 0, windDir: 0 }) {
     const u = this.dome.material.uniforms
     u.cover.value = wx.cloud
     u.uTime.value = wx.time
@@ -145,12 +153,14 @@ export class Sky {
       this.top.multiplyScalar(sky.gain)
       this.hor.multiplyScalar(sky.gain)
     }
+    this.hor.copy(sun.haze)
     const b = Math.max(0.06, Math.min(1, wx.bright))
     set(u.uSunCol.value, light.moon ? [0.7, 0.8, 1] : sky.sun)
+    if (!light.moon) u.uSunCol.value.lerp(sun.sun, sun.amount * 0.7)
     // sunlit cloud tops take the sun's colour; cores and bases take the sky's
     u.cloudLight.value.setRGB(b, b, b).lerp(u.uSunCol.value, 0.35).multiplyScalar(1.25).lerp(this.hor, 0.2)
     u.cloudDark.value.setRGB(b, b, b).multiplyScalar(0.5).lerp(this.top, 0.3).lerp(this.hor, 0.25)
-    u.uSunDir.value.set(light.dir[0], light.dir[1], light.dir[2])
+    u.uSunDir.value.fromArray(light.moon ? light.dir : air.uAirSun.value)
     u.uSunAmt.value = light.moon ? 0 : Math.min(1, Math.max(0, light.elevation * 8 + 0.4))
     u.uMoonAmt.value = light.moon ? Math.min(1, Math.max(0, -light.elevation * 8)) : 0
     for (const o of [this.dome, this.stars]) o.position.copy(camPos)

@@ -190,7 +190,9 @@ describe('scoring', () => {
 })
 
 import { lonLatToTile, decodeTerrarium, demHeight, metersPerPixel, treelineAt, wrapTileX, clampTileY, isSeaLevel } from '../src/dem.js'
-import { skyAt, lightDir, clock } from '../src/daynight.js'
+import { skyAt, lightDir, sunDir, clock } from '../src/daynight.js'
+import { skyTable, clearness, lum } from '../src/atmosphere.js'
+import { swellAt, WAVES, seaOf, WAVE_GLSL } from '../src/waves.js'
 import { rocksInRect } from '../src/terrain.js'
 
 describe('real-world elevation', () => {
@@ -2877,4 +2879,40 @@ describe('water sits in the mountain', () => {
       expect(Math.min(...gaps.map((g) => g[1]))).toBeGreaterThan(-0.02)
     }
   })
+})
+
+describe('scattered sunlight', () => {
+  const noon = skyTable(sunDir(12)[1]), dusk = skyTable(Math.sin(0.02))
+  it('is deep blue overhead at noon and paler at the horizon', () => {
+    expect(noon.top[2]).toBeGreaterThan(noon.top[0] * 2.5)
+    expect(noon.hor[2] / noon.hor[0]).toBeLessThan((noon.top[2] / noon.top[0]) * 0.7)
+    expect(lum(noon.hor)).toBeGreaterThan(lum(noon.top))
+  })
+  it('turns the sun and the glow round it red as it sets', () => {
+    expect(dusk.sun[2]).toBeLessThan(dusk.sun[0] * 0.3)
+    expect(noon.sun[2]).toBeGreaterThan(0.7)
+    expect(dusk.glow[0]).toBeGreaterThan(dusk.glow[2] * 1.5)
+  })
+  it('never gives a broken number, whatever the hour', () => {
+    for (let h = 0; h < 24; h += 1.5) { const t = skyTable(sunDir(h)[1]); for (const a of [t.ray, t.mie, t.hor, t.top, t.sun]) expect(a.every((v) => Number.isFinite(v) && v >= 0)).toBe(true) }
+  })
+  it('gives way to the palette at night and in a storm', () => {
+    const calm = { gray: 0, dark: 0 }
+    expect(clearness(sunDir(12)[1], calm)).toBe(1)
+    expect(clearness(sunDir(0)[1], calm)).toBe(0)
+    expect(clearness(sunDir(12)[1], { gray: 0.92, dark: 0.7 })).toBe(0)
+  })
+})
+
+describe('waves on a lake', () => {
+  const high = (wind, inside) => { let m = 0; for (let t = 0; t < 60; t += 0.13) m = Math.max(m, Math.abs(swellAt(3, 4, t, wind, inside))); return m }
+  it('grow with the wind and die away at the shore', () => {
+    expect(high(20, 12)).toBeGreaterThan(high(2, 12) * 3)
+    expect(high(20, 0)).toBe(0)
+  })
+  it('stay clear of the bed drawn under them and never fold through themselves', () => {
+    expect(high(46, 20)).toBeLessThan(0.3)
+    expect(WAVES.reduce((s, [L, a]) => s + (2 * Math.PI * a) / L, 0) * seaOf(46)).toBeLessThan(1)
+  })
+  it('are written into the shader as plain numbers', () => expect(WAVE_GLSL).not.toMatch(/NaN|undefined/))
 })

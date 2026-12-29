@@ -18,6 +18,7 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-29 — Atmospheric scattering (`atmosphere.js`, `air.js`) and Gerstner waves on lakes (`waves.js`). `installAir()` patches three's fog chunks, so check them when upgrading three. Checked in the browser at 75 fps (the display's cap) on the generated mountain, high and low quality; not on mobile quality or a downloaded real mountain. Lakes, so waves, are only on generated mountains.
 - 2026-12-29 — Water seating (`seat`, `ribbon`, `WET_SEGS`, `restOn`) and full freeze on pause (dt 0 in `frame`). Checked in the browser on the generated mountain; real-map streams only on a made-up elevation map.
 - 2026-12-29 — Collisions: `CRASH_IN` (7.5 m/s into it) in physics.js decides crash or slide; `slip` and `shuffleOut` get you round and out of tree wells.
 - 2026-12-29 — Park rebuilt: `parksnow.js` skins over lowered terrain, `ridePipe` in physics.js, `KICK` jump table in park.js, swept rails and printed boxes in `parkmodels.js`, leaned pipe camera in main.js. Music in `music.js` (J next, K station). Checked in the browser on the generated mountain, not on a real resort; tracks were never listened to.

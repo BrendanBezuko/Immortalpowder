@@ -302,3 +302,5 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 141. As a rider, I only crash into a tree, a boulder or anything else solid when I hit it with real speed. Slower than that I slide round it and ride on, and I am never knocked down over and over by the same one.
 142. As a rider, a paused game is completely still: my view, the snow and the clouds all stop, and carry on from there.
 143. As a rider, water sits in the mountain: streams and lakes lie in their beds with no edge hanging in the air and no ground poking through, near or far, and fallen trunks rest on the ground.
+144. As a rider, open lakes have real waves: they run before the wind, small on a calm day and steep with white tops in a gale, die away and lap at the shore, mirror the sky, and lift me up and down as I skim or swim. Quick streams have standing waves. (Owner: "wave shader".)
+145. As a rider, the air looks real: the sky is blue overhead and pale at the horizon because sunlight scatters in it, sunsets go red, far ranges turn blue and then fade, and the haze glows towards a low sun. (Owner: "atmospheric scattering".)
