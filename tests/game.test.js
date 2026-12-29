@@ -1939,9 +1939,10 @@ describe('the board and what is strapped to it', () => {
     const boot = box(bootGeometry()), binding = box(bindingGeometry()), glove = gloveGeometry()
     expect(boot.max.x - boot.min.x).toBeGreaterThan(0.28)
     expect(boot.max.x - boot.min.x).toBeLessThan(0.34)
-    expect(boot.max.y).toBeGreaterThan(0.29)
+    expect(boot.max.y).toBeGreaterThan(0.26)
     expect(boot.min.y).toBeGreaterThan(-0.01)
-    expect(binding.max.y).toBeGreaterThan(0.25) // the highback comes well up the calf
+    expect(binding.max.y).toBeGreaterThan(0.12) // a low highback: over the heel, well short of the top of the boot
+    expect(binding.max.y).toBeLessThan(boot.max.y - 0.04)
     expect(binding.max.z - binding.min.z).toBeLessThan(0.2)
     for (const g of [glove.shell, glove.leather]) for (const v of g.attributes.position.array) expect(Number.isFinite(v)).toBe(true)
     const hand = box(glove.leather)

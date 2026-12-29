@@ -108,7 +108,7 @@ const SHELL = [0.085, 0.09, 0.1], PANEL = [0.2, 0.21, 0.23], RUBBER = [0.025, 0.
 // the middle of the boot from the toe back to the heel and up the leg: [x, y, across (top to bottom), side]
 const SPINE = [
   [0.158, 0.05, 0.02, 0.03], [0.142, 0.056, 0.04, 0.047], [0.11, 0.062, 0.05, 0.056], [0.06, 0.068, 0.056, 0.058], [0.01, 0.08, 0.066, 0.057],
-  [-0.035, 0.1, 0.078, 0.056], [-0.062, 0.14, 0.076, 0.055], [-0.066, 0.19, 0.066, 0.055], [-0.058, 0.25, 0.063, 0.057], [-0.048, 0.3, 0.066, 0.061], [-0.045, 0.318, 0.06, 0.056],
+  [-0.035, 0.1, 0.078, 0.056], [-0.062, 0.14, 0.076, 0.055], [-0.066, 0.18, 0.066, 0.055], [-0.064, 0.225, 0.063, 0.057], [-0.062, 0.262, 0.066, 0.061], [-0.061, 0.278, 0.06, 0.056],
 ]
 const lerp = (a, b, k) => a + (b - a) * k
 // The boot's section k of the way along its spine (whole numbers are the sections above): its middle, the axis that
@@ -140,7 +140,7 @@ export function bootGeometry(accent = [0.8, 0.16, 0.1]) {
     const path = []
     for (let i = 0; i <= 12; i++) {
       const u = i / 12, x = lerp(-0.146, 0.164, u), end = Math.pow(Math.abs(u * 2 - 1), 3)
-      path.push({ p: [x, (y0 + y1) / 2 + end * 0.012, 0], r: [(y1 - y0) / 2, (0.058 + grow) * Math.sqrt(Math.max(0.04, 1 - Math.pow(Math.abs(u * 2 - 1), 3.2))) * (u < 0.5 ? 0.93 : 1)], c, sq: 4 })
+      path.push({ p: [x, (y0 + y1) / 2 + end * 0.002, 0], r: [(y1 - y0) / 2, (0.058 + grow) * Math.sqrt(Math.max(0.04, 1 - Math.pow(Math.abs(u * 2 - 1), 3.2))) * (u < 0.5 ? 0.93 : 1)], c, sq: 4 })
     }
     return sweep(path, { sides: 12 })
   }
@@ -172,35 +172,29 @@ export function bootGeometry(accent = [0.8, 0.16, 0.1]) {
   const cuff = SPINE[9]
   parts.push(sweep([[-0.006, 0.0], [0.004, 0.006], [0.014, 0.0]].map(([dy, r]) => ({ p: [cuff[0] + 0.002, cuff[1] + 0.006 + dy, 0], r: [cuff[2] + r, cuff[3] + r], c: WEB })), { sides: 22, caps: false }))
   parts.push(plate((u, t) => skin(7.6 + t * 0.55, (u - 0.5) * 2.9, 0.004), { nu: 14, nv: 2, thick: 0.004, color: WEB }))
-  parts.push(solid(new THREE.TorusGeometry(0.014, 0.0035, 5, 10, Math.PI), WEB, -0.118, 0.292, 0, 0, Math.PI / 2, 0))
+  parts.push(solid(new THREE.TorusGeometry(0.014, 0.0035, 5, 10, Math.PI), WEB, -0.13, 0.256, 0, 0, Math.PI / 2, 0))
   return mergeGeometries(parts)
 }
 
 // ---------- the binding ----------
 const FRAME = [0.035, 0.036, 0.04], PAD = [0.07, 0.072, 0.078], ALU = [0.5, 0.52, 0.55], RIB = [0.12, 0.125, 0.135]
-// An all-mountain strap binding for the boot above, the workhorse kind: a bare black tray on bushings, an aluminium heel
-// cup, a tall ribbed highback with two windows in it, a wide webbed ankle strap, a cap strap over the toes, metal ratchets.
+// A strap binding for the boot above, kept clean and simple like a good toy of one: a flat black tray, an aluminium heel
+// cup, a low plain highback, a wide webbed ankle strap, a cap strap over the toes, metal ratchets.
 export function bindingGeometry(accent = [0.62, 0.63, 0.65]) {
   const parts = []
   // base: the tray the boot stands in, the disc that bolts it to the board, bushings and a ramp under the toes
   parts.push(box(0.2, 0.011, 0.13, FRAME, -0.012, 0.0055, 0), rod(0.05, 0.004, [0.16, 0.16, 0.18], 0, 0.0125, 0))
   for (const [x, z] of [[0.02, 0.02], [-0.02, 0.02], [0.02, -0.02], [-0.02, -0.02]]) parts.push(rod(0.0055, 0.006, ALU, x, 0.0135, z))
-  parts.push(box(0.075, 0.012, 0.112, PAD, 0.118, 0.012, 0, 0, 0, 0.12), box(0.06, 0.006, 0.112, PAD, -0.085, 0.013, 0), box(0.012, 0.004, 0.09, accent, 0.15, 0.022, 0, 0, 0, 0.12))
+  parts.push(box(0.075, 0.006, 0.112, PAD, 0.118, 0.008, 0), box(0.06, 0.006, 0.112, PAD, -0.085, 0.008, 0))
   // side rails, low at the toes and rising to carry the heel cup
   for (const s of [-1, 1]) parts.push(plate((u, t) => [lerp(0.085, -0.125, u), 0.006 + t * lerp(0.022, 0.075, Math.pow(u, 1.6)), s * (0.066 + 0.003 * u)], { nu: 10, nv: 3, thick: 0.006, color: FRAME }))
   // the heel cup: one band of aluminium round the back of the boot
   parts.push(plate((u, t) => { const an = (u - 0.5) * Math.PI * 1.08; return [-0.094 - Math.cos(an) * 0.076, 0.05 + t * 0.026 + 0.014 * Math.cos(an), Math.sin(an) * 0.07] }, { nu: 18, nv: 2, thick: 0.007, color: ALU }))
-  // the highback
+  // the highback: low and plain, one clean moulded piece cupping the heel of the boot
   parts.push(plate((u, t) => {
-    const wide = lerp(1.3, 0.7, Math.pow(t, 1.2)), an = Math.PI + (u - 0.5) * 2 * wide, q = skin(5.7 + t * 3.15, an, 0.012)
-    return [q[0], q[1] - (t > 0.72 ? Math.pow(Math.abs(u * 2 - 1), 2.2) * (t - 0.72) * 0.2 : 0), q[2]]
-  }, { nu: 30, nv: 22, thick: 0.008, color: (s, t) => {
-    const a = Math.abs(s - 0.5)
-    if (t > 0.3 && t < 0.72 && a > 0.1 && a < 0.3 - (t - 0.3) * 0.12) return [0.012, 0.012, 0.014] // the windows
-    if (a < 0.05 || Math.abs(a - 0.36) < 0.025) return RIB // the spine and the ribs
-    return t > 0.93 ? PAD : FRAME
-  } }))
-  parts.push(box(0.014, 0.04, 0.034, ALU, -0.155, 0.118, 0, 0, 0, -0.1)) // the block that sets how far it leans
+    const wide = lerp(1.2, 0.85, t), an = Math.PI + (u - 0.5) * 2 * wide, q = skin(5.7 + t * 1.7, an, 0.011)
+    return [q[0], q[1] - (t > 0.6 ? Math.pow(Math.abs(u * 2 - 1), 2.2) * (t - 0.6) * 0.12 : 0), q[2]]
+  }, { nu: 22, nv: 8, thick: 0.008, color: FRAME }))
   // straps: webbing over padding, down both sides to the rails
   const strap = (k, wide, reach, lattice) => plate((u, t) => {
     const q = skin(k + (t - 0.5) * wide, (u - 0.5) * 2 * reach, 0.012)

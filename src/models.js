@@ -284,7 +284,7 @@ export function makeFirstPersonRig(boardMat, accentMat) {
   const bootGeo = bootGeometry()
   for (const b of board.userData.bindings) {
     const boot = new THREE.Mesh(bootGeo, bootMat)
-    boot.position.y = 0.019
+    boot.position.y = 0.011 // flat on the tray
     b.add(boot)
   }
   board.children.forEach((o) => { if (o.position.z) o.userData.rest = { x: o.position.x, y: o.position.y, z: o.position.z, q: o.quaternion.clone() } }) // boots and bindings ride on the flex

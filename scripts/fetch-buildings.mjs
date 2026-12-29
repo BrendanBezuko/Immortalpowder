@@ -65,7 +65,8 @@ async function ask(q, tries = 0) {
 }
 async function fetchPlace(p, data) {
   const at = `(around:${R},${p.lat},${p.lon})`
-  const found = await ask(`[out:json][timeout:90];(way${at}["building"];way${at}["power"~"^(line|minor_line)$"];);out tags geom;`)
+  // only the buildings by the lifts and runs are asked for: a whole ski town is a lot for a busy public server
+  const found = await ask(`[out:json][timeout:60];(way${at}["aerialway"];way${at}["piste:type"="downhill"];)->.r;(way(around.r:${NEAR})["building"];way${at}["power"~"^(line|minor_line)$"];);out tags geom;`)
   // what the resort is: every point of its lifts and runs, to keep only the buildings that stand by them
   const lines = [...data.lifts, ...data.runs].map((l) => unpack(l.p)), stations = data.lifts.flatMap((l) => { const q = unpack(l.p); return [q[0], q[q.length - 1]] })
   const from = (x, z) => {
