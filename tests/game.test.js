@@ -2104,7 +2104,7 @@ describe('the tutorial', () => {
 import { SPECIES, FORM_H, regionOf, floraOf, speciesAt, treelineAt } from '../src/trees.js'
 import { riversNear, riverAt, levelOf, lowAt, openWater, bankAt, iceAt, shoreAt, stuffAlong, ICE_TOP } from '../src/water.js'
 import { plantsInRect, logsInRect, trunkOf } from '../src/terrain.js'
-import { carve } from '../src/relief.js'
+import { carve, ridgeAt, cragAt } from '../src/relief.js'
 import { unpackParts } from '../src/forest.js'
 import { PRESETS as PLACES } from '../src/places.js'
 import fs from 'node:fs'
@@ -2175,6 +2175,37 @@ describe('a real mountain', () => {
     expect(n.wet).toBeGreaterThan(n.rocks * 0.25)
     expect(n.rocks).toBeGreaterThan(n.logs * 8)
     expect(n.logs).toBeGreaterThan(10)
+  })
+  it('a crest comes to an edge, with a cornice over its lee side in places, teeth of bare rock in others, and a pointed summit', () => {
+    // a ridge running north to south that rises to a summit, well above the trees
+    const n = 256, res = 20, d = new Float32Array(n * n)
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) d[j * n + i] = 2600 - Math.abs((i - 128) * res) * 0.7 - Math.abs((j - 128) * res + 600) * 0.22
+    const r = { ...DEFAULTS, relief: 1, dem: { data: d, size: n, res, big: 1, px0: 128, pz0: 128, lat: 46, lon: 8, treeline: 1800 } }, plain = { ...r, features: 0 }
+    const on = ridgeAt(3, -1500, r), off = ridgeAt(400, -1500, r)
+    expect(off).toBeNull() // an even slope is not a crest
+    expect(on.k).toBeGreaterThan(0.008)
+    expect(Math.abs(on.d - 3 * Math.sign(on.ex))).toBeLessThan(2.5) // it knows how far off the crest line it is, and on which side
+    expect(on.ex * Math.cos(0.9) + on.ez * Math.sin(0.9)).toBeGreaterThan(0) // and which side is the lee
+    let lips = 0, crags = 0, bare = 0, sharper = 0, spots = 0
+    for (let z = -1900; z < 500; z += 9) {
+      if (Math.abs(z + 600) < 90) continue
+      spots++
+      if (heightAt(0, z, r, 1) - heightAt(0, z, plain, 1) > 3) sharper++ // the tent has been given an edge, seen from afar too
+      // straight down from the lip on the lee side, more than a rider is tall
+      if (cragAt(0, z, r) < 0.05 && Math.max(...[0, 1, 2, 3].map((x) => heightAt(x, z, r) - heightAt(x + 4, z, r))) > 5.5) lips++
+      if (cragAt(0, z, r) > 0.5) { crags++; if (surfaceAt(0, z, 0, 0, r, 0, heightAt(0, z, r)).depth < 0.28) bare++ }
+    }
+    expect(sharper).toBeGreaterThan(spots * 0.7)
+    expect(lips).toBeGreaterThan(15)
+    expect(crags).toBeGreaterThan(15)
+    expect(crags).toBeLessThan(spots * 0.6) // most of a crest is snow
+    expect(bare).toBe(crags)
+    expect(rocksInRect(-12, -1900, 12, 500, r).filter((k) => cragAt(k.x, k.z, r) > 0.25).length).toBeGreaterThan(8) // blocks stand out of it
+    const top = ridgeAt(4, -596, r)
+    expect(top.peak).toBeGreaterThan(0.3)
+    expect(top.r).toBeLessThan(15)
+    expect(heightAt(0, -600, r, 1) - heightAt(0, -600, plain, 1)).toBeGreaterThan(heightAt(0, -1500, r, 1) - heightAt(0, -1500, plain, 1) + 1.5) // the summit stands above its ridge
+    expect(cragAt(0, -1500, { ...r, dem: { ...r.dem, treeline: 3000 } })).toBe(0) // none of it down in the trees
   })
   it('the forest is thickest low on the mountain and opens into meadows at the bottom', () => {
     const n = { high: [0, 0], dense: [0, 0], meadow: [0, 0] }

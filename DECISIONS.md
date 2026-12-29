@@ -174,3 +174,14 @@ sheets. Sampling by place needs no ids per river and no stored state, and keeps 
 **Alternatives:** Real refraction of the terrain under the water (rejected: a second render pass, and the bed is only
 1.25 m squares). Solid stream stones and logs (not done: they are small and stand in or over open water).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Crests and summits are found from how the ground bends
+**Decision:** `ridgeAt` (relief.js) reads the curvature of a smoothed copy of the elevation map (on a generated mountain,
+of its broad swells): a strongly convex line is a crest, convex both ways a summit, and slope divided by curvature gives
+the distance to the crest line. On that it puts a sharper edge and a summit horn (seen from afar too), and close up
+either a cornice on the lee side or rock teeth with the snow blown off and loose blocks. The per-cell cornice feature
+on real mountains is gone; crests carry their own, all along.
+**Rationale:** Owner asked for ridge lines with cornices, real summits and rock sticking out. An elevation map draws a
+ridge as smooth as a tent; curvature finds every crest at any angle with one lookup, with no search per point.
+**Alternatives:** Tracing ridge lines as polylines, like the rivers (more exact, but much more code and state).
+**Decided by:** Owner request, approach by Claude.

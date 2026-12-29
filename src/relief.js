@@ -5,7 +5,7 @@
 //  - couloirs: on the steepest high faces the ribs stand up as rock fins, with snow between them
 //  - cliff bands with flat benches between them, that pinch out so there is always a way round
 //  - peaks and crests loaded with fat pillows of snow
-import { hash2, fbm, ridged } from './terrain.js'
+import { hash2, fbm, ridged, broadAt } from './terrain.js'
 import { alpineAt, massifMask } from './alpine.js'
 import { pillowTops } from './pillows.js'
 import { parksOf } from './park.js'
@@ -41,13 +41,21 @@ function landOf(dem) {
   if (l) return l
   const n = dem.size, near = blur(blur(dem.data, n, 1), n, 1), wide = blur(blur(dem.data, n, 5), n, 5)
   const gx = new Float32Array(n * n), gz = new Float32Array(n * n), up = new Float32Array(n * n)
+  // how the ground bends, for finding its crests and summits: read off a smoother copy, or every pixel would be a peak
+  const mid = blur(blur(dem.data, n, 2), n, 2), r2 = dem.res * dem.res
+  const mx = new Float32Array(n * n), mz = new Float32Array(n * n), xx = new Float32Array(n * n), xz = new Float32Array(n * n), zz = new Float32Array(n * n)
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const o = j * n + i, a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), p = Math.max(0, j - 1), q = Math.min(n - 1, j + 1)
     gx[o] = (near[j * n + b] - near[j * n + a]) / ((b - a || 1) * dem.res)
     gz[o] = (near[q * n + i] - near[p * n + i]) / ((q - p || 1) * dem.res)
     up[o] = near[o] - wide[o]
+    mx[o] = (mid[j * n + b] - mid[j * n + a]) / ((b - a || 1) * dem.res)
+    mz[o] = (mid[q * n + i] - mid[p * n + i]) / ((q - p || 1) * dem.res)
+    xx[o] = (mid[j * n + b] + mid[j * n + a] - 2 * mid[o]) / r2
+    zz[o] = (mid[q * n + i] + mid[p * n + i] - 2 * mid[o]) / r2
+    xz[o] = (mid[q * n + b] - mid[q * n + a] - mid[p * n + b] + mid[p * n + a]) / ((b - a || 1) * (q - p || 1) * r2)
   }
-  lands.set(dem, (l = { gx, gz, up }))
+  lands.set(dem, (l = { gx, gz, up, mx, mz, xx, xz, zz }))
   return l
 }
 // The lie of the land at a point: g how steep, (fx, fz) straight down the hill, up metres above the ground around it.
@@ -63,6 +71,89 @@ export function lieAt(x, z, c) {
   const at = (f) => (f[o] * w0 + f[o + 1] * w1 + f[o + n] * w2 + f[o + n + 1] * w3) * R
   const gx = at(l.gx), gz = at(l.gz), g = Math.hypot(gx, gz)
   return { g, fx: g > 1e-5 ? -gx / g : 0, fz: g > 1e-5 ? -gz / g : -1, up: at(l.up) }
+}
+
+// ---------- crests and summits ----------
+// An elevation map draws a ridge as smooth as a tent, and a generated mountain's are only swells. This finds where the
+// ground really comes to a crest, from how it bends, so that an edge, a cornice and teeth of rock can be put on it.
+// k: how sharply it bends over the crest (1/m). (ex, ez): straight across it, pointing downwind. d: metres from the crest
+// line, more than 0 in its lee. wind: 1 when the wind blows square across it. peak: 0..1 a summit, r metres from its top.
+const WIND = [Math.cos(0.9), Math.sin(0.9)] // as in snow.js
+export function ridgeAt(x, z, c) {
+  let gx, gz = 0, a, b = 0, e = 0
+  if (c.dem) {
+    const dem = c.dem, l = landOf(dem), n = dem.size, R = c.relief ?? 1
+    const u = Math.min(n - 1.001, Math.max(0, x / dem.res + dem.px0)), v = Math.min(n - 1.001, Math.max(0, z / dem.res + dem.pz0))
+    const i = Math.floor(u), j = Math.floor(v), s = u - i, t = v - j, o = j * n + i
+    const w0 = (1 - s) * (1 - t), w1 = s * (1 - t), w2 = (1 - s) * t, w3 = s * t
+    const at = (f) => (f[o] * w0 + f[o + 1] * w1 + f[o + n] * w2 + f[o + n + 1] * w3) * R
+    a = at(l.xx)
+    e = at(l.zz)
+    if (a + e > -0.003) return null // most of a mountain is not a crest
+    gx = at(l.mx)
+    gz = at(l.mz)
+    b = at(l.xz)
+  } else {
+    // its ridges run down the fall line
+    const E = 14, m = broadAt(x, z, c), p = broadAt(x + E, z, c), q = broadAt(x - E, z, c)
+    a = (p + q - 2 * m) / (E * E)
+    gx = (p - q) / (2 * E)
+  }
+  const half = (a + e) / 2, root = Math.sqrt(Math.max(0, half * half - (a * e - b * b))), l1 = half - root, l2 = half + root
+  if (l1 > (c.dem ? -0.003 : -0.0016)) return null
+  let ex = b, ez = l1 - a
+  if (Math.abs(ex) + Math.abs(ez) < 1e-9) { ex = 1; ez = 0 }
+  const il = 1 / Math.hypot(ex, ez), blows = (ex * WIND[0] + ez * WIND[1]) * il, s = blows < 0 ? -il : il
+  ex *= s
+  ez *= s
+  const d = Math.max(-90, Math.min(90, (gx * ex + gz * ez) / l1))
+  let peak = 0, r = 0
+  if (l2 < -0.0012) {
+    const det = a * e - b * b
+    r = Math.hypot(e * gx - b * gz, a * gz - b * gx) / det
+    peak = smooth(0.0012, 0.005, -l2) * smooth(70, 45, r)
+  }
+  return { k: -l1, ex, ez, d, wind: Math.abs(blows), peak, r }
+}
+// What stands on a crest at (x, z). on: 0..1 how much of a crest it is. crag: 0..1 broken rock, on the stretches the wind
+// keeps bare and on summits; the rest of it carries snow.
+function crestAt(x, z, c, high) {
+  if (high < 0.3) return null
+  const rd = ridgeAt(x, z, c)
+  if (!rd) return null
+  const k = rd.k * (c.dem ? 1 : 2.2) // a generated mountain's ridges are broad swells; they count as crests all the same
+  const on = smooth(0.004, 0.012, k) * smooth(60, 34, Math.abs(rd.d)) * smooth(0.3, 0.7, high)
+  if (on <= 0) return null
+  const rocky = smooth(0.5, 0.6, fbm(x * 0.011 + 40, z * 0.011, c.seed + 84, 2))
+  return { rd, on, k, crag: Math.max(rocky, rd.peak * smooth(26, 9, rd.r)) }
+}
+// 0..1: bare, broken rock on a crest or a summit here. The wind has left it no snow, and blocks of it stand loose.
+export function cragAt(x, z, c) {
+  if (c.school || !((c.features ?? 0) > 0)) return 0
+  const cr = crestAt(x, z, c, alpineAt(x, z, c))
+  return cr ? cr.on * cr.crag * smooth(13, 4, Math.abs(cr.rd.d)) * wildAt(x, z, c) * (1 - massifMask(x, z, c)) : 0
+}
+// Metres a crest adds to the mountain: a sharper edge, a summit that comes to a point, and on top of those, close up,
+// teeth of rock or a cornice built out over the lee side.
+function crestAdd(x, z, c, high, coarse) {
+  const cr = crestAt(x, z, c, high)
+  if (!cr) return 0
+  const { rd, on, crag } = cr, ad = Math.abs(rd.d)
+  let h = on * Math.min(9, 520 * cr.k) * Math.pow(Math.max(0, 1 - ad / 24), 1.5)
+  if (rd.peak > 0) h += on * rd.peak * (7 + 9 * rd.peak) * Math.pow(Math.max(0, 1 - rd.r / 48), 1.6)
+  if (coarse) return h
+  if (crag > 0) {
+    // gendarmes: towers and blocks along the edge, sheer sided, no two the same height
+    const tooth = smooth(0.47, 0.68, fbm(x * 0.095 + 7, z * 0.095, c.seed + 85, 2)), block = fbm(x * 0.05, z * 0.05 + 9, c.seed + 87, 2)
+    h += on * crag * smooth(13, 3, ad) * (1.5 + (3 + 9 * block) * tooth)
+  }
+  // a cornice: the wind packs snow up the side it blows on and out over the edge, and the lee side falls sheer from the lip
+  const lee = 2.6 // a sheerer face comes out as saw teeth where the crest crosses the grid at an angle
+  if (rd.d > -18 && rd.d < lee) {
+    const laden = fbm(x * 0.016 + 60, z * 0.016, c.seed + 86, 2), H = on * (1 - crag) * smooth(0.2, 0.55, rd.wind) * smooth(0.36, 0.52, laden) * (2.4 + 5 * laden)
+    h += rd.d <= 0 ? H * Math.pow(smooth(-18, 0, rd.d), 1.8) : H * (1 - smooth(0, lee, rd.d))
+  }
+  return h
 }
 
 // ---------- carving ----------
@@ -139,6 +230,7 @@ export function carve(x, z, y, c, coarse = false) {
       }
     }
   }
+  if (coarse !== 2) h += crestAdd(x, z, c, high, coarse)
   if (!coarse) {
     // gnarled ground: roots, deadfall and rocks under the snow, worst in the thick forest
     const low = lowAt(x, z, y, l.g, c), rough = (0.3 + 0.7 * low.dense + 0.25 * steep) * (1 - 0.8 * low.meadow) * (0.4 + 1.2 * smooth(0.35, 0.65, fbm(x * 0.018, z * 0.018, c.seed + 81, 2)))

@@ -267,3 +267,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 106. As a rider, the ground is gnarled like real terrain, with logs, stumps and little saplings sticking out of the snow.
 107. As a player, I can see who made the free models in the game.
 108. As a rider, streams look like real ones: crystal clear water over a bed of stones, steep cut banks in some places and gentle ones I can ride down in others, rocks and fallen logs with moss on them, and sheets of snow-covered ice I can ride across.
+109. As a rider, ridge lines are real ones: they come to an edge, the wind has built cornices out over their lee side, rock towers and loose blocks stick out of the snow where it has been blown bare, and a summit comes to an actual point.

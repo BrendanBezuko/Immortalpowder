@@ -4,7 +4,7 @@ import { demHeight, treeLine } from './dem.js'
 import { featureAdd, lakeAt, naturalAt, keepClear, shapedAt, boulderSize, windOf, downOf, acrossOf, GARDEN_R } from './features.js'
 import { PARK, parkRelief, parkHeight, nearPark, schoolBase } from './park.js'
 import { alpineAt, inMassif, plastered } from './alpine.js'
-import { carve, gullyBed, lieAt } from './relief.js'
+import { carve, gullyBed, lieAt, cragAt } from './relief.js'
 import { riverAt, cutBed, lowAt, meadowRelief } from './water.js'
 import { SPECIES, KIT, YOUNG, floraOf, speciesAt, giantShare } from './trees.js'
 
@@ -90,6 +90,12 @@ export function heightAt(x, z, c, coarse = false) {
   return parkHeight(h, x, z, c)
 }
 
+// The broad ridges and bowls of a generated mountain: metres above or below the plain slope.
+export function broadAt(x, z, c) {
+  const s = -z, inPark = c.park ? smoothstep(PARK.s0 - 170, PARK.s0 - 20, s) * smoothstep(PARK.s1 + 170, PARK.s1 + 20, s) : 0
+  return (fbm(x * 0.0034 + 70, z * 0.0012, c.seed + 63, 2) - 0.5) * c.slope * 95 * Math.min(1, c.bumpiness / 4) * smoothstep(60, 220, Math.hypot(x, z)) * Math.max(1 - inPark, smoothstep(100, 280, Math.abs(x)))
+}
+
 // The generated mountain before features: the fall line, pitches, rolls and cliff bands.
 // even: 1 spreads the cliff bands out into plain steepness, so no rock step cuts across a spine wall or a pillow ridge
 export function procBase(x, z, c, even = 0) {
@@ -100,8 +106,7 @@ export function procBase(x, z, c, even = 0) {
   const rolling = (fbm(x * 0.02, z * 0.02, c.seed, 4) - 0.5) * c.bumpiness * 5
   const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
   // broad ridges and bowls side by side, so it is a mountain and not a ramp; the park keeps to its own even strip
-  const s = -z, inPark = c.park ? smoothstep(PARK.s0 - 170, PARK.s0 - 20, s) * smoothstep(PARK.s1 + 170, PARK.s1 + 20, s) : 0
-  const broad = (fbm(x * 0.0034 + 70, z * 0.0012, c.seed + 63, 2) - 0.5) * c.slope * 95 * Math.min(1, c.bumpiness / 4) * smoothstep(60, 220, Math.hypot(x, z)) * Math.max(1 - inPark, smoothstep(100, 280, Math.abs(x)))
+  const broad = broadAt(x, z, c)
   let ledge = 0
   if (c.cliffs > 0) {
     // a band of cliff comes and goes along the face: where it pinches out it is only a steeper pitch, and that is the way round
@@ -315,6 +320,8 @@ function dropRock(ix, iz, c) {
   chance = (chance + 0.24 * dense * Math.min(1, c.treeDensity * 3.3)) * (1 - 0.8 * meadow) // the thick forest is rocky
   if (river && river.d < river.w + 9) chance = Math.max(chance, 0.4) // and so are the banks
   chance *= 1 - 0.93 * alpineAt(x, z, c) // up high the rock is in the faces; loose boulders end up lower down
+  const crag = cragAt(x, z, c) // and in the broken crests and summits, where blocks of it stand out of the snow
+  if (crag > 0.25) chance = Math.max(chance, 0.6 * crag)
   if (nearPark(x, z, c, -4) || lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c) || c.resort?.on(x, z) > 0.1) return null
   // rock gardens: a tight field of big boulders under snow pillows
   const f = naturalAt(x, z, c)
@@ -327,7 +334,7 @@ function dropRock(ix, iz, c) {
   if (hash2(ix, iz, c.seed + 21) > chance) return null
   // mostly small ones, and now and then a house
   const luck = hash2(ix, iz, c.seed + 24)
-  return { x, z, s: garden ? 1.1 + luck * 1.4 : 0.5 + luck * 1.2 + 1.9 * luck ** 7 }
+  return { x, z, s: garden ? 1.1 + luck * 1.4 : crag > 0.25 ? 0.8 + luck * 1.7 : 0.5 + luck * 1.2 + 1.9 * luck ** 7 }
 }
 
 export function rocksInRect(x0, z0, x1, z1, c) {

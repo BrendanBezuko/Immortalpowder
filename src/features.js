@@ -7,7 +7,6 @@ import { alpineAt, inMassif, massifAdd } from './alpine.js'
 import { pillowTops } from './pillows.js'
 import { nearPark } from './park.js'
 import { lieAt } from './relief.js'
-import { demHeight } from './dem.js'
 import { riverAt } from './water.js'
 
 const smooth = (a, b, x) => {
@@ -24,7 +23,7 @@ export const NATURAL_NAMES = {
   couloir: 'Couloir', cornice: 'Cornice', garden: 'Rock garden', icefall: 'Frozen waterfall', lake: 'Frozen lake', cave: 'Ice cave',
   boulders: 'Boulder gully', well: 'Rock well', bench: 'Bench',
 }
-// on a real mountain each is turned to face down the slope it lies on; cornices go where there is a crest to hang from
+// on a real mountain each is turned to face down the slope it lies on; its crests carry their own cornices (relief.js)
 const DEM_TYPES = ['lip', 'pillows', 'gully', 'chute', 'spine', 'drop', 'couloir', 'garden', 'boulders', 'well', 'bench']
 const DEM_W = [0.1, 0.13, 0.06, 0.09, 0.07, 0.1, 0.13, 0.1, 0.12, 0.1, 0.1]
 // how steep the ground has to be, and may be, for each
@@ -66,11 +65,7 @@ function makeNatural(ix, iz, c) {
     fx = l.fx
     fz = l.fz
     slope = l.g
-    const crest = high > 0.3 && crestAt(cx, cz, c)
-    if (crest) {
-      type = 'cornice'
-      ;({ fx, fz, ox, oz } = crest)
-    } else if (slope < PITCH[type][0] || slope > PITCH[type][1]) {
+    if (slope < PITCH[type][0] || slope > PITCH[type][1]) {
       if (slope < 0.35 || slope > 1.4) return null
       type = high > 0.5 ? (slope > 0.6 ? 'couloir' : 'spine') : slope < 1 ? 'boulders' : 'chute'
     }
@@ -80,23 +75,6 @@ function makeNatural(ix, iz, c) {
   return { type, cx: cx + ox, cz: cz + oz, mx: cx, mz: cz, fx, fz, slope, r1: hash2(ix, iz, c.seed + 710), r2: hash2(ix, iz, c.seed + 711), ix, iz }
 }
 
-// Is there a crest here, a ridge or the dip of a saddle between two peaks? Then: which way is downwind over it, and how far
-// off the very top of it is.
-const WIND = [Math.cos(0.9), Math.sin(0.9)] // as in snow.js
-function crestAt(cx, cz, c) {
-  const h = (x, z) => demHeight(c.dem, x, z) * (c.relief ?? 1), E = 38, mid = h(cx, cz)
-  let best = 7, dir = null
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI, x = Math.cos(a), z = Math.sin(a), falls = mid - (h(cx + x * E, cz + z * E) + h(cx - x * E, cz - z * E)) / 2
-    if (falls > best) { best = falls; dir = [x, z] }
-  }
-  if (!dir) return null
-  const s = dir[0] * WIND[0] + dir[1] * WIND[1] < 0 ? -1 : 1, fx = dir[0] * s, fz = dir[1] * s
-  let top = -Infinity, off = 0
-  for (let d = -18; d <= 18; d += 3) { const y = h(cx + fx * d, cz + fz * d); if (y > top) { top = y; off = d } }
-  if (Math.abs(off) > 13) return null // no crest, only the shoulder of something
-  return { fx, fz, ox: fx * off, oz: fz * off }
-}
 
 // Metres down the hill and across it from the middle of a feature.
 export const downOf = (f, x, z) => (x - f.cx) * f.fx + (z - f.cz) * f.fz
