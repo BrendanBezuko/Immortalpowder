@@ -4,7 +4,7 @@
 3. As a player I get tricks, scoring and combos. While airborne the grab, spin, flip and airtime show on screen, and any new best from a trick, butter, grind or distance milestone is saved in the browser.
 4. As a player my crew hollers at my tricks and wipeouts (synthesized audio only, nothing recorded).
 5. As a player I can play with no accounts, tracking or network calls.
-6. As a player I can use a gamepad (left stick steer, RT tuck, LT/B brake, A jump/grab, LB/RB or right stick spin, Start pause, Y restart, Back settings) with rumble on landings and crashes.
+6. As a player I can use a gamepad (left stick steer, RT nose press, LT tail press, B brake, A jump/grab, Start pause, Y restart, Back settings) with rumble on landings and crashes.
 7. As a player I get a day/night cycle (sun, moon, stars, shadows, dusk/dawn colors, night headlamp) with a configurable start hour and day length.
 8. As a player I see detailed models (several tree types, boulders, a shaped board with boots and gloves, detailed crew) that look like real backcountry wilderness.
 9. As a player I can open a world map, pick ANY mountain on Earth (or a preset), and have that real terrain generated in real time from public elevation data (trees thin out at a latitude-based tree line, boulders above it).
@@ -223,7 +223,7 @@ the resort's own slope; its features are ours, as nobody publishes the real layo
 
 ## 64. Terrain parks marked on the maps
 As a rider I want the terrain parks marked on the world map and the mini map by name, and to start at the top of any of them.
-65. As a rider, I brake with S+A on my heels and S+D on my toes.
+65. As a rider, I brake with Shift: with A on my heels, with D on my toes.
 66. As a rider, I wind a trick up before I jump: hold Space, then press and hold directions. W front flip, S back flip, A/D spin, W then A/D rodeo, A/D then W cork. How long I hold it sets how fast and how far it goes; it cannot be started in the air.
 67. As a rider, once I am spinning I press Space again with a direction to grab.
 68. As a rider, Q+E is a nose press and Z+X a tail press (the nose is whichever end was leading when I began, never swapped), and holding one while I steer butters the board round.
@@ -247,10 +247,10 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 86. As a player on foot, I run fast (over 50 km/h), so getting somewhere is quick and fun.
 87. As a player, I can look around: drag the mouse while riding or on foot, or press T to rise above the snow, fly about and click a spot to go there. On foot a click takes me straight there.
 88. As a rider, my spin comes from the carve I set up with and how hard I preload it, and it never just stops in mid-air.
-89. As a rider, I control a spin or flip in the air by leaning: W speeds it up, S slows it down.
+89. As a rider, I control a spin in the air with A or D: the way I am spinning speeds it up, the other way slows it down. A straight flip uses W (faster) and S (slower).
 90. As a rider, I do not have to press Space before the directions. Order only matters for a rodeo (load the flip first) against a cork.
 91. As a rider, a grab locks in: Space, then the direction. I let go with Space and can grab again, and meanwhile W and S work the rotation.
-92. As a rider, W is a nose press and S a tail press, on snow and on metal. W still drives me forward and S with A or D still brakes. Q and Z press too, and butter with A/D.
+92. As a rider, W is a nose press and S a tail press, on snow and on metal; with A or D they butter. Q, E, Z and X do nothing. With Space held W and S are the preload instead. Shift is the brake (A heels, D toes).
 93. As a new player, a tutorial walks me through every control, one at a time, and ticks each off when I have done it. I can skip, go back or leave.
 94. As a new player, the tutorial slope never ends: jumps, rails and boxes keep coming, so there is always another try.
 95. As a player, the tutorial crew are cheesy 90s low-poly women in loud ski suits, coached by Polly. I can have that look for my crew anywhere (Settings, Crew look).

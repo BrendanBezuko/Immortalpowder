@@ -1,5 +1,5 @@
-// Standard-mapping gamepad. Left stick steers (analog), RT tuck, LT/B brake, A jump/grab,
-// RB nose press, LB tail press (steer to butter), wind tricks up on the left stick with A held, hold R3/L3 to look back, Start pause, Y restart, Back = settings.
+// Standard-mapping gamepad. Left stick steers (analog), RT nose press, LT tail press, B brake, A jump/grab,
+// RB and LB press too (steer to butter), wind tricks up on the left stick with A held, hold R3/L3 to look back, Start pause, Y restart, Back = settings.
 const dz = (v, d = 0.15) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d))
 let prev = {}
 let lastPad = null
@@ -16,7 +16,8 @@ export function readPad() {
   const out = {
     steer: dz(p.axes[0] || 0) || (b(14) ? -1 : b(15) ? 1 : 0),
     tuck: v(7) > 0.3 || b(12),
-    brake: v(6) > 0.3 || b(1) || b(13),
+    brake: v(6) > 0.3 || b(13),
+    halt: b(1),
     jumpHeld: cur.jump,
     jumpPressed: edge('jump'),
     walkPressed: edge('walk'),

@@ -143,9 +143,8 @@ body.touch button { touch-action: manipulation; }
 #touch button { padding: 0; border-radius: 50%; background: rgba(10,16,28,.42); border: 2px solid rgba(255,255,255,.45); color: #fff; font-weight: 700; }
 #touch button.on { background: rgba(255,77,46,.85); border-color: #fff; }
 #touch-jump { right: calc(env(safe-area-inset-right) + 22px); bottom: calc(env(safe-area-inset-bottom) + 26px); width: 92px; height: 92px; font-size: 17px; }
-#touch-tail, #touch-nose { width: 64px; height: 64px; font-size: 14px; }
-#touch-tail { right: calc(env(safe-area-inset-right) + 126px); bottom: calc(env(safe-area-inset-bottom) + 32px); }
-#touch-nose { right: calc(env(safe-area-inset-right) + 72px); bottom: calc(env(safe-area-inset-bottom) + 128px); }
+#touch-brake { width: 64px; height: 64px; font-size: 14px; }
+#touch-brake { right: calc(env(safe-area-inset-right) + 126px); bottom: calc(env(safe-area-inset-bottom) + 32px); }
 #stick span { position: absolute; font-size: 12px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,.8); transform: translate(-50%, -50%); }
 #stick [data-dir=up] { left: 50%; top: -12px; }
 #stick [data-dir=down] { left: 50%; top: calc(100% + 12px); }

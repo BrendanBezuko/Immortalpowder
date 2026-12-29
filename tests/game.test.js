@@ -655,7 +655,7 @@ describe('carving and the hockey stop', () => {
     for (let i = 0; i < steps; i++) stepPlayer(p, input, c, 1 / 60)
     return p
   }
-  it('S+A and S+D throw the board across the line, one to each side, and it comes back when released', () => {
+  it('braking to a side throws the board across the line, one to each side, and it comes back when released', () => {
     expect(ride({ brake: true, left: true }, 30).stop).toBeLessThan(-0.95)
     expect(ride({ brake: true, right: true }, 30).stop).toBeGreaterThan(0.95)
     const p = ride({ brake: true, right: true }, 30)
@@ -1036,11 +1036,19 @@ describe('corks and the second set of grabs', () => {
       expect(Math.min(...steps) * 60).toBeGreaterThan(1.5)
     }
   })
-  it('in the air W speeds the rotation up and S slows it down, without stopping it', () => {
-    const end = (input) => fly(spun, (i) => (i < 5 ? none : input), 50).at.pop()
-    expect(end({ tuck: true })).toBeGreaterThan(end(none) * 1.2)
-    expect(end({ brake: true })).toBeLessThan(end(none) * 0.8)
-    expect(end({ brake: true })).toBeGreaterThan(end(none) * 0.35)
+  it('in the air A or D speeds a spin up the way it turns and slows it the other way; W and S do nothing to it', () => {
+    const end = (wind, input) => { const { p } = fly({ wind }, (i) => (i < 5 ? none : input), 50); return Math.abs(p.spin) + Math.abs(p.flip) + Math.abs(p.cork) }
+    for (const kind of ['spin', 'cork', 'rodeo']) for (const dir of [1, -1]) {
+      const w = { kind, dir, way: 1, amt: 0.6 }, free = end(w, none), same = dir > 0 ? { right: true } : { left: true }, other = dir > 0 ? { left: true } : { right: true }
+      expect(end(w, same), kind).toBeGreaterThan(free * 1.2)
+      expect(end(w, other), kind).toBeLessThan(free * 0.8)
+      expect(end(w, other), kind).toBeGreaterThan(free * 0.35)
+      for (const input of [{ tuck: true }, { brake: true }]) expect(end(w, input), kind).toBeCloseTo(free, 5)
+    }
+    const flip = { kind: 'flip', dir: 1, way: 1, amt: 0.6 } // no side to a flip
+    expect(end(flip, { tuck: true })).toBeGreaterThan(end(flip, none) * 1.2)
+    expect(end(flip, { brake: true })).toBeLessThan(end(flip, none) * 0.8)
+    expect(end(flip, { right: true })).toBeCloseTo(end(flip, none), 5)
   })
   it('carving into a jump spins you that way, and adds to what you wound up', () => {
     expect(fly({ setup: 0 }).p.throw).toBe(null)
@@ -1689,20 +1697,34 @@ describe('presses, butters and balance', () => {
     expect(ride([[{ pressB: true, left: true }, 30]]).p.butter).toBeLessThan(-2)
     expect(Math.abs(ride([[{ pressB: true, left: true }, 30]]).p.h)).toBeLessThan(0.15) // you keep going where you were going
   })
-  it('W is a nose press that still drives you on, S a tail press, and S with A or D the brake', () => {
+  it('W is a nose press that still drives you on and S a tail press; with A or D they butter', () => {
     const v = (p) => Math.hypot(p.vx, p.vz), W = ride([[{ tuck: true }, 60]]), S = ride([[{ brake: true }, 60], [none, 3]]), N = ride([[none, 60]])
     expect(W.p.press).toBeGreaterThan(0.9)
     expect(v(W.p)).toBeGreaterThan(v(N.p) + 0.5)
     expect(S.events.find((e) => e.type === 'butter').end).toBe('Tail')
-    expect([modeOf(W.p), modeOf(ride([[{ pressF: true }, 30]]).p)]).toEqual(['ride', 'press'])
-    const tail = ride([[{ brake: true }, 60]]).p, brake = ride([[{ brake: true, left: true }, 60]]).p
-    expect([tail.press < -0.9, Math.abs(tail.stop) < 0.01]).toEqual([true, true])
-    expect([Math.abs(brake.stop) > 0.9, brake.press]).toEqual([true, 0])
-    expect(v(brake)).toBeLessThan(v(tail) * 0.6)
-    expect(Math.abs(ride([[{ brake: true, left: true }, 20], [{ brake: true }, 20]]).p.stop)).toBeGreaterThan(0.9) // still the brake
-    expect(Math.abs(ride([[{ tuck: true, right: true }, 40]]).p.butter)).toBe(0) // W and a carve is a carve
+    for (const [end, sign] of [['tuck', 1], ['brake', -1]]) for (const [side, way] of [['left', -1], ['right', 1]]) {
+      const { p } = ride([[{ [end]: true }, 20], [{ [end]: true, [side]: true }, 30]])
+      expect([p.press * sign > 0.9, p.butter * way > 2, Math.abs(p.stop) < 0.01, modeOf(p)]).toEqual([true, true, true, 'press'])
+      const half = ride([[{ [end]: true, [side]: true }, 34], [none, 5]])
+      expect([half.p.switch, half.events.some((e) => e.type === 'butter' && e.half === 1)]).toEqual([true, true])
+    }
   })
-  it('Q is always a nose press and Z a tail press, whichever end of the board leads', () => {
+  it('with Space held W, S, A and D are the preload: no press, no butter, and S does not brake', () => {
+    for (const held of [{ tuck: true }, { brake: true }, { tuck: true, right: true }, { brake: true, left: true }]) {
+      const { p } = ride([[{ ...held, jumpHeld: true }, 40]])
+      expect([Math.abs(p.press) < 0.01, p.butter, Math.abs(p.stop) < 0.01, !!p.wind]).toEqual([true, 0, true, true])
+    }
+    const { events } = ride([[{ tuck: true, right: true }, 18], [{ jumpHeld: true }, 25], [none, 120]]) // popped out of a butter
+    expect(events.find((e) => e.type === 'land').clean).toBe(true)
+  })
+  it('Shift is the brake: A on the heels, D on the toes, and it beats W and S', () => {
+    for (const more of [{}, { tuck: true }, { brake: true }]) for (const [side, way] of [['left', -1], ['right', 1]]) {
+      const { p } = ride([[{ halt: true, [side]: true, ...more }, 60]])
+      expect([p.stop * way > 0.9, p.butter, Math.hypot(p.vx, p.vz) < 7]).toEqual([true, 0, true])
+    }
+    expect(Math.hypot(...['vx', 'vz'].map((k) => ride([[{ halt: true }, 240]]).p[k]))).toBeLessThan(0.5)
+  })
+  it('nose is always the nose and tail the tail, whichever end of the board leads', () => {
     const end = (input, sw) => {
       const r = ride([[(p) => { if (sw !== undefined && !p.pressEnd) p.switch = sw; return input }, 60], [none, 2]])
       return r.events.find((e) => e.type === 'butter').end
@@ -1912,13 +1934,13 @@ describe('the tutorial', () => {
       carve: pupil('carve', ({ i }) => ({ steer: i % 180 < 90 ? -1 : 1 })),
       fast: pupil('fast', () => ({ tuck: true, steer: 0 })),
       tail: pupil('tail', () => ({ brake: true, steer: 0, jumpHeld: false })),
-      brake: pupil('brake', ({ i }) => ({ brake: i % 200 < 80, steer: i % 400 < 200 ? -1 : 1, jumpHeld: false })),
-      butter: pupil('butter', ({ i }) => ({ pressF: i % 120 < 34, right: i % 120 < 34, steer: undefined, jumpHeld: false }), { from: 220 }),
+      brake: pupil('brake', ({ i }) => ({ halt: i % 200 < 80, steer: i % 400 < 200 ? -1 : 1, jumpHeld: false })),
+      butter: pupil('butter', ({ i }) => ({ tuck: i % 120 < 34, right: i % 120 < 34, steer: undefined, jumpHeld: false }), { from: 220 }),
       back: pupil('back', () => ({ look: true })),
       ollie: pupil('ollie', () => ({})),
       jump: pupil('jump', () => ({})),
       spin: pupil('spin', wind({ right: true }), { crouch: 14 }),
-      air: pupil('air', ({ p, held }) => (held ? { right: true, steer: undefined } : p.throw ? { tuck: p.airTime > 0.2 && p.airTime < 0.45, brake: p.airTime > 0.5 } : {})),
+      air: pupil('air', ({ p, held }) => (held ? { right: true, steer: undefined } : p.throw ? { right: p.airTime > 0.2 && p.airTime < 0.45, left: p.airTime > 0.5 } : {})),
       grab: pupil('grab', grab),
       regrab: pupil('regrab', ({ p }) => { const t = p.airTime, on = !p.grounded && ((t > 0.1 && t < 0.35) || (t > 0.45 && t < 0.75)); return p.grounded ? {} : { jumpHeld: on, jumpPressed: on && Math.abs(t - 0.46) < 0.009, grabX: (t > 0.15 && t < 0.35) || t > 0.5 ? 1 : 0 } }),
       front: pupil('front', wind({ tuck: true })),

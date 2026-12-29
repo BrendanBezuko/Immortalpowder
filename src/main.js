@@ -335,7 +335,6 @@ function endScout() {
 function flyScout(dt) {
   const s = scout, on = (...k) => k.some((c) => keys.has(c)) ? 1 : 0
   const f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), r = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft')
-  s.alt = Math.min(220, Math.max(5, s.alt * (1 + (on('KeyE') - on('KeyQ')) * 1.2 * dt)))
   const v = (22 + s.alt * 1.3) * dt / (Math.hypot(f, r) || 1)
   const x = s.x + (Math.sin(s.yaw) * f + Math.cos(s.yaw) * r) * v, z = s.z + (-Math.cos(s.yaw) * f + Math.sin(s.yaw) * r) * v
   if (!cfg.dem || insideDem(cfg.dem, x, z, 30)) Object.assign(s, { x, z })
@@ -663,8 +662,7 @@ function readInput(pad) {
   const i = {}
   for (const [code, name] of Object.entries(MAP)) if (keys.has(code)) i[name] = true
   i.jumpHeld = !!i.jump
-  i.pressF = keys.has('KeyQ') || keys.has('KeyE')
-  i.pressB = keys.has('KeyZ') || keys.has('KeyX')
+  i.halt = keys.has('ShiftLeft') || keys.has('ShiftRight')
   i.jumpPressed = jumpPressed
   jumpPressed = false
   i.walkPressed = walkPressed
@@ -673,6 +671,7 @@ function readInput(pad) {
     if (pad.steer) i.steer = pad.steer // analog stick wins over keys when used
     i.tuck ||= pad.tuck
     i.brake ||= pad.brake
+    i.halt ||= pad.halt
     i.pressF ||= pad.pressF
     i.pressB ||= pad.pressB
     i.jumpHeld ||= pad.jumpHeld

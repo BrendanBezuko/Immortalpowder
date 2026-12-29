@@ -2,7 +2,7 @@
 // readTouch() returns the same shape as readPad(), so the game treats a phone like an analog gamepad.
 const RADIUS = 56 // px of thumb travel for full lock
 
-// thumb offset -> steering. Up tucks, down brakes; both only past a clear push so carving never triggers them.
+// thumb offset -> steering. Up is W, down is S; both only past a clear push so carving never triggers them.
 export function stickOutput(dx, dy, r = RADIUS) {
   const clamp = (v) => Math.max(-1, Math.min(1, v / r))
   const x = clamp(dx), y = clamp(dy)
@@ -97,8 +97,7 @@ export class Touch {
       jumpPressed: !!this.tapped.jump,
       walkPressed: !!this.tapped.walk,
       scoutPressed: !!this.tapped.scout,
-      pressF: on('pressF'),
-      pressB: on('pressB'),
+      halt: on('halt'),
       look: on('look'),
     }
     this.tapped = {}

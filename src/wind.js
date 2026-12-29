@@ -7,7 +7,7 @@
 // The longer it is held, the harder it is wound: a faster rotation, so more turns in the same air. It does not matter
 // whether a direction went down before jump or after, only that jump is held a moment, so a quick tap is just a pop.
 // What is held through a landing with jump still down, as in a grab, does not count until it is pressed again.
-// A carve into the take-off adds to it (see startThrow in physics.js), and in the air W / S speed it up or slow it down.
+// A carve into the take-off adds to it (see startThrow in physics.js), and in the air A / D speed it up or slow it down (W / S for a flip).
 const TAU = Math.PI * 2
 const FULL = 0.85 // seconds to wind right up
 const GRACE = 0.2 // fingers never all lift at once: what was wound stays this long after one comes off
