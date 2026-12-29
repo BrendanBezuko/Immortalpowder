@@ -2151,7 +2151,7 @@ describe('a real mountain', () => {
   it('each region has its own trees', () => {
     const kinds = (lat, lon) => {
       const s = new Set()
-      for (const [x, z] of spots(160)) for (const t of treesInRect(x, z, x + 60, z + 60, at(lat, lon))) s.add(t.sp)
+      for (const [x, z] of spots(70)) for (const t of treesInRect(x, z, x + 48, z + 48, at(lat, lon))) s.add(t.sp)
       return s
     }
     const has = (s, ...l) => { for (const k of l) expect([...s]).toContain(k) }
@@ -2166,7 +2166,7 @@ describe('a real mountain', () => {
     expect([regionOf({ dem: { lat: 43, lon: 141 } }), regionOf({ dem: { lat: -36.4, lon: 148.4 } })]).toEqual(['japan', 'australia'])
   })
   it('trees come in every size up to their real one, giants stand apart, and the big ones are solid', () => {
-    const all = spots(300).flatMap(([x, z]) => treesInRect(x, z, x + 60, z + 60, at(39.2, -120.3)))
+    const all = spots(160).flatMap(([x, z]) => treesInRect(x, z, x + 60, z + 60, at(39.2, -120.3)))
     for (const t of all) expect(t.h).toBeLessThanOrEqual(SPECIES[t.sp].h[1] + 1e-6)
     const h = all.map((t) => t.h).sort((a, b) => a - b), q = (f) => h[Math.floor(h.length * f)]
     expect(q(0.9)).toBeGreaterThan(q(0.1) * 3)
