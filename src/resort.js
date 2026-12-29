@@ -1,5 +1,6 @@
 import { demHeight, lonLatToTile } from './dem.js'
 import { FAMOUS } from './places.js'
+import { planLifts, solidsOf } from './lifts.js'
 
 // A resort's real runs, lifts and terrain parks, from OpenStreetMap (downloaded by scripts/fetch-resorts.mjs). Runs are
 // cut through the trees, clear of boulders and rock, and the easier ones are groomed. Pure, so it can be tested.
@@ -136,6 +137,36 @@ export function layResort(data, place, dem) {
   out.touches = (x, z, r) => {
     for (let a = -r; a <= r; a += CELL * 2) for (let b = -r; b <= r; b += CELL * 2) if (a * a + b * b <= r * r && out.on(x + a, z + b) > 0.3) return true
     return false
+  }
+  // what is built on it: lifts, chalets and power lines. Their lines are cut through the trees, and all of it is solid
+  const plan = planLifts(out.lifts, H, out.on), cut = new Uint8Array(n * n)
+  const swath = (a, b, R) => {
+    const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1
+    for (let j = Math.floor((Math.min(a.z, b.z) - R - z0) / CELL); j <= Math.ceil((Math.max(a.z, b.z) + R - z0) / CELL); j++) for (let i = Math.floor((Math.min(a.x, b.x) - R - x0) / CELL); i <= Math.ceil((Math.max(a.x, b.x) + R - x0) / CELL); i++) {
+      if (i < 0 || j < 0 || i >= n || j >= n) continue
+      const px = x0 + i * CELL - a.x, pz = z0 + j * CELL - a.z, u = Math.min(1, Math.max(0, (px * dx + pz * dz) / l2))
+      if (Math.hypot(px - u * dx, pz - u * dz) < R) cut[j * n + i] = 1
+    }
+  }
+  for (const l of plan.lifts) for (let i = 1; i < l.pts.length; i++) swath(l.pts[i - 1], l.pts[i], l.spec.swath)
+  for (const p of plan.power) for (let i = 1; i < p.pts.length; i++) swath(p.pts[i - 1], p.pts[i], 5)
+  for (const k of plan.chalets) swath(k, k, k.r + 7)
+  Object.assign(out, plan)
+  // is this where a lift, a power line or a building has had the trees cleared
+  out.under = (x, z) => {
+    const i = Math.round((x - x0) / CELL), j = Math.round((z - z0) / CELL)
+    return i >= 0 && j >= 0 && i < n && j < n && cut[j * n + i] === 1
+  }
+  const BLOCK = 24, blocks = new Map(), slot = (x, z) => (Math.floor(x / BLOCK) + 32768) * 65536 + Math.floor(z / BLOCK) + 32768
+  for (const s of solidsOf(plan)) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const k = slot(s.x + a * BLOCK, s.z + b * BLOCK)
+    if (!blocks.has(k)) blocks.set(k, [])
+    blocks.get(k).push(s)
+  }
+  // the tower, pole or building within `reach` of (x, z), or null
+  out.solid = (x, z, reach) => {
+    for (const s of blocks.get(slot(x, z)) || []) if (Math.hypot(x - s.x, z - s.z) < s.r + reach) return s
+    return null
   }
   out.find = (name) => runs.filter((r) => r.name === name && !r.area).sort((a, b) => b.len - a.len)[0] || null
   out.longest = runs.reduce((m, r) => (!r.area && r.len > m ? r.len : m), 0)

@@ -33,7 +33,7 @@ export function clearSpot(x, z, cfg) {
   for (let i = 0; i < 90; i++) {
     const a = i * 2.4, r = 1.3 * Math.sqrt(i) * (i ? 1.6 : 0)
     const sx = x + Math.cos(a) * r, sz = z + Math.sin(a) * r
-    if (!treeHit(sx, sz, 1.6, cfg) && !rockHit(sx, sz, 1.6, cfg) && !propHit(sx, heightAt(sx, sz, cfg), sz, cfg)) return { x: sx, z: sz }
+    if (!treeHit(sx, sz, 1.6, cfg) && !rockHit(sx, sz, 1.6, cfg) && !propHit(sx, heightAt(sx, sz, cfg), sz, cfg) && !cfg.resort?.solid?.(sx, sz, 2)) return { x: sx, z: sz }
   }
   return { x, z }
 }
@@ -483,6 +483,12 @@ export function stepPlayer(p, input, cfg, dt) {
       if (r && p.y - heightAt(p.x, p.z, cfg) < r.s * 0.9) {
         bounce(p, r.x, r.z, 0.25)
         events.push({ type: 'tree', what: 'ROCK!' })
+      } else {
+        const b = cfg.resort?.solid?.(p.x, p.z, 0.45) // a lift tower, a power pole or a chalet
+        if (b) {
+          bounce(p, b.x, b.z, 0.2)
+          events.push({ type: 'tree', what: b.what })
+        }
       }
     }
   }

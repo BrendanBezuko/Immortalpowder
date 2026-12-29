@@ -176,7 +176,7 @@ function growTree(ix, iz, c) {
   local *= (1 - 0.93 * meadow * (1 - bankside) * smoothstep(0.7, 0.55, stand)) * (1 - 0.2 * age)
   const roll = giant ? 0 : hash2(ix, iz, c.seed + 1)
   if (roll > local) return null
-  if (nearPark(x, z, c, -12) || lakeAt(x, z, c) || keepClear(x, z, c) || c.resort?.on(x, z) > 0.35) return null // nothing grows out of the ice, or in the line through a feature
+  if (nearPark(x, z, c, -12) || lakeAt(x, z, c) || keepClear(x, z, c) || c.resort?.on(x, z) > 0.35 || c.resort?.under?.(x, z)) return null // nothing grows out of the ice, or in the line through a feature
   let room = 1 // 1 in the forest .. 0 at the tree line
   if (c.dem) {
     room = Math.min(1, (treeLine(c) - demHeight(c.dem, x, z) * (c.relief ?? 1)) / 500) // thin out toward the tree line, none above
@@ -228,7 +228,7 @@ export function plantsInRect(x0, z0, x1, z1, c) {
       const patch = smoothstep(0.42, 0.62, fbm(x * 0.03, z * 0.03, c.seed + 53, 2)), grass = 0.62 * meadow * patch + 0.3 * bank * Math.max(meadow, dense), bush = 0.05 * meadow + 0.04 * dense + 0.16 * bank * Math.max(meadow, dense, 0.3)
       // little trees coming up through the snow, thickest where the old ones let the light in
       const forest = c.dem ? smoothstep(1, 0.9, up) : 1 - alpineAt(x, z, c), young = Math.min(1, c.treeDensity * 3.3) * forest * (1 - 0.75 * meadow) * (0.035 + 0.14 * smoothstep(0.52, 0.7, fbm(x * 0.022 + 5, z * 0.022, c.seed + 61, 2)))
-      if (r > grass + bush + young || nearPark(x, z, c, 0) || c.resort?.on(x, z) > 0.2) continue
+      if (r > grass + bush + young || nearPark(x, z, c, 0) || c.resort?.on(x, z) > 0.2 || c.resort?.under?.(x, z)) continue
       const s = hash2(ix, iz, c.seed + 54)
       if (r > grass + bush) {
         const form = SPECIES[speciesAt(floraOf(c), up, bank > 0.5, hash2(ix, iz, c.seed + 62))].form
@@ -322,7 +322,7 @@ function dropRock(ix, iz, c) {
   chance *= 1 - 0.93 * alpineAt(x, z, c) // up high the rock is in the faces; loose boulders end up lower down
   const crag = cragAt(x, z, c) // and in the broken crests and summits, where blocks of it stand out of the snow
   if (crag > 0.25) chance = Math.max(chance, 0.6 * crag)
-  if (nearPark(x, z, c, -4) || lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c) || c.resort?.on(x, z) > 0.1) return null
+  if (nearPark(x, z, c, -4) || lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c) || c.resort?.on(x, z) > 0.1 || c.resort?.under?.(x, z)) return null
   // rock gardens: a tight field of big boulders under snow pillows
   const f = naturalAt(x, z, c)
   const garden = f && f.type === 'garden' && Math.hypot(x - f.cx, z - f.cz) < GARDEN_R
