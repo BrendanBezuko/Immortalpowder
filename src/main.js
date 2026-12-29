@@ -138,6 +138,8 @@ for (const g of [rig, hands]) g.traverse((o) => {
 })
 
 const post = new Post(renderer, scene, camera)
+// offline: the built game keeps a copy of itself on the device (public/sw.js). Not while developing.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {})
 let glare = 1
 const world = new World(scene)
 const far = new FarTerrain(scene)

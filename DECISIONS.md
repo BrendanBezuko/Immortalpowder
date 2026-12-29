@@ -214,3 +214,17 @@ gamepad) sets the rider down at the nearest roomy spot whose fall line keeps dro
 Score and distance carry on. G was already the map, so the key is U.
 **Alternatives:** Rewind to an earlier position (puts you back above the same trap); restart only (R, loses the run).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Real buildings and power lines; playing offline
+**Decision:** Owner approved the download. `scripts/fetch-buildings.mjs` adds `builds` (footprint boxes) and `power`
+to each `public/resorts/*.json`, keeping at most 260 buildings within 320 m of a lift or run. Where a place has them
+they replace the made-up chalets and lines (`planLifts(..., real)`); buildings standing on a lift line or station are
+left out. A network-first service worker (`public/sw.js`, production only) keeps the game and opened resorts on the
+device, so it plays offline but never serves an old version while online.
+**Alternatives:** Cache-first service worker (faster, but players would stay on old versions after a deploy).
+**Decided by:** Owner request ("fetch away", "cached locally without internet"), approach by Claude.
+
+### 2026-12-29 — Caves and frozen waterfalls on real mountains
+**Decision:** `icefall` and `cave` join the features placed on real elevation, turned to the fall line
+(`fromFeature`, `turnOf`); models, collisions and the icy surface all use the feature's own frame.
+**Decided by:** Owner request, approach by Claude.

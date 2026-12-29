@@ -2083,6 +2083,25 @@ describe('real runs, lifts and parks', () => {
     expect(laid.solid(laid.power[0].pts[1].x, laid.power[0].pts[1].z, 0.45).what).toBe('POLE!')
     expect(laid.solid(-300, 0, 0.45)).toBeNull()
     expect(resort.lifts.length).toBeGreaterThan(0) // and the real one has its own
+    // where the map has the real buildings and power lines, those are what stands: each on its own footprint
+    const builds = [-400, 300, 40, 14, 90, 1, -430, 250, 9, 7, 20, 0, -360, 260, 4, 3, 0, 2, -500, 900, 12, 10, 0, 0] // the last is on a lift station
+    const mapped = layResort({ runs: [], lifts, parks: [], builds, power: [{ p: [-700, 200, 0, -900], k: 1 }, { p: [-650, 300, 300, -100], k: 0 }] }, place, dem)
+    expect(mapped.chalets.map((k) => k.kind)).toEqual(['lodge', 'chalet', 'hut'])
+    const lodge = mapped.chalets[0]
+    expect([lodge.x, lodge.z, lodge.w, lodge.d]).toEqual([-400, 300, 40, 14])
+    expect(Math.abs(Math.cos(lodge.turn))).toBeCloseTo(1, 5) // its long side lies east to west, as mapped
+    for (const t of [-18, -8, 0, 8, 18]) expect(mapped.solid(-400 + t, 300, 0.45).what).toBe('BUILDING!') // solid all along it
+    expect(mapped.solid(-400, 320, 0.45)).toBeNull()
+    expect(mapped.under(-400, 300)).toBe(true)
+    expect(mapped.power.map((p) => [!!p.big, p.pts.length])).toEqual([[true, 6], [false, 8]]) // pylons far apart, poles close
+    expect(mapped.solid(mapped.power[0].pts[2].x, mapped.power[0].pts[2].z, 0.45).what).toBe('PYLON!')
+    // every downloaded file that has buildings has whole ones, of a sane size
+    for (const f of readdirSync(new URL('../public/resorts/', import.meta.url)).filter((f) => f.endsWith('.json'))) {
+      const d = JSON.parse(readFileSync(new URL(`../public/resorts/${f}`, import.meta.url)))
+      if (!d.builds) continue
+      expect(d.builds.length % 6, f).toBe(0)
+      for (let i = 0; i < d.builds.length; i += 6) expect(d.builds[i + 2] >= d.builds[i + 3] && d.builds[i + 3] >= 2 && d.builds[i + 2] <= 160 && [0, 1, 2].includes(d.builds[i + 5]), f).toBe(true)
+    }
   })
   it('the famous parks on the map can all be ridden, and every mapped one is by its resort', () => {
     const file = (p) => { const f = new URL(`../public/resorts/${slugOf(p)}.json`, import.meta.url); return existsSync(f) ? JSON.parse(readFileSync(f)) : null }

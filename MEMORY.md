@@ -14,10 +14,11 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Real-mountain mode needs network consent in the map; it was not exercised in the 2026-12-21 session.
 
 ## Open questions
-- Fetch real buildings and power lines from OpenStreetMap for resorts, and make lifts rideable?
+- Make lifts rideable?
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-29 — Real buildings/power from OSM (`scripts/fetch-buildings.mjs`; Overpass is slow and fails often, rerun to fill the gaps: it skips files that already have `builds`). Caves and icefalls on real mountains. Offline service worker `public/sw.js` (production only). Owner wants first person to show boots and glove only: no legs, no arms.
 - 2026-12-29 — Gear overhaul (`gear.js`: boots, bindings, gloves, board graphics; board shapes in `models.js`, setting `boardShape`), escape from terrain traps (`escape.js`, key U). The board deck's upward face is its second layer (the mesh is inside out); UVs account for it.
 - 2026-12-29 — Resorts: lifts of every kind on their real lines with moving chairs and cabins, stations, chalets, power lines (`lifts.js` plan and cable heights, `liftmodels.js` drawing, `resort.under` tree clearing, `resort.solid` collisions). Checked in the browser with Whistler's lift data on a made-up slope; not on its downloaded elevation.
 - 2026-12-29 — Crests and summits (`ridgeAt`, `cragAt`, `crestAdd` in relief.js): sharpened edge, summit horn, lee cornices, rock teeth with scoured snow and loose blocks. Checked in the browser on a synthetic elevation map set through `__game.cfg.dem`; not on a downloaded real mountain.

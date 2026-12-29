@@ -7,9 +7,8 @@ Most models are generated in code (`src/models.js`). The ones that are not are l
 - dead_tree_trunk and tree_stump_01 by Rob Tuytel, Poly Haven, CC0: https://polyhaven.com/a/dead_tree_trunk, https://polyhaven.com/a/tree_stump_01
 
 ## Bundled in `public/textures` (Poly Haven, CC0, resized to 512 px)
-- weathered_brown_planks (`planks`, `planks_n`): https://polyhaven.com/a/weathered_brown_planks
-- stacked_stone_wall (`stone`, `stone_n`): https://polyhaven.com/a/stacked_stone_wall
-- rock_face_03 (`rock`, `rock_n`): https://polyhaven.com/a/rock_face_03
+- weathered_brown_planks (`planks`): https://polyhaven.com/a/weathered_brown_planks
+- stacked_stone_wall (`stone`): https://polyhaven.com/a/stacked_stone_wall
 - fabric_leather_02 (`leather`, `leather_n`): https://polyhaven.com/a/fabric_leather_02
 - caban, normal map only (`weave_n`): https://polyhaven.com/a/caban
 - ash_veneer (`veneer`): https://polyhaven.com/a/ash_veneer
@@ -40,6 +39,7 @@ Most models are generated in code (`src/models.js`). The ones that are not are l
 ## Data sources used by real-mountain mode
 - Elevation (zoom 13 for the mountain, zoom 10 for the horizon): AWS Open Data Terrain Tiles (Terrarium PNG), https://registry.opendata.aws/terrain-tiles/
 - Basemap: OpenTopoMap (CC-BY-SA), data (c) OpenStreetMap contributors, SRTM
+- Real buildings and power lines round each resort (`builds`, `power` in the same files, by `scripts/fetch-buildings.mjs`): OpenStreetMap contributors, ODbL 1.0, through the public Overpass API. Footprints are kept as boxes; a place with none mapped gets made-up ones.
 - Real runs, lifts and terrain parks (`public/resorts/*.json`): OpenStreetMap contributors, ODbL 1.0, through the public Overpass API. Resorts' own printed trail maps are copyrighted artwork, so none are copied; the files here stay under ODbL
 - Gap: no snow-covered spruce / alpine image reference was found by search; use your own photos or Poly Haven HDRIs for lighting checks.
 - Resorts and park names (`src/places.js`): written by hand; locations approximate. Sunridge (three parks: Porcupine, Yellowhead, Big Park) https://www.skisunridge.com/terrain.aspx, https://en.wikipedia.org/wiki/Sunridge_Ski_Area; Rabbit Hill (three parks, one the Grom Park) https://www.rabbithill.com/explore-rabbit-hill/terrain-park/, https://en.wikipedia.org/wiki/Rabbit_Hill_Snow_Resort
