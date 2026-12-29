@@ -21,7 +21,7 @@ import { Front } from './front.js'
 import { inCave } from './features.js'
 import { nearestParty } from './party.js'
 import { BPM } from './partymodel.js'
-import { Weather, TYPES, Lightning, gustAt, inSea, stormNow } from './weather.js'
+import { Weather, TYPES, gustAt, inSea, stormNow } from './weather.js'
 import { FarTerrain } from './far.js'
 import { MidTerrain, fogFor } from './mid.js'
 import { buildSettings, buildQuick } from './settings.js'
@@ -164,7 +164,7 @@ const crew = new Crew(scene)
 const powder = new Powder(scene)
 crew.powder = powder
 const weather = new Weather({ mode: cfg.weatherMode, pace: cfg.weatherPace })
-const storm = new Lightning(), calmEyes = matchMedia('(prefers-reduced-motion: reduce)')
+const calmEyes = matchMedia('(prefers-reduced-motion: reduce)')
 let wxTime = 0, blown = 0, wxNow = weather.params // metres the ground snow has blown; what it is like where the rider is
 let partyNear = null, partySaid = 0
 let fresh = 0
@@ -1048,7 +1048,7 @@ function rollDice(startNow = false) {
   cfg.features = +r(0.5, 1).toFixed(2)
   cfg.pillows = +r(0.45, 1).toFixed(2)
   cfg.conditions = pick(['auto', 'powder', 'packed', 'icy', 'crust', 'thin', 'spring', 'mixed'])
-  cfg.weatherMode = pick(['dynamic', 'dynamic', 'clear', 'partly', 'overcast', 'lightSnow', 'snowfall', 'heavySnow', 'blizzard', 'fog', 'bigFlakes', 'squall', 'thunder', 'whiteout', 'graupel', 'spindrift', 'diamond', 'cloudSea'])
+  cfg.weatherMode = pick(['dynamic', 'dynamic', 'clear', 'partly', 'overcast', 'lightSnow', 'snowfall', 'heavySnow', 'blizzard', 'fog', 'bigFlakes', 'squall', 'whiteout', 'graupel', 'spindrift', 'diamond', 'cloudSea'])
   cfg.timeOfDay = Math.round(r(6.5, 17) * 4) / 4
   cfg.boardColor = '#' + new THREE.Color().setHSL(Math.random(), 0.85, 0.55).getHexString()
   saveConfig(cfg)
@@ -1168,11 +1168,6 @@ function frame(now) {
   cfg.wind = { x: Math.cos(windDir) * push, z: Math.sin(windDir) * push }
   blown = (blown + blow * 0.75 * dt) % 40000
   const cm = camera.matrixWorld.elements, toRight = (x, z) => x * cm[0] + z * cm[2] // how far round to your right a direction is, -1..1
-  for (const b of storm.update(state === 'playing' ? dt : 0, wx.bolts, wx.sheet)) {
-    if (b.far < 5500) sound.thunder(b.far, toRight(Math.cos(b.dir), Math.sin(b.dir))) // further than that you only see it
-    if (b.far < 900) { shake = Math.max(shake, 0.35 * (1 - b.far / 900)); rumble(0.5, 500, cfg.rumble) }
-  }
-  const strike = storm.flash * (calmEyes.matches ? 0.2 : 1)
   // a gust picks the snow up and takes the view with it
   const thick = 1 - Math.max(0, gust - 1) * 0.45 * Math.min(1, wx.snow + wx.drift * 0.4)
   wx.fogNear *= thick
@@ -1222,7 +1217,6 @@ function frame(now) {
   const linear = (c, rgb) => c.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace).multiplyScalar(SKY_GAIN), bright1 = (c) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722
   const want = (bright1(linear(tmpC, sky.top)) + bright1(linear(tmpC2, sky.hor))) / 2
   airNow.update(sunDir(hour), wx, linear(tmpC, skyW.top), linear(tmpC2, skyW.hor), want)
-  if (strike > 0.01) airNow.flash(tmpC.set(0xcfdcff), strike * 0.45)
   scene.fog.color.copy(airNow.haze)
   const air = fogFor(wx, viewScale(), mid.on)
   scene.fog.near = air.near
@@ -1235,7 +1229,6 @@ function frame(now) {
   hemi.groundColor.setRGB(...skyW.hor, THREE.SRGBColorSpace).lerp(tmpC.set(0xffffff), 0.5).multiplyScalar(0.85)
   hemi.intensity = sky.hi * (0.62 + (1 - direct) * 1.25 * wx.light + (1 - wx.light) * 0.35)
   hemi.intensity *= 1 - wx.dark * 0.42
-  hemi.intensity += strike * 2.6
   sun.color.setRGB(...sky.sun, THREE.SRGBColorSpace)
   sun.intensity = sky.si * 2.3 * direct
   renderer.toneMappingExposure = 0.84 + 0.3 * sky.stars
@@ -1256,8 +1249,8 @@ function frame(now) {
   sun.target.position.set(p.x, p.y, p.z)
   sun.position.set(p.x + light.dir[0] * 120, p.y + light.dir[1] * 120, p.z + light.dir[2] * 120)
   lamp.intensity = cfg.headlamp * Math.max(0, (sky.stars - 0.25) / 0.75) * 130
-  skyDome.update(camera.position, skyW, light, airNow, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir, aurora: wx.aurora, dust: wx.dust, flash: strike, bolt: storm.bolt, dark: wx.dark })
-  stormFront.update(wx.front, wx.wall, camera.position, { x: Math.cos(windDir), z: Math.sin(windDir) }, wxTime, scene.fog.color, strike)
+  skyDome.update(camera.position, skyW, light, airNow, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir, aurora: wx.aurora, dust: wx.dust, dark: wx.dark })
+  stormFront.update(wx.front, wx.wall, camera.position, { x: Math.cos(windDir), z: Math.sin(windDir) }, wxTime, scene.fog.color)
 
   clouds.update(renderer, cfg.clouds > 0 && !post.direct, skyDome, camera.position)
   const lens = { dt, blur: calmEyes.matches ? 0 : cfg.motionBlur, grade: gradeFor(cfg.look, sunDir(hour)[1], wx) }
@@ -1532,5 +1525,5 @@ function frame(now) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, storm, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, crew, camera, world, mid, far, scene, post, renderer }
+if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, crew, camera, world, mid, far, scene, post, renderer }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

@@ -269,10 +269,10 @@ describe('rocks', () => {
 import { Tracks } from '../src/tracks.js'
 import { Group } from 'three'
 
-import { Weather, TYPES, MODES, Lightning, pickNext, blend, gustAt, flashAt, inSea, SEA_DEEP, STORMS, HITS, arrive, surgeAt, stormNow } from '../src/weather.js'
+import { Weather, TYPES, MODES, pickNext, blend, gustAt, inSea, SEA_DEEP, STORMS, HITS, arrive, surgeAt, stormNow } from '../src/weather.js'
 import { planParties, partySolids, nearestParty, MOVES } from '../src/party.js'
 import { SCHEMA } from '../src/config.js'
-import { stormMix, thunderOf } from '../src/audio.js'
+import { stormMix } from '../src/audio.js'
 
 describe('weather', () => {
   it('blends smoothly between two types', () => {
@@ -323,20 +323,6 @@ describe('the wilder weather', () => {
     expect(lo).toBeLessThan(0.4)
     expect(hi).toBeGreaterThan(1.6)
     expect(gustAt(12.3, 0)).toBe(1)
-  })
-  it('lightning strikes only in a thunderstorm, is over in a moment, and its thunder comes at the speed of sound', () => {
-    let n = 3
-    const rnd = () => ((n = (n * 9301 + 49297) % 233280), n / 233280), s = new Lightning(rnd)
-    for (let t = 0; t < 300; t += 0.1) { s.update(0.1, 0); expect(s.flash).toBe(0) }
-    let heard = 0, brightest = 0
-    for (let t = 0; t < 600; t += 0.05) {
-      for (const b of s.update(0.05, TYPES.thunder.bolts)) { heard++; expect(Math.abs(b.age - b.far / 340)).toBeLessThan(0.06) }
-      brightest = Math.max(brightest, s.flash)
-    }
-    expect(heard).toBeGreaterThan(30)
-    expect(heard).toBeLessThan(100)
-    expect(brightest).toBeGreaterThan(0.7)
-    expect(flashAt(1)).toBeLessThan(0.01)
   })
   it('you ride down out of the sun into the cloud and out below it, with no jump on the way', () => {
     const top = inSea(TYPES.cloudSea, 200)
@@ -390,16 +376,13 @@ describe('storms', () => {
     for (let i = 0; i < 40; i++) w.update(0.5)
     expect([w.coming, w.params.label]).toEqual([false, 'Blizzard'])
   })
-  it('sound follows: every layer grows with the wind, a front is heard before it hits, thunder dulls with distance', () => {
+  it('sound follows: every layer grows with the wind, a front is heard before it hits', () => {
     const calm = stormMix({ blow: 2 }), gale = stormMix({ blow: 30, snow: 1, drift: 1 })
     for (const k of ['gale', 'roar', 'howl', 'hiss']) expect(gale[k]).toBeGreaterThan(calm[k] + 0.05)
     expect(stormMix({ blow: 1, front: 300 }).roar).toBeGreaterThan(0.4)
     expect(stormMix({ blow: 1 }).roar).toBe(0)
     for (let b = 0; b < 60; b++) for (const v of Object.values(stormMix({ blow: b, snow: 1, pelt: 1, drift: 1, speed: 40 }))) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThan(2.2) }
-    expect([200, 1500, 5000].map((d) => thunderOf(d).kind)).toEqual(['near', 'mid', 'far'])
-    expect(thunderOf(300).cut).toBeGreaterThan(thunderOf(3000).cut * 5)
-    expect(thunderOf(300).loud).toBeGreaterThan(thunderOf(5000).loud)
-    for (const f of ['wind', 'gale', 'carve', 'fire', 'crowd', 'thunder_near', 'thunder_mid', 'thunder_far1', 'thunder_far2', 'thunder_far3', 'thunder_far4', 'slide', 'creak', 'step1', 'step6']) expect(existsSync(new URL(`../public/sounds/${f}.mp3`, import.meta.url)), f).toBe(true)
+    for (const f of ['wind', 'gale', 'carve', 'fire', 'crowd', 'creak', 'step1', 'step6']) expect(existsSync(new URL(`../public/sounds/${f}.mp3`, import.meta.url)), f).toBe(true)
   })
 })
 

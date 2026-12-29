@@ -1,7 +1,7 @@
-// Sound: real recordings of storms, thunder, snow and fire (public domain and CC0, see docs/references.md) played in
+// Sound: real recordings of storms, snow and fire (public domain and CC0, see docs/references.md) played in
 // layers that follow the weather and the board, and WebAudio synthesis for the rest. Until a recording has loaded, or if
 // it cannot be had, its synthetic stand-in plays. No microphone, no recording, nothing stored or sent.
-const LOOPS = ['wind', 'gale', 'carve', 'fire', 'crowd'], SHOTS = ['thunder_near', 'thunder_mid', 'thunder_far1', 'thunder_far2', 'thunder_far3', 'thunder_far4', 'slide', 'creak', 'step1', 'step2', 'step3', 'step4', 'step5', 'step6']
+const LOOPS = ['wind', 'gale', 'carve', 'fire', 'crowd'], SHOTS = ['creak', 'step1', 'step2', 'step3', 'step4', 'step5', 'step6']
 const PAD = 0.25 // seconds of itself a loop carries at each end (scripts/make-sounds.py)
 const ramp = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
 
@@ -17,10 +17,6 @@ export function stormMix({ blow = 0, snow = 0, pelt = 0, drift = 0, speed = 0, f
     hiss: 0.075 * Math.min(1, snow * 0.6 + drift * 0.6) * ramp(3, 18, blow) * (1 - pelt * 0.4),
     pelt: pelt * snow,
   }
-}
-// Which recording a strike `far` metres off plays, how loud and how dull it is by the time it gets here.
-export function thunderOf(far) {
-  return { kind: far < 1000 ? 'near' : far < 2300 ? 'mid' : 'far', loud: 1.6 * Math.exp(-far / 4200) * (far > 2300 ? 0.75 : 1), cut: 260 + 15000 * Math.exp(-far / 750) }
 }
 export class Sound {
   constructor() {
@@ -38,7 +34,7 @@ export class Sound {
     if (!C) return
     const ctx = (this.ctx = new C())
     this.master = ctx.createGain()
-    const limit = ctx.createDynamicsCompressor() // a strike on top of a gale must not crackle
+    const limit = ctx.createDynamicsCompressor() // a landing on top of a gale must not crackle
     limit.threshold.value = -10
     limit.ratio.value = 8
     limit.attack.value = 0.004
@@ -243,28 +239,6 @@ export class Sound {
     s.stop(t + 0.04)
   }
 
-  // Thunder: from far off metres away, on the side it struck. Near, a crack you feel; far, a roll that takes its time.
-  thunder(far, side = 0) {
-    if (!this.ctx) return
-    const { kind, loud, cut } = thunderOf(far), rate = 0.84 + Math.random() * 0.28
-    let name = 'thunder_' + kind
-    if (kind === 'far') { // never the same one twice running
-      const n = (this.rolled = ((this.rolled ?? 0) + 1 + Math.floor(Math.random() * 3)) % 4)
-      name += n + 1
-    }
-    if (!this.shot(name, { vol: loud, rate, pan: side * 0.65, cut, wet: 0.45 })) return
-    if (kind !== 'near') return
-    const ctx = this.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain() // the blow in the chest
-    o.frequency.setValueAtTime(72, t)
-    o.frequency.exponentialRampToValueAtTime(24, t + 1.6)
-    g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(0.75 * (1 - far / 1200), t + 0.03)
-    g.gain.exponentialRampToValueAtTime(0.0005, t + 1.9)
-    o.connect(g).connect(this.air)
-    o.start(t)
-    o.stop(t + 2)
-    if (Math.random() < 0.3) this.shot('slide', { at: 3 + Math.random() * 3, vol: 0.8, rate: 0.55, cut: 900, pan: -side * 0.7, wet: 0.6 }) // and somewhere it shakes a slope loose
-  }
   step() {
     if (this.ctx) this.shot('step' + (1 + Math.floor(Math.random() * 6)), { vol: 0.35 + Math.random() * 0.15, rate: 0.85 + Math.random() * 0.3, out: this.master })
   }

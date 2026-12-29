@@ -7,7 +7,7 @@ import { CLOUD_MAP_GLSL } from './clouds.js'
 const FRAG = /* glsl */ `
   uniform vec3 top; uniform vec3 hor; uniform float cover; uniform float uTime; uniform vec2 uWind;
   uniform vec3 cloudLight; uniform vec3 cloudDark; uniform vec3 uSunDir; uniform vec3 uSunCol;
-  uniform float uSunAmt; uniform float uMoonAmt; uniform float uAurora; uniform float uFlash; uniform vec4 uBolt; uniform float uFork; uniform float uDust; uniform float uDark;
+  uniform float uSunAmt; uniform float uMoonAmt; uniform float uAurora; uniform float uDust; uniform float uDark;
   varying vec3 vP;${AIR_GLSL}${SKY_AIR_GLSL}${CLOUD_MAP_GLSL}
   uniform sampler2D uCloudA; uniform sampler2D uCloudB; uniform float uCloudMix; uniform float uVol;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -79,19 +79,7 @@ const FRAG = /* glsl */ `
     float moonDisc = smoothstep(0.99955, 0.99975, mu) * uMoonAmt;
     col += halo * (uSunAmt + uMoonAmt * 0.25) * (1.0 - cAmt * 0.7);
     col += (uSunCol * sunDisc * 26.0 + vec3(0.8, 0.86, 1.0) * moonDisc * 1.6) * (1.0 - cAmt);
-    // lightning lights the cloud up from inside, most where it struck
-    if (uFlash > 0.01) {
-      float by = pow(max(dot(normalize(d.xz + 1e-4), uBolt.xy), 0.0), 5.0) * smoothstep(0.95, 0.1, d.y);
-      cc += vec3(0.75, 0.82, 1.0) * uFlash * (0.25 + 1.9 * by) * (0.5 + n);
-    }
     col = mix(col, cc, cAmt);
-    if (uFlash > 0.01 && uFork > 0.5 && dot(d.xz, uBolt.xy) > 0.0) { // and the bolt itself, forking down to the ridge
-      float x = dot(d.xz, vec2(-uBolt.y, uBolt.x)), y = d.y, seed = uBolt.z;
-      float path = (noise(vec2(y * 9.0, seed)) - 0.5) * 0.16 + (noise(vec2(y * 34.0, seed + 3.0)) - 0.5) * 0.045;
-      float fork = path + max(0.24 - y, 0.0) * 0.55 * (noise(vec2(y * 20.0, seed + 8.0)) - 0.15);
-      float line = exp(-abs(x - path) * uBolt.w) + 0.45 * exp(-abs(x - fork) * uBolt.w * 1.6) * step(y, 0.24);
-      col += vec3(0.8, 0.86, 1.0) * uFlash * smoothstep(0.5, 0.38, y) * (line * 6.0 + 0.35 * exp(-abs(x - path) * 14.0));
-    }
     // the last few degrees melt into the haze colour so fogged terrain meets the sky without a seam
     col = mix(col, airlight(dot(d, uAirSun)) + halo * 0.35 * uSunAmt * (1.0 - uAirAmt), smoothstep(0.07, 0.0, d.y) * 0.85);
     gl_FragColor = vec4(col, 1.0);
@@ -113,7 +101,7 @@ export class Sky {
           cover: { value: 0.1 }, uTime: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0) },
           cloudLight: { value: new THREE.Color(1, 1, 1) }, cloudDark: { value: new THREE.Color(0.6, 0.65, 0.72) },
           uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
-          uSunAmt: { value: 1 }, uMoonAmt: { value: 0 }, uAurora: { value: 0 }, uFlash: { value: 0 }, uBolt: { value: new THREE.Vector4(1, 0, 0, 200) }, uDust: { value: 0 }, uFork: { value: 1 }, uDark: { value: 0 },
+          uSunAmt: { value: 1 }, uMoonAmt: { value: 0 }, uAurora: { value: 0 }, uDust: { value: 0 }, uDark: { value: 0 },
         },
         vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
         fragmentShader: FRAG,
@@ -149,10 +137,7 @@ export class Sky {
     u.uTime.value = wx.time
     u.uAurora.value = (wx.aurora || 0) * sky.stars
     u.uDust.value = (wx.dust || 0) * (light.moon ? 0.25 : 1)
-    u.uFlash.value = wx.flash || 0
     u.uDark.value = wx.dark || 0
-    u.uFork.value = wx.bolt?.sheet ? 0 : 1
-    if (wx.bolt) u.uBolt.value.set(Math.cos(wx.bolt.dir), Math.sin(wx.bolt.dir), wx.bolt.seed, 130 + wx.bolt.far * 0.08)
     u.uWind.value.set(Math.cos(wx.windDir) * Math.max(1, wx.wind * 0.4), Math.sin(wx.windDir) * Math.max(1, wx.wind * 0.4))
     const set = (c, rgb) => c.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace)
     set(this.top, sky.top)

@@ -94,8 +94,4 @@ export class Air {
     if (t) this.sun.fromArray(t.sun)
     return this
   }
-  // a flash of lightning lights the air as well
-  flash(color, k) {
-    this.haze.lerp(color, k).toArray(air.uAirHaze.value)
-  }
 }

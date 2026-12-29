@@ -365,3 +365,9 @@ Measured, 645 approaches up to 2 m wide and 7 degrees off: 248 caught the rail w
 **Alternatives:** Steering all through the air (feels like being dragged); a full physics engine for the fall (a dependency for one
 effect); a magnet on the rail itself (snaps you visibly).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — No lightning, no thunder
+**Decision:** Removed outright rather than switched off: the thundersnow weather, the strikes and far flashes in every storm, their
+light on sky, air and storm front, and the thunder recordings. A saved "Thundersnow" setting becomes heavy snow. Storms keep their
+dark sky, wind, surges and closing wall. This replaces the lightning parts of the earlier weather and sound decisions.
+**Decided by:** Owner ("that's silly").

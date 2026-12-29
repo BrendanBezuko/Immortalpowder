@@ -54,14 +54,9 @@ def crunch(files, secs, every, seed, lo, hi):
     p = int(PAD * SR)
     return out[-p:] + out + out[:p]
 
-ROLL = [(10, 27), (74, 12), (115, 13), (145, 26)]  # the four best rolls of a long afternoon in Yellowstone
 jobs = [
     lambda: write('wind', level(loop(read('arwen/a.flac', 104, 34, 2, 'highpass=f=45'), 2, 5), 0.13), 2, '112k'),
     lambda: write('gale', level(loop(read('arwen/a.flac', 49, 39, 2, 'highpass=f=35'), 2, 5), 0.13), 2, '128k'),
-    lambda: write('thunder_near', level(shot(read('thunderC/a.ogg', 20.95, 23, 2, 'afftdn=nr=10:nf=-38'), 2, 0.01, 7)), 2, '112k'),
-    lambda: write('thunder_mid', level(shot(read('thunderB/a.mp3', 2.6, 33), 1, 0.15, 9)), 1, '80k'),
-    *[lambda i=i, a=a, n=n: write(f'thunder_far{i + 1}', level(shot(read('thunderA/a.mp3', a, n, 1, 'lowpass=f=1800'), 1, 1.2, 4), 0.2), 1, '64k') for i, (a, n) in enumerate(ROLL)],
-    lambda: write('slide', level(shot(read('aval/a.mp3', 0.5, 5.6), 1, 0.4, 2.2)), 1, '64k'),
     lambda: write('fire', level(loop(read('fire/a.wav', 0, 20, 1, 'highpass=f=60'), 1, 2), 0.09), 1, '80k'),
     lambda: write('crowd', level(loop(read('crowd/a.ogg', 1, 20), 1, 3), 0.12), 1, '64k'),
     lambda: write('creak', level(shot(read('creak/a.ogg'), 1, 0.05, 0.5)), 1, '64k'),

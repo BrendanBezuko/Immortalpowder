@@ -91,7 +91,7 @@ export const SCHEMA = [
   { key: 'dayLength', label: 'Day length (min, 0 = frozen)', type: 'range', min: 0, max: 240, step: 10 },
   { key: 'headlamp', label: 'Night headlamp', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'Weather' },
-  { key: 'weatherMode', label: 'Weather', type: 'select', options: [['dynamic', 'Dynamic (changes over time)'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['cloudSea', 'Above the clouds'], ['diamond', 'Diamond dust (glittering cold)'], ['overcast', 'Overcast'], ['fog', 'Fog'], ['lightSnow', 'Light snow'], ['snowfall', 'Snowfall'], ['bigFlakes', 'Huge soft flakes'], ['heavySnow', 'Heavy snow'], ['squall', 'Snow squall'], ['thunder', 'Thundersnow'], ['blizzard', 'Blizzard'], ['whiteout', 'Whiteout'], ['graupel', 'Graupel (hard pellets)'], ['spindrift', 'Ground blizzard']] },
+  { key: 'weatherMode', label: 'Weather', type: 'select', options: [['dynamic', 'Dynamic (changes over time)'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['cloudSea', 'Above the clouds'], ['diamond', 'Diamond dust (glittering cold)'], ['overcast', 'Overcast'], ['fog', 'Fog'], ['lightSnow', 'Light snow'], ['snowfall', 'Snowfall'], ['bigFlakes', 'Huge soft flakes'], ['heavySnow', 'Heavy snow'], ['squall', 'Snow squall'], ['blizzard', 'Blizzard'], ['whiteout', 'Whiteout'], ['graupel', 'Graupel (hard pellets)'], ['spindrift', 'Ground blizzard']] },
   { key: 'weatherPace', label: 'Weather change speed', type: 'range', min: 0.25, max: 4, step: 0.25 },
   { group: 'View & sound' },
   { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['low', 'Low (faster)'], ['mobile', 'Phone (low resolution)']], restart: true },
@@ -126,6 +126,7 @@ export function loadConfig() {
     if (!('pillows' in raw)) for (const k of ['slope', 'features']) delete raw[k] // saved before the mountains got steeper
     if (raw.showKeys === 0 && !('showGrabs' in raw)) raw.showGrabs = 0 // had turned the help off before the grabs list existed
     if (raw.dayLength > 0 && raw.dayLength < 10) delete raw.dayLength // saved when a whole day went by in 6 minutes
+    if (raw.weatherMode === 'thunder') raw.weatherMode = 'heavySnow' // there is no thunder any more
     delete raw.relief // worked out from the run length now
     return { ...deviceDefaults(), ...raw }
   } catch {
