@@ -244,3 +244,14 @@ water level (truer, but every height query would need to know about it).
 on a 24 m grid (15 m pillows, to about 7 m high), kept off runs, parks, rivers and shaped features. Boulder gardens
 come from a second mask in `dropRock`, strongest round the tree line and below; both follow the Features setting.
 **Decided by:** Owner request ("not big enough", "very dense"), approach by Claude.
+
+### 2026-12-29 — Jagged rock, ice over rock, snow assets, simpler menu
+**Decision:** `jag()` (terrain.js) is a continuous cellular noise of tilted flat blocks; crests and rock buttresses
+use it, masked so some faces stay smooth slab. It must stay continuous: the terrain is one height field, and a real
+step tears the mesh and throws the rider (tests 'never torn', 'sheer rock stops you'). A frozen waterfall is two
+models from one form (`fallForm`): a ledged, jointed rock face (drawn with the boulder material) and the ice that ran
+over it. Snow: Poly Haven snow normal maps in the snow shader, Kenney smoke puffs (CC0) for soft particles. The main
+menu is one column: Drop in, three tiles, run setup, the rest in `<details>`.
+**Alternatives:** Real overhanging 3D rock meshes for crags (truer, but physics is a height field); Kenney's newer
+Particle Pack (its download is behind a script, so the older CC0 smoke pack on OpenGameArt was used).
+**Decided by:** Owner requests, approach by Claude.

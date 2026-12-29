@@ -50,3 +50,8 @@ Most models are generated in code (`src/models.js`). The ones that are not are l
 - Laax, four Olympic size kickers, rails and quarter pipes, superpipe: https://www.myswitzerland.com/en-ie/experiences/snowpark-p60/
 - Livigno 2026 slopestyle, three rail then three jump sections: https://www.fis-ski.com/snowboard-park-and-pipe/news/2025-26/milano-cortina-2026-olympic-winter-games-big-air-and-slopestyle-preview
 - Park positions and names: OpenStreetMap contributors (ODbL), collected by scripts/index-parks.mjs
+
+## Snow effects (free, CC0)
+- `public/textures/snow_n.jpg`: normal map of snow_02, Poly Haven (polyhaven.com/a/snow_02), CC0. The close-up skin of the snow.
+- `public/textures/drift_n.jpg`: normal map of snow_field_aerial, Poly Haven (polyhaven.com/a/snow_field_aerial), CC0. Drifts across the slope.
+- `public/textures/puffs.png`: four "white puff" sprites from the Smoke Particle Assets pack by Kenney Vleugels (kenney.nl), CC0, from opengameart.org/content/smoke-particle-assets. The billows in powder clouds and spray.
