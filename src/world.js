@@ -2,8 +2,11 @@ import { treeLine } from './dem.js'
 import * as THREE from 'three'
 import { heightAt, bareRock, treesInRect, rocksInRect, plantsInRect, logsInRect } from './terrain.js'
 import { plastered, alpineAt } from './alpine.js'
-import { makeTree, makeRockGeometry, makeIcefallGeometry, makeIcefallRockGeometry, makeCaveGeometry } from './models.js'
+import { makeTree, makeRockGeometry } from './models.js'
+import { makeCaveRock, makeCaveIce } from './cavemodel.js'
+import { makeFallIce, makeFallRock, FALL_H } from './icefall.js'
 import { ROCK_GLSL, NOISE_GLSL } from './rock.js'
+import { addRock } from './rocktex.js'
 import { loadForest } from './forest.js'
 import { Water } from './watermesh.js'
 import { Lifts } from './liftmodels.js'
@@ -14,7 +17,7 @@ import { parksOf, schoolPark, SCHOOL } from './park.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
-import { featurePropsInRect, icefallSize, icefallLook, caveSize, CAVE, fromFeature, turnOf, lakeRadius } from './features.js'
+import { featurePropsInRect, icefallSize, icefallLook, caveSize, CAVE, fromFeature, turnOf, lakeRadius, SHORE } from './features.js'
 
 const CHUNK = 40
 const SEGS = 32
@@ -34,6 +37,7 @@ export function snowMaterial(shared) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uSparkle = shared.uSparkle
+    addRock(sh)
     sh.uniforms.uSnowN = snowSkin.uSnowN
     sh.uniforms.uDriftN = snowSkin.uDriftN
     sh.vertexShader = sh.vertexShader
@@ -48,7 +52,7 @@ export function snowMaterial(shared) {
         rockH = 0.0;
         float bare = max(-vSurf.w, 0.0); // how much of the ground here is rock, not how dark the snow happens to be
         if (bare > 0.02) {
-          vec4 rk = rockAt(vWPos, 0.4, wDist);
+          vec4 rk = rockAt(vWPos, inverseTransformDirection(normalize(vNormal), viewMatrix), wDist);
           // snow lodges in the joints and on the ledges of a face, so where it thins out it breaks along the rock
           float shows = smoothstep(0.3, 0.7, bare + (0.09 - rk.a) * 2.5);
           rockH = rk.a * shows;
@@ -84,7 +88,7 @@ export function snowMaterial(shared) {
           g *= snowM; // these are the skin of snow; rock has its own
           #endif
           normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz * (0.35 + 0.65 * nf));
-          normal = rockBump(normal, -vViewPosition, rockH, 1.0 - smoothstep(20.0, 90.0, wDist));
+          if (rockH > 0.0) normal = normalize(normal + (viewMatrix * vec4(rockN, 0.0)).xyz * (1.0 - snowM));
         }`)
       .replace('#include <opaque_fragment>', /* glsl */ `
         {
@@ -129,6 +133,7 @@ const melts = (mat) => {
 function rockMaterial() {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 })
   mat.onBeforeCompile = (sh) => {
+    addRock(sh)
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWN; varying float vUp;')
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
@@ -140,13 +145,82 @@ function rockMaterial() {
       .replace('#include <color_fragment>', /* glsl */ `
         float wDist = length(vViewPosition);
         vec3 wn = normalize(vWN);
-        vec4 rk = rockAt(vWPos * 1.6, wn.y, wDist);
+        vec4 rk = rockAt(vWPos * 1.6, wn, wDist);
         // a cap on top, dust on the ledges, and snow banked up around the foot
         capM = smoothstep(0.74, 0.86, wn.y + (rN(vWPos * 3.1) - 0.5) * 0.4 + (rk.a - 0.09) * 0.9);
         capM = max(capM, smoothstep(0.02, -0.12, vUp + (rN(vWPos * 2.2) - 0.5) * 0.3));
         rockH = rk.a * (1.0 - capM) + capM * 0.16;
         diffuseColor.rgb = mix(rk.rgb, vec3(0.86, 0.9, 0.96), capM);` + MELT_GLSL)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = rockBump(normal, -vViewPosition, rockH, 0.62 * (1.0 - smoothstep(20.0, 90.0, wDist)));')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(rockN, 0.0)).xyz * 0.9 * (1.0 - capM));')
+  }
+  return mat
+}
+
+// Water ice. The model's colours say how thick and how aerated it is; this lets the sun through it, puts the sky in it at
+// a glancing angle, and ripples the surface the way running water leaves it.
+function iceMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.17, metalness: 0 })
+  mat.onBeforeCompile = (sh) => {
+    addRock(sh)
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;' + NOISE_GLSL + ROCK_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat milk = rN(vWPos * vec3(1.6, 0.5, 1.6)) * 0.6 + rN(vWPos * vec3(6.0, 2.2, 6.0)) * 0.4;\ndiffuseColor.rgb *= 0.72 + 0.56 * milk;' + MELT_GLSL)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.1, 0.5, smoothstep(0.5, 0.95, diffuseColor.r));')
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        float iceD = length(vViewPosition);
+        normal = rockBump(normal, -vViewPosition, rN(vWPos * vec3(4.5, 1.5, 4.5)) * 0.09 + rN(vWPos * vec3(13.0, 5.0, 13.0)) * 0.02, 1.0 - smoothstep(18.0, 70.0, iceD));`)
+      .replace('#include <opaque_fragment>', /* glsl */ `
+        {
+          vec3 vv = normalize(vViewPosition);
+          float rim = pow(1.0 - clamp(dot(normal, vv), 0.0, 1.0), 4.0);
+          #if NUM_HEMI_LIGHTS > 0
+            outgoingLight += hemisphereLights[0].skyColor * (rim * 0.22 + 0.05 * diffuseColor.rgb);
+          #endif
+          #if NUM_DIR_LIGHTS > 0
+            vec3 ld = directionalLights[0].direction;
+            float through = pow(clamp(dot(-vv, ld), 0.0, 1.0), 3.0) * 0.16 + 0.05 * smoothstep(-1.0, 0.5, dot(normal, ld));
+            outgoingLight += directionalLights[0].color * diffuseColor.rgb * through;
+          #endif
+        }
+        #include <opaque_fragment>`)
+  }
+  return mat
+}
+
+// Open lake: dark and clear, rippled by the wind, the sky in it at a glancing angle, thin and pale at its edge.
+function pondMaterial(shared) {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0, transparent: true })
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = shared.uTime
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vPond;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz; float pR = length(instanceMatrix[0].xyz); vPond = vec4(position.xz * pR, pR, instanceColor.r);')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vPond; uniform float uTime;' + NOISE_GLSL)
+      .replace('#include <color_fragment>', /* glsl */ `
+        float pa = atan(vPond.y, vPond.x); // the same shoreline as lakeCove in features.js
+        float pIn = vPond.z - length(vPond.xy) - (1.5 + 0.95 * sin(3.0 * pa + vPond.w * 6.0) + 0.55 * sin(5.0 * pa + vPond.w * 11.0));
+        if (pIn < -0.6) discard; // under the bank by then
+        float pDeep = smoothstep(0.0, 6.0, pIn);
+        diffuseColor.rgb = mix(vec3(0.10, 0.27, 0.28), vec3(0.012, 0.055, 0.085), pDeep);
+        diffuseColor.a = mix(0.35, 0.94, smoothstep(-0.4, 3.5, pIn));
+        float rim = smoothstep(1.1, 0.1, pIn + 0.9 * wNoiseD(vWPos.xz * 1.3).x); // a skin of ice along the bank
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.76, 0.82), rim * 0.8);
+        diffuseColor.a = max(diffuseColor.a, rim * 0.85);`)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        float pDist = length(vViewPosition);
+        vec2 rip = (wNoiseD(vWPos.xz * 0.9 + vec2(uTime * 0.5, uTime * 0.32)).yz * 0.05 + wNoiseD(vWPos.xz * 2.7 - vec2(uTime * 0.7, -uTime * 0.4)).yz * 0.035) * (1.0 - rim) / (1.0 + pDist * 0.02);
+        normal = normalize((viewMatrix * vec4(normalize(vec3(-rip.x, 1.0, -rip.y)), 0.0)).xyz);`)
+      .replace('#include <opaque_fragment>', /* glsl */ `
+        #if NUM_HEMI_LIGHTS > 0
+          float fr = 0.03 + 0.97 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
+          outgoingLight = mix(outgoingLight, hemisphereLights[0].skyColor * 0.42, fr);
+          diffuseColor.a = max(diffuseColor.a, fr);
+        #endif
+        #include <opaque_fragment>`)
   }
   return mat
 }
@@ -242,11 +316,15 @@ export class World {
       this.group.add(m)
       return m
     }
-    this.icefalls = [0, 1, 2].map((kind) => prop(makeIcefallGeometry(kind), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, emissive: 0x16303f, emissiveIntensity: 0.35 })))) // ice lets a little light through
-    this.fallRocks = [0, 1, 2].map((kind) => prop(makeIcefallRockGeometry(kind), this.rockMat)) // the broken face each one runs down
-    this.ponds = prop(new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b4a60, roughness: 0.05, metalness: 0.55, transparent: true, opacity: 0.9 }))
+    this.icefalls = [0, 1, 2].map((kind) => prop(new THREE.BufferGeometry(), iceMaterial()))
+    // each takes a good fraction of a second to grow, so that happens one at a time behind the menu
+    this.icefalls.forEach((m, kind) => setTimeout(() => (m.geometry = makeFallIce(kind)), 150 + kind * 120))
+    this.fallRocks = [0, 1, 2].map((kind) => prop(makeFallRock(kind), this.rockMat)) // the broken face each one runs down
+    this.ponds = prop(new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2), pondMaterial(this.shared))
     this.ponds.receiveShadow = true
-    this.caves = prop(makeCaveGeometry(CAVE.R, CAVE.L), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide })))
+    for (let i = 0; i < 24; i++) this.ponds.setColorAt(i, new THREE.Color(0, 0, 0)) // its shader reads this, so it has to exist from the start
+    this.caves = prop(makeCaveRock(CAVE.R, CAVE.L), this.rockMat)
+    this.caveIce = prop(makeCaveIce(CAVE.R, CAVE.L), iceMaterial())
     this.mat = snowMaterial(this.shared)
     this.tmp = new THREE.Object3D()
     this.color = new THREE.Color()
@@ -512,7 +590,8 @@ export class World {
       o.rotation.set(0, 0, 0)
       if (f.type === 'lake') { // open water: dark, still and shining
         if (nPond >= 24) continue
-        const R = lakeRadius(f, this.cfg) + 6.5
+        const R = lakeRadius(f, this.cfg) + SHORE
+        this.ponds.setColorAt(nPond, tint.setRGB(f.r1, 0, 0)) // tells the shader which shoreline this one has
         o.position.set(f.cx, heightAt(f.cx, f.cz, this.cfg) + 0.08, f.cz)
         o.scale.set(R, 1, R)
         o.updateMatrix()
@@ -521,19 +600,18 @@ export class World {
       }
       const look = f.type === 'icefall' ? icefallLook(f) : null
       if (look && nIce[look.kind] < 24) {
-        const { D, W } = icefallSize(f)
-        const a = fromFeature(f, 0, 1.6), b = fromFeature(f, 0, -3), at = fromFeature(f, 0, -0.2)
+        const { W } = icefallSize(f), k = W / 9.5
+        const a = fromFeature(f, 0, 1.6), b = fromFeature(f, 0, -3.2), at = fromFeature(f, 0, 0.3)
         const top = heightAt(a.x, a.z, this.cfg), foot = heightAt(b.x, b.z, this.cfg)
-        o.position.set(at.x, top + 0.2, at.z)
+        o.position.set(at.x, top, at.z)
         o.rotation.y = turnOf(f) + Math.PI // the unit model hangs toward +z; it has to hang down the hill
-        o.scale.set(W * 1.7, Math.max(2, top - foot + 0.4), 2.2)
-        void D
+        o.scale.set(k, Math.max(2, top - foot) / FALL_H, k)
         o.updateMatrix()
         this.icefalls[look.kind].setColorAt(nIce[look.kind], tint.setRGB(...look.tint))
-        o.position.y -= o.scale.y // the rock model is measured from its foot
+        o.position.y -= o.scale.y * FALL_H // the rock model is measured from its foot
         o.updateMatrix()
         this.fallRocks[look.kind].setMatrixAt(nIce[look.kind], o.matrix)
-        o.position.y += o.scale.y
+        o.position.y += o.scale.y * FALL_H
         o.updateMatrix()
         this.icefalls[look.kind].setMatrixAt(nIce[look.kind]++, o.matrix)
       } else if (f.type === 'cave' && nCave < 24) {
@@ -545,16 +623,19 @@ export class World {
         o.scale.set(k.sx, k.sy, k.sz)
         o.updateMatrix()
         o.matrix.elements[9] = base.grade * k.sz // leaned along its own length, whichever way that lies
-        this.caves.setColorAt(nCave, tint.setRGB(1, 1, 1).lerp(new THREE.Color(0.6, 0.85, 1.25), k.ice * 0.8)) // some are nearly all ice
-        this.caves.setMatrixAt(nCave++, o.matrix)
+        this.caveIce.setColorAt(nCave, tint.setRGB(1, 1, 1).lerp(new THREE.Color(0.6, 0.85, 1.25), k.ice * 0.8)) // some are nearly all ice
+        this.caves.setMatrixAt(nCave, o.matrix)
+        this.caveIce.setMatrixAt(nCave++, o.matrix)
       }
     }
     this.icefalls.forEach((m, i) => { m.count = nIce[i]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true })
     this.fallRocks.forEach((m, i) => { m.count = nIce[i]; m.instanceMatrix.needsUpdate = true })
-    this.caves.count = nCave
+    this.caves.count = this.caveIce.count = nCave
+    this.caveIce.instanceMatrix.needsUpdate = true
+    if (this.ponds.instanceColor) this.ponds.instanceColor.needsUpdate = true
     this.ponds.count = nPond
     this.ponds.instanceMatrix.needsUpdate = true
     this.caves.instanceMatrix.needsUpdate = true
-    if (this.caves.instanceColor) this.caves.instanceColor.needsUpdate = true
+    if (this.caveIce.instanceColor) this.caveIce.instanceColor.needsUpdate = true
   }
 }

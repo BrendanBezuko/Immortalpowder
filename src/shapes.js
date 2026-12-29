@@ -48,5 +48,5 @@ export const CAVE_THICK = 3, CAVE_SINK = 1.2, CAVE_FLAT = 0.92 // its feet are s
 export function caveRadius(a, z, outer, R, L) {
   const k = outer ? 3 : 0
   const lump = 1 + 0.1 * Math.sin(a * 5.3 + z * 0.9 + k) + 0.07 * Math.sin(a * 11.1 - z * 1.7 + k * 2)
-  return (outer ? R + CAVE_THICK * (0.8 + 0.5 * Math.sin(a)) : R) * lump * (1 + 0.12 * Math.pow(Math.min(1, Math.abs(z / L) * 2), 3))
+  return (outer ? R + CAVE_THICK * (0.8 + 0.5 * Math.sin(a) + 0.7 * Math.pow(Math.abs(Math.cos(a)), 3)) : R) * lump * (1 + 0.12 * Math.pow(Math.min(1, Math.abs(z / L) * 2), 3))
 }

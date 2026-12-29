@@ -3,6 +3,7 @@ import { riversNear, riverAt, levelOf, coverAt, stuffAlong } from './water.js'
 import { heightAt } from './terrain.js'
 import { makeRockGeometry } from './models.js'
 import { ROCK_GLSL, NOISE_GLSL } from './rock.js'
+import { addRock } from './rocktex.js'
 
 // The streams and rivers: a ribbon of clear water along each, with its stony bed, the light playing on it, the current
 // and the ice along its banks all drawn in the shader, and the stones and fallen trunks that lie in it. Nothing to download.
@@ -98,6 +99,7 @@ function waterMaterial(shared) {
 function stoneMaterial() {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 })
   mat.onBeforeCompile = (sh) => {
+    addRock(sh)
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWN; varying float vUp;')
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
@@ -109,7 +111,7 @@ function stoneMaterial() {
       .replace('#include <color_fragment>', /* glsl */ `
         float wDist = length(vViewPosition);
         vec3 wn = normalize(vWN);
-        vec4 rk = rockAt(vWPos * 2.4, wn.y, wDist);
+        vec4 rk = rockAt(vWPos * 2.4, wn, wDist);
         float above = vUp - vColor.r; // how far above the water, in the stone's own measure
         wetM = smoothstep(0.26, 0.03, above + (rN(vWPos * 6.0) - 0.5) * 0.12);
         vec3 col = rk.rgb * mix(1.25, 0.42, wetM);
@@ -120,7 +122,7 @@ function stoneMaterial() {
         diffuseColor.rgb = mix(col, vec3(0.86, 0.9, 0.96), cap);
         wetM *= 1.0 - cap;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.28, wetM);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = rockBump(normal, -vViewPosition, rockH, 0.6 * (1.0 - smoothstep(15.0, 70.0, wDist)));')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(rockN, 0.0)).xyz * 0.7 * step(0.001, rockH));')
   }
   return mat
 }

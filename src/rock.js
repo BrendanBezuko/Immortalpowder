@@ -9,56 +9,54 @@ export const NOISE_GLSL = /* glsl */ `
     return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*vec2(b-a+(a-b-c+d)*u.y, c-a+(a-b-c+d)*u.x));
   }`
 
-// Rock, computed from position in the world: beds of strata bent by folding, sets of straight
-// joints that split the rock into blocks, grain, iron stains and lichen. Shared by boulders and cliff faces, so both are the same mountain.
+// Rock: photographs of real rock faces (Poly Haven, CC0; see docs/references.md) laid on from the three sides, so nothing
+// stretches on a cliff. Two of them, a fractured face and a bedded, blocky one, and the mountain goes from one to the
+// other. Colour is ours: cold alpine grey, iron stains, lichen. Shared by cliffs, boulders and river stones.
+// uRockA: r fractured tone, g its height, b bedded tone. uRockB: rg fractured normal, b bedded height. uRockC: rg bedded normal.
 export const ROCK_GLSL = /* glsl */ `
+  uniform sampler2D uRockA; uniform sampler2D uRockB; uniform sampler2D uRockC;
+  vec3 rockN; // which way the photographed surface tilts, in the world: add it to the normal
   float rN(vec3 p){
     vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
     vec4 a = vec4(wHash3(i), wHash3(i+vec3(1,0,0)), wHash3(i+vec3(0,1,0)), wHash3(i+vec3(1,1,0)));
     vec4 b = vec4(wHash3(i+vec3(0,0,1)), wHash3(i+vec3(1,0,1)), wHash3(i+vec3(0,1,1)), wHash3(i+vec3(1,1,1)));
     vec4 m = mix(a, b, f.z); vec2 n = mix(m.xz, m.yw, f.x); return mix(n.x, n.y, f.y);
   }
-  // One set of joints: parallel, nearly flat breaks through the rock, unevenly spaced, some of them closed.
-  // x: how much of a crack is here, y: which slab this is. Lines keep at least a pixel's width, and fade instead of shimmering.
-  vec2 rJoint(vec3 p, vec3 n, float f, float wob, float w, float dist){
-    float t = dot(p, n) * f + wob;
-    float i = floor(t), at = 0.5 + (wHash(vec2(i, f)) - 0.5) * 0.5, d = abs(t - i - at);
-    float px = dist * f * 0.0016;
-    return vec2((1.0 - smoothstep(w * 0.3, w + px, d)) * w / (w + px) * step(0.3, wHash(vec2(i, f + 3.0))), wHash(vec2(i + step(at, t - i), f + 5.0)));
+  // one side of it at one size. xy: tilt, z: tone, w: height
+  vec4 rSide(vec2 uv, float bedded){
+    vec3 a = texture2D(uRockA, uv).rgb, b = texture2D(uRockB, uv).rgb; vec2 c = texture2D(uRockC, uv).rg;
+    return vec4(mix(b.rg, c, bedded) - 0.5, mix(a.r, a.b, bedded), mix(a.g, b.b, bedded));
   }
-  // rgb: colour (linear), a: height, for the bumps
-  vec4 rockAt(vec3 p, float up, float dist){
-    float fold = rN(p * 0.33);
-    float rough = rN(p * 1.9 + 7.0);
-    float bed = p.y * 2.3 + p.x * 0.5 + fold * 3.0;
-    // from afar the thin beds and the grain run together; what is left are the thick beds and the big breaks
-    float away = smoothstep(18.0, 90.0, dist);
-    float thick = rN(vec3(p.x * 0.09, bed * 0.2, p.z * 0.09) + 5.0);
-    float strata = mix(rN(vec3(p.x * 0.35, bed, p.z * 0.35)), thick, away * 0.85);
-    float grain = mix(rN(p * 9.0), 0.5, away);
-    float wob = fold * 0.9 + rough * 0.16 + grain * 0.03;
-    vec2 j1 = rJoint(p, vec3(0.86, 0.22, 0.46), 0.75, wob, 0.03, dist);
-    vec2 j2 = rJoint(p, vec3(-0.42, 0.18, 0.89), 0.6, wob * 1.2, 0.028, dist);
-    vec2 j3 = rJoint(p, vec3(0.16, 0.97, 0.1), 1.15, wob, 0.04, dist); // bedding planes
-    float cr = max(max(j1.x, j2.x), j3.x) * smoothstep(0.28, 0.5, rough + 0.12);
-    vec2 b1 = rJoint(p, vec3(0.8, 0.12, 0.58), 0.13, fold * 0.9 + rough * 0.05, 0.035, dist), b2 = rJoint(p, vec3(-0.5, 0.2, 0.84), 0.11, fold * 0.8 + rough * 0.05, 0.03, dist), b3 = rJoint(p, vec3(0.2, 0.96, 0.12), 0.2, fold * 0.7, 0.03, dist);
-    cr = max(cr, max(max(b1.x, b2.x), b3.x) * 0.9); // clefts and ledges metres apart
-    float slab = mix((j1.y + j2.y + j3.y) / 3.0, (b1.y + b2.y + b3.y) / 3.0, 0.35 + 0.5 * away); // every block weathers a little differently
-    float fine = 0.5, near = 0.0;
+  vec4 rTri(vec3 p, vec3 w, float s, float bedded, out vec3 tilt){
+    vec4 x = vec4(0.0), y = vec4(0.0), z = vec4(0.0); tilt = vec3(0.0);
+    float lean = p.y + 0.22 * p.x - 0.15 * p.z; // the beds dip
+    x = rSide(vec2(p.z, lean) * s + 0.31, bedded); y = rSide(p.xz * s, 0.0); z = rSide(vec2(p.x, lean) * s + 0.67, bedded);
+    tilt = w.x * vec3(0.0, x.y, x.x) + w.y * vec3(y.x, 0.0, y.y) + w.z * vec3(z.x, z.y, 0.0);
+    return x * w.x + y * w.y + z * w.z;
+  }
+  // rgb: colour (linear), a: height, about 0 to 0.18. n: the way the ground faces, in the world
+  vec4 rockAt(vec3 p, vec3 n, float dist){
+    vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z;
+    float bedded = smoothstep(0.42, 0.58, rN(p * 0.045 + 3.0));
+    vec3 t1, t2, t3;
+    vec4 big = rTri(p, w, 0.021, bedded, t1); // what you see from across the valley
+    vec4 mid = rTri(p, w, 0.115, bedded, t2);
+    float far = smoothstep(40.0, 220.0, dist);
+    float tone = mix(mid.z * 0.65 + big.z * 0.35, big.z, far), h = mix(mid.w * 0.7 + big.w * 0.3, big.w, far);
+    rockN = t2 * (1.0 - far) * 1.5 + t1 * (0.9 + 0.5 * far);
     #ifndef LITE
-      near = 1.0 - smoothstep(10.0, 40.0, dist);
-      fine = mix(0.5, rN(p * 34.0) * 0.6 + rN(p * 71.0) * 0.4, near);
-      cr = max(cr, 0.6 * near * rJoint(p, vec3(0.6, 0.62, -0.5), 2.6, wob * 2.0, 0.035, dist).x * smoothstep(0.5, 0.62, rough));
+      float near = 1.0 - smoothstep(8.0, 34.0, dist);
+      if (near > 0.0) {
+        vec4 fine = rTri(p + 3.7, w, 0.63, 0.0, t3);
+        tone += (fine.z - 0.41) * 0.55 * near; h += (fine.w - 0.57) * 0.2 * near; rockN += t3 * 0.8 * near;
+      }
     #endif
-    vec3 c = mix(vec3(0.095, 0.098, 0.105), vec3(0.27, 0.258, 0.24), smoothstep(0.2, 0.8, slab * 0.6 + strata * 0.4));
-    c = mix(c, vec3(0.25, 0.165, 0.1), 0.5 * smoothstep(0.62, 0.9, rN(vec3(p.x * 0.9, p.y * 0.22, p.z * 0.9) + 19.0))); // iron, washed down the face
-    c *= 0.5 + 0.35 * grain + 0.3 * rough + 0.5 * fine;
-    #ifndef LITE
-      float li = smoothstep(0.6, 0.68, rN(p * 2.6 + 31.0) * 0.55 + rN(p * 14.0) * 0.45) * smoothstep(-0.2, 0.5, up);
-      c = mix(c, vec3(0.21, 0.215, 0.15), li * 0.5);
-    #endif
-    c *= 1.0 - 0.72 * cr;
-    return vec4(c, strata * 0.07 + rough * 0.07 + (grain * 0.03 + fine * 0.012) * (0.4 + 0.6 * near) - cr * 0.035);
+    float broad = rN(p * 0.16 + 11.0);
+    vec3 c = mix(vec3(0.028, 0.03, 0.035), vec3(0.36, 0.35, 0.335), smoothstep(0.08, 0.85, tone) * (0.75 + 0.5 * broad));
+    c = mix(c, c * vec3(1.2, 0.97, 0.78), smoothstep(0.58, 0.85, rN(vec3(p.x * 0.5, p.y * 0.12, p.z * 0.5) + 19.0))); // iron, washed down the face
+    c = mix(c, vec3(0.2, 0.205, 0.14) * (0.5 + tone), 0.45 * smoothstep(0.62, 0.72, rN(p * 2.6 + 31.0) * 0.55 + rN(p * 11.0) * 0.45) * smoothstep(-0.2, 0.5, n.y)); // lichen
+    c *= 0.55 + 0.45 * smoothstep(0.1, 0.5, h); // dark down in the cracks
+    return vec4(c, h * 0.18);
   }
   // tilts the normal by the slope of a height, from how it changes between neighbouring pixels
   vec3 rockBump(vec3 n, vec3 vp, float h, float k){

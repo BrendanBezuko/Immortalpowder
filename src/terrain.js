@@ -107,7 +107,7 @@ export function heightAt(x, z, c, coarse = false) {
   let h = y + (featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))) * still
   if (river) h = cutBed(h, river, c, x, z)
   const lake = lakeAt(x, z, c)
-  if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.6, c) - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
+  if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.6, c) + lake.bank - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
   return parkHeight(h, x, z, c)
 }
 

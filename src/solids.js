@@ -28,8 +28,8 @@ function hitIn(f, v, w, y, c) {
     // the columns hang down the face, thickest at the foot (downhill is -z)
     const { W } = icefallSize(f), du = -w
     const lip = fromFeature(f, 0, 1.6)
-    if (Math.abs(v) > W * 0.85 || du < 0.4 || du > 2.2 || y > heightAt(lip.x, lip.z, c) - 1.6) return null
-    return { nx: 0, nz: -1, d: 2.2 - du }
+    if (Math.abs(v) > W * 0.62 || du < 0.4 || du > 3.1 || y > heightAt(lip.x, lip.z, c) - 1.6) return null
+    return { nx: 0, nz: -1, d: 3.1 - du }
   }
   if (f.type !== 'cave') return null
   // measured in the arch as it was built, before this cave was stretched to its own size

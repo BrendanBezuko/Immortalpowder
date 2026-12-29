@@ -255,3 +255,12 @@ menu is one column: Drop in, three tiles, run setup, the rest in `<details>`.
 **Alternatives:** Real overhanging 3D rock meshes for crags (truer, but physics is a height field); Kenney's newer
 Particle Pack (its download is behind a script, so the older CC0 smoke pack on OpenGameArt was used).
 **Decided by:** Owner requests, approach by Claude.
+
+### 2026-12-29 — Waterfalls grown by a simulation; photographed rock
+**Decision:** `src/icefall.js` replaces the `fallForm` model from earlier today (owner: "boxy"). Streams are traced down a
+rock face, laid into a distance field and skinned with surface nets; three kinds are built once, after load, one at a
+time (about 0.3 to 0.4 s each on a Mac). The rock shader samples Poly Haven maps from three sides instead of drawing cracks with noise.
+Caves (`src/cavemodel.js`) keep `caveRadius` as the shape the physics uses. Lakes: `lakeCove` is written twice, in
+features.js and in the pond shader in world.js; change both together.
+**Alternatives:** A ready-made ice model (one shape repeated, no fit to the rock); more detail on the old sheets (still flat).
+**Decided by:** Owner request, approach by Claude.

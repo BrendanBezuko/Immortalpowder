@@ -1371,6 +1371,7 @@ describe('companions', () => {
 })
 
 import { alpineAt, massifIn, massifAt, massifAdd, inMassif, plastered } from '../src/alpine.js'
+import { makeFallIce, makeFallRock, runWater, rockFace, FALL_H } from '../src/icefall.js'
 import { FIELD_R, featurePropsInRect, fromFeature, turnOf, caveSize, icefallLook, icefallIce, creekLen, pillowCountry, lakeOpen } from '../src/features.js'
 
 describe('the alpine', () => {
@@ -2067,6 +2068,31 @@ describe('real runs, lifts and parks', () => {
     const sizes = caves.map(caveSize)
     for (const k of ['sx', 'sy', 'sz', 'ice']) expect(Math.max(...sizes.map((q) => q[k])) / Math.min(...sizes.map((q) => q[k]))).toBeGreaterThan(1.25)
     for (const f of caves) for (const w of [-0.4, 0, 0.4]) { const q = fromFeature(f, 0, w * 20 * caveSize(f).sz); expect(propHit(q.x, heightAt(q.x, q.z, cc), q.z, cc)).toBeNull() } // every one can be ridden through
+  })
+  it('a frozen waterfall grows over its rock: water clings, falls clear and freezes, inside one closed skin; the three kinds all differ', () => {
+    const sums = new Set()
+    for (const kind of [0, 1, 2]) {
+      const rock = rockFace(kind), { streams, hangs } = runWater(kind)
+      expect(hangs.length).toBeGreaterThan(20) // it hangs from the overhangs
+      let on = 0, clear = 0
+      for (const path of streams) for (const [x, y, z, r] of path) { if (z - rock(x, y) > 0.35) clear++; else on++; expect(z).toBeGreaterThan(rock(x, y) - 2.2); expect(r).toBeGreaterThan(0) }
+      expect(on).toBeGreaterThan(100) // some of it runs on the rock ..
+      expect(clear).toBeGreaterThan(100) // .. and some hangs with air behind it
+      expect(streams.filter((p) => p[p.length - 1][1] < -FALL_H).length).toBeGreaterThan(5) // it reaches the foot
+      const g = makeFallIce(kind), p = g.attributes.position.array, n = g.attributes.normal.array
+      expect(p.length / 9).toBeLessThan(90000)
+      let good = 0, all = 0
+      for (let i = 0; i < g.userData.skin * 3; i += 9) {
+        const a = [p[i + 3] - p[i], p[i + 4] - p[i + 1], p[i + 5] - p[i + 2]], b = [p[i + 6] - p[i], p[i + 7] - p[i + 1], p[i + 8] - p[i + 2]]
+        all++
+        if ((a[1] * b[2] - a[2] * b[1]) * n[i] + (a[2] * b[0] - a[0] * b[2]) * n[i + 1] + (a[0] * b[1] - a[1] * b[0]) * n[i + 2] >= 0) good++
+      }
+      expect(good / all).toBeGreaterThan(0.98) // you see the outside of the ice, not the inside
+      expect([...p].every(Number.isFinite) && [...n].every(Number.isFinite)).toBe(true)
+      sums.add(p.length)
+      expect(makeFallRock(kind).attributes.position.count).toBeGreaterThan(10000)
+    }
+    expect(sums.size).toBe(3)
   })
   it('some lakes are open water: lean back with speed and you skim across, otherwise you are in, cold, and swim out to walk', () => {
     const cc = { ...DEFAULTS, features: 1, pillows: 0, treeDensity: 0, bumpiness: 0, cliffs: 0, park: 0, slope: 0.3, seed: 5 }

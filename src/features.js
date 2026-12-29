@@ -141,10 +141,13 @@ function naturalShape(f, x, z, c) {
     }
     case 'icefall': { // a cliff band where a stream froze on its way over: tall, sheer, with a run-out
       const { D, W } = icefallSize(f)
-      const w = smooth(W + 3, W - 1, av)
+      // a bowl the water has worn back into the hill, not a slot: deepest in the middle, its rim curving round and coming
+      // down to meet the slope at the sides, and ragged all along
+      const rag = fbm(x * 0.13, z * 0.13, c.seed + 815, 2) - 0.5, side = smooth(2.5, 7, av)
+      const w = smooth(W * 1.8, W * 0.5, av + rag * 7 * side), dn = du - side * (5.5 * (av / W) * (av / W) + rag * 5)
       // and the bed of the creek that feeds it, coming down to the lip
       const bed = du < 0 ? 0.9 * smooth(3.4, 1.2, Math.abs(v - creekOf(f, du))) * smooth(-creekLen(f), 11 - creekLen(f), du) : 0
-      return -D * smooth(-1, 1, du) * (1 - smooth(10, 29, du)) * w - bed
+      return -D * smooth(-1, 1 + side * 2.5, dn) * (1 - smooth(9, 31, du)) * w - bed
     }
     case 'boulders': { // a winding gully choked with boulders and pillows; the boulders come from rockInCell
       const { W, D } = boulderSize(f), a = Math.abs(v - windOf(f, du)), fa = smooth(-38, -22, du) * smooth(38, 22, du)
@@ -193,8 +196,8 @@ export const creekOf = (f, du) => 3.2 * Math.sin(du * 0.11 + f.r1 * 6) * Math.mi
 export function icefallIce(f, du, v) {
   const W = icefallSize(f).W, av = Math.abs(v)
   if (du < -1) return du > 1 - creekLen(f) && Math.abs(v - creekOf(f, du)) < 1.5 + 1.6 * Math.max(0, 1 + du / 9) * (W / 9)
-  if (du < 2.5) return av < W * 0.85
-  return du < 17 && av < W * 0.75 * (1 - (du - 2.5) / 19) + 1.5 * Math.sin(du * 1.3 + f.r2 * 5)
+  if (du < 2.5) return av < W * 0.28 // the ice itself is a model; this is the ground behind it
+  return du < 17 && av < W * 0.6 * (1 - (du - 2.5) / 19) + 1.5 * Math.sin(du * 1.3 + f.r2 * 5)
 }
 // which of its looks a frozen waterfall has (models.js), and the colour of its ice: clear grey-blue, blue, or nearly white
 export const icefallLook = (f) => ({ kind: Math.floor(((f.r1 * 5.3 + f.r2 * 2.9) % 1) * 3), tint: [[0.72, 0.84, 0.9], [0.5, 0.78, 1], [1, 1, 1]][Math.floor(((f.r1 * 2.3 + f.r2 * 7.7) % 1) * 3)] })
@@ -205,6 +208,9 @@ export const fromFeature = (f, v, w) => ({ x: f.cx - w * f.fx - v * f.fz, z: f.c
 export const turnOf = (f) => Math.atan2(-f.fx, -f.fz)
 // A lake is level, so on a steep face a wide one would stand out of it like a shelf: the steeper, the smaller.
 export const lakeRadius = (f, c) => Math.min(14 + f.r1 * 14, Math.max(6, 11 / Math.max(0.1, c.slope)))
+// The shore is not a circle: how far it comes in at angle a (0 to about 3 m). SHORE: the water's edge, metres past R.
+export const SHORE = 2
+export const lakeCove = (f, a) => 1.5 + 0.95 * Math.sin(3 * a + f.r1 * 6) + 0.55 * Math.sin(5 * a + f.r1 * 11)
 // Half the lakes are frozen over; the others are open water, to skim across or fall into (physics.js).
 export const lakeOpen = (f) => (f.r2 * 7.9 + f.r1 * 3.3) % 1 < 0.5
 export const GARDEN_R = 30
@@ -224,8 +230,10 @@ export function lakeAt(x, z, c) {
   const f = naturalAt(x, z, c)
   if (!f || f.type !== 'lake') return null
   const R = lakeRadius(f, c)
-  const m = 1 - smooth(R, R + 14, Math.hypot(x - f.cx, z - f.cz))
-  return m > 0 ? { m, cx: f.cx, cz: f.cz, R, open: lakeOpen(f) } : null
+  const d = Math.hypot(x - f.cx, z - f.cz) + lakeCove(f, Math.atan2(z - f.cz, x - f.cx)), open = lakeOpen(f)
+  const m = 1 - smooth(R + 2.7, R + 15.4, d)
+  // d: metres from the middle with the bays taken out. An open one has a low bank all round, so the water is held in.
+  return m > 0 ? { m, d, cx: f.cx, cz: f.cz, R, open, bank: open ? 0.35 * smooth(R + SHORE - 0.8, R + SHORE + 0.7, d) : 0 } : null
 }
 
 // True where a feature has to stay open to ride: no trees or boulders in a couloir's slot, under a cave arch,

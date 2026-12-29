@@ -55,3 +55,6 @@ Most models are generated in code (`src/models.js`). The ones that are not are l
 - `public/textures/snow_n.jpg`: normal map of snow_02, Poly Haven (polyhaven.com/a/snow_02), CC0. The close-up skin of the snow.
 - `public/textures/drift_n.jpg`: normal map of snow_field_aerial, Poly Haven (polyhaven.com/a/snow_field_aerial), CC0. Drifts across the slope.
 - `public/textures/puffs.png`: four "white puff" sprites from the Smoke Particle Assets pack by Kenney Vleugels (kenney.nl), CC0, from opengameart.org/content/smoke-particle-assets. The billows in powder clouds and spray.
+
+## Rock faces (Poly Haven, CC0)
+- `public/textures/rock_a.jpg`, `rock_b.jpg`, `rock_c.jpg` (1024 px, channels packed; see `src/rock.js`): tone, height and normals of rock_face_03 (polyhaven.com/a/rock_face_03) and cliff_side (polyhaven.com/a/cliff_side). The colour is set in the shader.
