@@ -18,6 +18,7 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-29 — Board seating per snow kind (`seat.js`, `seated` shader patch in main.js, `makeContactShadow`) and skimming wake (`wake.js`, `wakemesh.js`). Crew boards sink by the same table but do not make wakes.
 - 2026-12-29 — Deep clouds (`clouds.js`, `cloudnoise.js`), motion blur and grading (`lens.js`, `grade.js`), high graphics only; settings `clouds`, `motionBlur`, `look`. If `inFront` in main.js changes the board's depth range, change `RIG` in lens.js too. `window.__view` holds the camera still, so blur only shows without it.
 - 2026-12-29 — Atmospheric scattering (`atmosphere.js`, `air.js`) and Gerstner waves on lakes (`waves.js`). `installAir()` patches three's fog chunks, so check them when upgrading three. Checked in the browser at 75 fps (the display's cap) on the generated mountain, high and low quality; not on mobile quality or a downloaded real mountain. Lakes, so waves, are only on generated mountains.
 - 2026-12-29 — Water seating (`seat`, `ribbon`, `WET_SEGS`, `restOn`) and full freeze on pause (dt 0 in `frame`). Checked in the browser on the generated mountain; real-map streams only on a made-up elevation map.

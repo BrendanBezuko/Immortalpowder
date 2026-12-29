@@ -4,6 +4,7 @@ import { solidHit } from './park.js'
 import { makeRider } from './rider.js'
 import { Tracks } from './tracks.js'
 import { snowFx, trackShape } from './snow.js'
+import { seatOf } from './seat.js'
 import { createPlayer, stepPlayer, wrapPi, airLeft, startCork, corkAxisOf, STOP_YAW } from './physics.js'
 import { startTumble, stepTumble } from './tumble.js'
 import { planTrick, flyTrick } from './crewtricks.js'
@@ -197,7 +198,7 @@ export class Crew {
       if (!p.grounded) n.lerp(Y, 0.6)
       r.up.lerp(n, 1 - Math.exp(-(p.grounded ? 14 : 3) * dt)).normalize()
       const rel = (p.switch ? Math.PI : 0) + (p.grounded ? p.butter : p.spin) + p.yawOff + p.stop * STOP_YAW
-      m.position.set(p.x, p.y - p.sinkD * 0.42, p.z)
+      m.position.set(p.x, p.y - (p.grounded && !p.grind ? seatOf({ kind: p.surf?.kind, speed: sp, sink: p.sinkD }).deep : p.sinkD * 0.42), p.z)
       m.quaternion.setFromUnitVectors(Y, r.up).multiply(q.setFromAxisAngle(Y, -(p.h + rel)))
       const fx = Math.sin(p.h), fz = -Math.cos(p.h), corkA = p.cork + p.corkOff
       if (p.flip + p.flipOff || corkA) { // round the middle of the body, not the board

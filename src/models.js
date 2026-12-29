@@ -235,8 +235,8 @@ export function makeBoard(boardMat, accentMat, shape = 'twin') {
 // unit deep (scale y to the depth), floor at y = 0, fading out into the slope around it.
 export function makeHollowGeometry(N = 72) {
   const rings = [ // distance out from the board's edge, height, brightness, opacity
-    [-0.15, 0, 0.6, 1], [0.015, 0, 0.62, 1], [0.05, 0.4, 0.76, 1], [0.1, 0.85, 0.92, 1],
-    [0.17, 1.04, 1, 0.9], [0.27, 1.02, 1, 0.5], [0.46, 1.01, 1, 0],
+    [-0.15, 0, 0.42, 1], [0.015, 0, 0.44, 1], [0.04, 0.4, 0.6, 1], [0.08, 0.86, 0.86, 1],
+    [0.15, 1.04, 1, 0.9], [0.27, 1.02, 1, 0.5], [0.46, 1.01, 1, 0],
   ]
   const half = 0.62, r = 0.15, pos = [], col = [], idx = [], out = []
   rings.forEach(([d, h, c, a], k) => {
@@ -269,6 +269,28 @@ export function makeHollowGeometry(N = 72) {
   for (let i = 0; i < nor.count; i++) nor.setXYZ(i, nor.getX(i) * 0.4, nor.getY(i), nor.getZ(i) * 0.4)
   g.normalizeNormals()
   return g
+}
+
+// The shadow right under the board, which is what ties it to the snow: soft, and thrown aside as the board comes up on edge.
+export function makeContactShadow(patch) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uOff: { value: new THREE.Vector2() }, uBlur: { value: 0.05 }, uDark: { value: 0 }, uTone: { value: new THREE.Color(0.05, 0.09, 0.17) } },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);\n#include <project_vertex>\n}',
+    fragmentShader: `varying vec2 vP; uniform vec2 uOff; uniform float uBlur; uniform float uDark; uniform vec3 uTone;
+      float box(vec2 p){ vec2 q = abs(p) - vec2(0.05, 0.68); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.085; }
+      void main(){
+        float d = box(vP - uOff), near = box(vP - uOff * 0.4);
+        float a = uDark * max(0.75 * smoothstep(uBlur, -uBlur * 0.6, d), 0.55 * smoothstep(0.1 + uBlur, -0.03, near));
+        gl_FragColor = vec4(uTone, a);
+        #include <colorspace_fragment>
+      }`,
+  })
+  patch(mat)
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.8).rotateX(-Math.PI / 2), mat)
+  m.frustumCulled = false
+  m.renderOrder = 5.5
+  return m
 }
 
 // What you see in first person: board, boots in their bindings, and gloved hands.

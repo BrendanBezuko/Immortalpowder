@@ -371,3 +371,14 @@ effect); a magnet on the rail itself (snaps you visibly).
 light on sky, air and storm front, and the thunder recordings. A saved "Thundersnow" setting becomes heavy snow. Storms keep their
 dark sky, wind, surges and closing wall. This replaces the lightning parts of the earlier weather and sound decisions.
 **Decided by:** Owner ("that's silly").
+
+### 2026-12-29 — How the board sits in the snow, and its wake on water
+**Decision:** One table (`seat.js`, pure) says for every kind of snow how deep the board rides, how far an edge cuts in, how much snow
+lies on the deck and how it shakes. The board is drawn over the slope, so the part under the surface is painted as snow in its own
+shader, with a trench and a contact shadow round it. Snow never covers the whole deck, even at a standstill in deep powder: true to
+life would hide the board. The wake (`wake.js` pure, `wakemesh.js`) is a strip of real geometry along the way you came, shaped on the
+CPU, plus rings where you fall in. It works on lakes and streams alike.
+Measured skimming a lake: wake 0.6 ms of CPU a frame (p95 0.9); frame time the same with and without it (15 ms).
+**Alternatives:** Bending the lake's own surface (its triangles are too coarse, and streams have another mesh); a simulated height
+field (a render pass each frame for something seen for seconds).
+**Decided by:** Owner request, approach by Claude.

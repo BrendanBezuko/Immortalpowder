@@ -32,7 +32,7 @@ import { parksOf, parkTop, parkOutline, pipeAt } from './park.js'
 import { Music, STATION_OPTIONS } from './music.js'
 import { boardTexture } from './gear.js'
 import { boardGeo } from './models.js'
-import { makeFirstPersonRig, makeHollowGeometry, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
+import { makeFirstPersonRig, makeHollowGeometry, makeContactShadow, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
 import { Sky } from './sky.js'
 import { skyAt, lightDir, sunDir, clock } from './daynight.js'
 import { Air, installAir } from './air.js'
@@ -44,6 +44,8 @@ import { Tracks } from './tracks.js'
 import { Post } from './post.js'
 import { Clouds } from './clouds.js'
 import { gradeFor } from './grade.js'
+import { seatOf } from './seat.js'
+import { Wake } from './wakemesh.js'
 import { startTumble, stepTumble } from './tumble.js'
 import { qualityOf } from './quality.js'
 import { Touch, mergePads } from './touch.js'
@@ -95,7 +97,45 @@ rig.position.set(0, -EYE + 0.2, -2.1)
 camera.add(rig, hands)
 // The first-person rig always draws over the snow (never clipped by bumps ahead of you): its depth is squeezed
 // into the front sliver of the depth range, so it still sorts correctly against itself.
+// And whatever of it is under the surface is hidden by it: that part is painted as snow (or water), with a broken edge.
+// plane: the surface in the camera's frame, and how far off; look: how ragged, how much snow lies on the deck, 1 on water, wetness
+const seatU = { uSeatPlane: { value: new THREE.Vector4(0, 1, 0, 9) }, uSeatCol: { value: new THREE.Color() }, uSeatLook: { value: new THREE.Vector4() } }
+const seated = (sh) => {
+  Object.assign(sh.uniforms, seatU)
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vSeatP;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeatP = position;')
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vSeatP; uniform vec4 uSeatPlane; uniform vec3 uSeatCol; uniform vec4 uSeatLook; float seatC;
+      float sH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float sN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+        return mix(mix(mix(sH(i), sH(i+vec3(1,0,0)), f.x), mix(sH(i+vec3(0,1,0)), sH(i+vec3(1,1,0)), f.x), f.y),
+                   mix(mix(sH(i+vec3(0,0,1)), sH(i+vec3(1,0,1)), f.x), mix(sH(i+vec3(0,1,1)), sH(i+vec3(1,1,1)), f.x), f.y), f.z); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float up = dot(uSeatPlane.xyz, -vViewPosition) + uSeatPlane.w; // metres above the surface
+        float n1 = sN(vSeatP * 17.0), n2 = sN(vSeatP * 49.0 + 7.0), n = n1 * 0.65 + n2 * 0.35;
+        float line = up - (n - 0.5) * uSeatLook.x * 2.0;
+        seatC = smoothstep(0.007, -0.007, line);
+        // snow lying on what faces up: thickest near the surface, in clumps
+        float flatOn = smoothstep(0.55, 0.9, abs(dot(normalize(vNormal), uSeatPlane.xyz)));
+        float lies = uSeatLook.y * flatOn * (0.55 + 0.75 * smoothstep(0.16, 0.0, up));
+        lies = smoothstep(1.0 - lies, 1.12 - lies, n * 0.9 + 0.08) * (1.0 - uSeatLook.z);
+        diffuseColor.rgb *= 1.0 - 0.3 * uSeatLook.w;
+        vec3 seatCol = uSeatCol;
+        if (uSeatLook.z > 0.5) { // on water: clear near the top, then the deck goes under, with a line of foam where it does
+          seatCol = mix(diffuseColor.rgb * vec3(0.4, 0.66, 0.7), uSeatCol, smoothstep(-0.02, -0.3, line));
+          seatCol = mix(seatCol, vec3(0.84, 0.9, 0.93), smoothstep(-0.05, -0.005, line) * smoothstep(0.35, 0.6, n));
+        }
+        diffuseColor.rgb = mix(diffuseColor.rgb, seatCol, max(seatC, lies));
+        seatC = max(seatC, lies * 0.85);
+      }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, 0.16, uSeatLook.w), mix(0.9, 0.2, uSeatLook.z), seatC);')
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, uSeatPlane.xyz, seatC * 0.92));')
+}
 const inFront = (sh) => {
+  seated(sh)
   sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = gl_Position.z * 0.01 - 0.99 * gl_Position.w;')
 }
 // The board bends: both tips lift when the middle is loaded (crouch, landing), in a press it peels up off the pressed end (flexAt in models.js).
@@ -121,6 +161,7 @@ const flexing = (sh) => {
 // In soft snow the board sits down in a hollow it has pressed for itself. It turns with the board but does not roll with it.
 const hollow = new THREE.Mesh(makeHollowGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.9, side: THREE.DoubleSide }))
 // The trail runs out behind it: every point of the rim that faces back the way you came is drawn out in that direction.
+const holU = { value: new THREE.Vector2() } // how high the snow is heaped along its sides, in its own depths, and how uneven
 const trailBack = { value: new THREE.Vector3() } // from the board to the far end, in the hollow's own frame
 let trailLen = 0, backAng = 0
 // Board and hollow lie on the slope that is really there, whatever the camera is doing. lay: 1 on the snow, 0 in the air.
@@ -133,9 +174,18 @@ let cutAt = 1.2 // metres in front of you that the board is seen to touch the sn
 hollow.material.onBeforeCompile = (sh) => {
   behindRig(sh)
   sh.uniforms.uBack = trailBack
+  sh.uniforms.uHol = holU
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute vec2 aOut; uniform vec3 uBack; varying float vTrail;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrail = step(0.0001, dot(aOut, uBack.xz)); transformed += vTrail * uBack;')
+    .replace('#include <common>', '#include <common>\nattribute vec2 aOut; uniform vec3 uBack; uniform vec2 uHol; float hoH(float a){ return fract(sin(a * 91.7) * 43758.5); } varying float vTrail;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+    {
+      // plates and clods along the rim where the snow breaks, a smooth heaped lip where it flows
+      float a = atan(aOut.y, aOut.x), rim = smoothstep(0.6, 1.0, position.y) * (1.0 - smoothstep(0.24, 0.5, length(max(abs(position.xz) - vec2(0.0, 0.62), 0.0)) - 0.15));
+      float bit = mix(hoH(floor(a * 7.0)), hoH(floor(a * 17.0) + 40.0), 0.4);
+      transformed.y += rim * uHol.x * (1.0 + uHol.y * (bit * 2.4 - 1.2));
+      transformed.xz += aOut * rim * uHol.y * (bit - 0.5) * 0.07;
+    }
+    vTrail = step(0.0001, dot(aOut, uBack.xz)); transformed += vTrail * uBack;`)
   // and it melts into the slope towards the far end
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vTrail;')
@@ -145,6 +195,11 @@ hollow.frustumCulled = false
 hollow.receiveShadow = true
 hollow.renderOrder = 5 // over the tracks and the slope
 camera.add(hollow)
+const contact = makeContactShadow((m) => { m.vertexShader = m.vertexShader.replace('#include <project_vertex>', 'gl_Position = projectionMatrix * mvPosition; gl_Position.z = gl_Position.z * 0.004 - 0.976 * gl_Position.w;') })
+camera.add(contact)
+const seat = { over: 0, cover: 0, deep: 0, tilt: 0, ragged: 0, berm: 0, lump: 0, dust: 0, rattle: 0, dark: 0, snowOn: 0, water: 0 } // how the board sits just now (seat.js), eased
+const seatP = new THREE.Vector3(), seatN = new THREE.Vector3(0, 1, 0), sprayAt = { x: 0, y: 0, z: 0 }
+const SNOW_BASE = new THREE.Color(), WATER_COL = new THREE.Color(0.02, 0.09, 0.12)
 for (const g of [rig, hands]) g.traverse((o) => {
   if (!o.isMesh) return
   o.castShadow = false
@@ -162,6 +217,21 @@ const mid = new MidTerrain(scene, world, () => snowMaterial(world.shared))
 far.mat.uniforms.uHole = mid.outer
 const crew = new Crew(scene)
 const powder = new Powder(scene)
+const wake = new Wake(scene, world.shared.uTime)
+// How high open water stands at a point, waves and all, or null on land. Where the water is does not change: remembered.
+let shores = new Map()
+const waterAt = (x, z) => {
+  if (shores.size > 60000) shores.clear()
+  const k = Math.round(x * 3) * 4194304 + Math.round(z * 3) // one number for the two: much quicker to look up than text
+  let q = shores.get(k)
+  if (q === undefined) {
+    const l = lakeAt(x, z, cfg), r = l ? null : openWater(x, z, cfg)
+    q = l ? (l.open && l.d < l.R + SHORE - 0.25 ? { y: heightAt(l.cx, l.cz, cfg) + 0.08, in: l.R + SHORE - l.d } : null) : r && r.d < r.w - 0.2 ? { y: r.y, in: -1 } : null
+    shores.set(k, q)
+  }
+  return q ? q.y + (q.in > 0 ? swellAt(x, z, wxTime, blownNow, q.in) : 0) : null
+}
+let blownNow = 0
 crew.powder = powder
 const weather = new Weather({ mode: cfg.weatherMode, pace: cfg.weatherPace })
 const calmEyes = matchMedia('(prefers-reduced-motion: reduce)')
@@ -282,6 +352,8 @@ function newRun() {
   crew.rebuild(cfg)
   crew.reset(player)
   tracks.clear()
+  wake.clear()
+  shores.clear()
   if (!cfg.dem) cfg.region = 'default'
   weather.setMode(cfg.weatherMode, true)
   if (cfg.dem && cfg.region === 'japan' && cfg.weatherMode === 'dynamic') weather.forceType('snowfall')
@@ -320,6 +392,8 @@ function dropAt(x, z) {
   mid.update(player.x, player.z, true)
   crew.reset(player)
   tracks.clear()
+  wake.clear()
+  shores.clear()
   if (state === 'paused' || state === 'scout') state = 'playing'
   keys.clear()
   hud()
@@ -585,14 +659,16 @@ function handle(ev) {
   if (school) teach({ ev })
   else if (cfg.goals > 0) goalDone(goals.event(ev))
   if (ev.type === 'skip') {
-    powder.splash(player.x, player.y, player.z, 0.45)
+    powder.splash(sprayAt.x, sprayAt.y, sprayAt.z, 0.45)
+    wake.ring(sprayAt.x, sprayAt.z, 0.8)
     flash('Skipped it!')
   } else if (ev.type === 'skim') {
     if (ev.on) flash('Skimming! Keep leaning back')
     else if (ev.dist > 3) flash(`Water skim · ${Math.round(ev.dist)} m`)
   } else if (ev.type === 'dunk') {
     combo = 0
-    powder.splash(player.x, player.y, player.z, 0.6 + Math.min(1, ev.speed / 14))
+    powder.splash(sprayAt.x, sprayAt.y, sprayAt.z, 0.6 + Math.min(1, ev.speed / 14))
+    wake.ring(sprayAt.x, sprayAt.z, 0.9 + Math.min(0.6, ev.speed / 25))
     flash(ev.skim > 3 ? `Skimmed ${Math.round(ev.skim)} m, then in! W swims out` : 'In the water! W swims, A D turn', true)
   } else if (ev.type === 'ashore') {
     flash('Out. Board in hand · F to strap in')
@@ -1133,8 +1209,16 @@ function frame(now) {
     const speed = Math.hypot(p.vx, p.vz)
     const idle = crew.idle(dt, speed)
     if (idle) say(idle)
-    if (p.skim) powder.wake(p, dt)
-    else if (!p.walking && !p.swim) powder.carve('player', p, dt, true)
+    // it all flies up from the board you see, out in front of you, not from under your chin
+    const ox = Math.sin(p.h + neck), oz = -Math.cos(p.h + neck)
+    sprayAt.x = p.x + ox * cutAt; sprayAt.z = p.z + oz * cutAt
+    sprayAt.y = p.skim ? waterAt(sprayAt.x, sprayAt.z) ?? p.y : heightAt(sprayAt.x, sprayAt.z, cfg)
+    if (p.skim && p.grounded) powder.wake(p, dt, sprayAt)
+    else if (!p.walking && !p.swim) powder.carve('player', p, dt, true, sprayAt)
+    {
+      const k = speed > 0.5 ? 0.8 / speed : 0 // to the nose of it, the end that meets the water
+      wake.update(dt, sprayAt.x + p.vx * k, sprayAt.z + p.vz * k, speed, Math.max(-1, Math.min(1, p.edge + Math.sin(p.butter) * 0.6)), !!p.skim && p.grounded, waterAt)
+    }
     el.frost.style.opacity = (p.cold || 0) > 0.01 ? Math.min(1, p.cold * 1.15).toFixed(2) : '0'
     tracks.mesh.visible = cfg.tracks > 0
     // on foot you break a narrow trail instead of a board track
@@ -1164,7 +1248,7 @@ function frame(now) {
   // ---------- weather ----------
   wxTime += dt
   const wx = (wxNow = stormNow(inSea(state === 'playing' ? weather.update(dt) : weather.params, cloudSea.level == null ? 999 : camera.position.y - cloudSea.level), wxTime))
-  const windDir = 0.9, gust = gustAt(wxTime, wx.gust), blow = Math.min(46, wx.wind * gust), push = Math.min(24, blow) // it can howl past what it is fair to be shoved by
+  const windDir = 0.9, gust = gustAt(wxTime, wx.gust), blow = Math.min(46, wx.wind * gust), push = Math.min(24, blow); blownNow = blow // it can howl past what it is fair to be shoved by
   cfg.wind = { x: Math.cos(windDir) * push, z: Math.sin(windDir) * push }
   blown = (blown + blow * 0.75 * dt) % 40000
   const cm = camera.matrixWorld.elements, toRight = (x, z) => x * cm[0] + z * cm[2] // how far round to your right a direction is, -1..1
@@ -1262,7 +1346,7 @@ function frame(now) {
     camera.position.set(p.x + Math.sin(a) * 15, p.y + 5.2 + Math.sin(t * 0.2) * 0.8, p.z + Math.cos(a) * 15)
     camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z, cfg) + 2.5) // on a steep face the orbit would dip into the slope
     camera.lookAt(p.x, p.y + 1.3, p.z)
-    rig.visible = hands.visible = hollow.visible = false
+    rig.visible = hands.visible = hollow.visible = contact.visible = false
     post.render(glare, lens)
     return
   }
@@ -1270,7 +1354,7 @@ function frame(now) {
   if (state === 'scout') {
     flyScout(dt)
     el.look.hidden = true
-    rig.visible = hands.visible = hollow.visible = false
+    rig.visible = hands.visible = hollow.visible = contact.visible = false
     post.render(glare, lens)
     return
   }
@@ -1440,8 +1524,23 @@ function frame(now) {
     rig.position.set(Math.sin(rig.rotation.y) * off, rig.position.y, -2.1 + Math.cos(rig.rotation.y) * off)
   }
   const under = gradAt(p.x, p.z, cfg)
-  const depth = sink * 0.42 * (1 - bareRock(under.gx, under.gz) * (1 - plastered(p.x, p.z, cfg))) // no snow to sink into on a bare face
-  hollow.visible = rig.visible && !tumble && p.grounded && walkAmt < 0.02 && depth > 0.012
+  const bare = 1 - bareRock(under.gx, under.gz) * (1 - plastered(p.x, p.z, cfg)) // no snow to sink into on a bare face
+  const onSnow = p.grounded && !p.grind && walkAmt < 0.02
+  {
+    const T = seatOf({ kind: p.skim ? 'water' : p.surf?.kind, speed: speedNow, sink, roll: rig.rotation.z, bare }), k = Math.min(1, 11 * dt)
+    for (const q in T) seat[q] += (T[q] - seat[q]) * k
+    seat.water = p.skim ? 1 : 0
+    // snow gathers on the deck, falls off in the air and washes off on water, and it stays wet a while
+    const on = onSnow && !p.skim ? Math.min(1, T.dust * (0.45 + 0.55 * Math.min(1, speedNow / 6)) + wx.snow * 0.25) : 0
+    seat.snowOn += (on - seat.snowOn) * Math.min(1, (on > seat.snowOn ? 0.9 : p.skim ? 7 : 1.3) * dt)
+    seat.damp = Math.max(p.skim ? 1 : p.surf?.kind === 'slush' && onSnow ? 0.6 : 0, (seat.damp || 0) - dt * 0.12)
+  }
+  const depth = Math.max(seat.deep, seat.berm * 0.5)
+  hollow.visible = rig.visible && !tumble && onSnow && !p.skim && depth > 0.004
+  if (onSnow) { // nose up as it planes, and the shake of rough snow under it
+    rig.rotateX(seat.tilt * stance + seat.rattle * (Math.sin(t * 61) * 0.012 + Math.sin(t * 97 + 1) * 0.008))
+    rig.position.y += seat.rattle * (Math.sin(t * 83) * 0.006 + Math.sin(t * 53 + 2) * 0.005)
+  }
   hollow.userData.yaw = rig.rotation.y
   hollow.rotation.set(0, rig.rotation.y, 0)
   camera.updateMatrixWorld()
@@ -1465,7 +1564,22 @@ function frame(now) {
     rig.quaternion.premultiply(layQ)
     hollow.quaternion.premultiply(layQ)
   }
-  hollow.position.set(0, -0.035, 0).applyQuaternion(layQ).add(rig.position)
+  // where the surface is: `over` metres above the base of the board, square to the slope. In the air it is well out of the way.
+  seatN.copy(UP).applyQuaternion(layQ)
+  seatP.copy(rig.position).addScaledVector(seatN, onSnow ? seat.over - 0.02 - (1 - lay) * 0.5 : -9)
+  hollow.position.copy(seatP).addScaledVector(seatN, -depth)
+  contact.visible = rig.visible && onSnow && !p.skim
+  if (contact.visible) {
+    contact.quaternion.copy(hollow.quaternion)
+    contact.position.copy(seatP).addScaledVector(seatN, 0.004 - Math.max(0, seat.over)) // on the floor of the trench, if it is in one
+    // thrown to the side away from the sun, the further the higher the board stands
+    const lift = Math.max(0, -seat.over) + Math.abs(rig.rotation.z) * 0.04 + (tumble ? tumble.y : 0), up = Math.max(0.25, light.dir[1])
+    tmpV.set(-light.dir[0] / up, 0, -light.dir[2] / up).multiplyScalar(lift).applyQuaternion(tmpQ.copy(camera.quaternion).invert()).applyQuaternion(tmpQ.copy(contact.quaternion).invert())
+    const u = contact.material.uniforms
+    u.uOff.value.set(tmpV.x, tmpV.z)
+    u.uBlur.value = 0.035 + lift * 0.5
+    u.uDark.value = seat.dark * lay * 0.8 / (1 + lift * 2.5)
+  }
   if (tumble) {
     // thrown about on the lie of the snow, along the way you were going, boots and all
     slopeQ.setFromUnitVectors(UP, snowUp).multiply(headQ.setFromAxisAngle(UP, -p.fall.h))
@@ -1479,7 +1593,8 @@ function frame(now) {
   }
   if (speedNow > 0.4) backAng = Math.atan2(p.vx, -p.vz)
   trailLen = p.grounded ? Math.min(2.4, trailLen + speedNow * dt) : 0 // a landing punches a fresh hole, then you ride out of it
-  hollow.scale.y = depth + 0.035
+  hollow.scale.y = Math.max(0.004, depth)
+  holU.value.set(seat.berm / hollow.scale.y, seat.lump)
   {
     // the far end follows the lie of the snow behind the board, not the camera's own flat plane
     const len = trailLen * (1 - 0.45 * Math.abs(Math.sin(backAng - p.h - neck + hollow.userData.yaw))) // broadside it is as wide as the board is long
@@ -1490,7 +1605,7 @@ function frame(now) {
     trailBack.value.copy(trailEnd).applyQuaternion(tmpQ.copy(hollow.quaternion).invert())
     trailBack.value.y /= hollow.scale.y
   }
-  hollow.material.opacity = Math.min(1, depth / 0.05)
+  hollow.material.opacity = Math.min(1, depth / 0.02)
   hollow.material.color.set(cfg.snowColor).multiplyScalar(0.93)
   // shoulders follow the board about halfway; riding switch is the same stance seen from the other end
   let sh = boardRel % (Math.PI * 2)
@@ -1510,11 +1625,17 @@ function frame(now) {
     lookQ.copy(camera.quaternion)
     camera.quaternion.premultiply(tmpQ.setFromAxisAngle(UP, -look.yaw)).multiply(tmpQ.setFromAxisAngle(SIDE, look.pitch))
     lookQ.premultiply(tmpQ.copy(camera.quaternion).invert())
-    if (!p.walking) for (const o of [rig, hollow]) {
+    seatN.applyQuaternion(lookQ)
+    seatP.applyQuaternion(lookQ)
+    if (!p.walking) for (const o of [rig, hollow, contact]) {
       o.position.applyQuaternion(lookQ)
       o.quaternion.premultiply(lookQ)
     }
   }
+  seatU.uSeatPlane.value.set(seatN.x, seatN.y, seatN.z, -seatN.dot(seatP) + Math.max(0, seat.over - seat.cover))
+  seatU.uSeatLook.value.set(seat.ragged, walkAmt > 0.02 ? 0 : seat.snowOn, seat.water, seat.damp || 0)
+  if (seat.water) seatU.uSeatCol.value.copy(WATER_COL)
+  else seatU.uSeatCol.value.copy(SNOW_BASE.set(cfg.snowColor)).multiplyScalar(0.93)
   if (state === 'playing' && p.walking && mouse.over && !look.held) {
     camera.updateMatrixWorld()
     markSpot(spotUnder(mouse.x, mouse.y))
@@ -1525,5 +1646,5 @@ function frame(now) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, crew, camera, world, mid, far, scene, post, renderer }
+if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, wake, crew, camera, world, mid, far, scene, post, renderer }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

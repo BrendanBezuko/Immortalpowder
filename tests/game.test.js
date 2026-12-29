@@ -1,5 +1,8 @@
 import { rockPoint, rockReach, rockShapeOf, rockTurnOf } from '../src/shapes.js'
 import { propHit } from '../src/solids.js'
+import { SEATS, seatOf } from '../src/seat.js'
+import { SNOW_FX } from '../src/snow.js'
+import { wakeAt, ringAt, armAt } from '../src/wake.js'
 import { ribbon, restOn } from '../src/watermesh.js'
 import { existsSync } from 'fs'
 import { STATIONS, STATION_OPTIONS, shuffle } from '../src/music.js'
@@ -3021,5 +3024,55 @@ describe('a wipeout', () => {
     expect(fast.fall).toMatchObject({ n: 1, side: 1, over: 1 })
     expect(fast.fall.speed).toBeGreaterThan(20)
     expect(fast.crashT).toBeGreaterThan(slow.crashT + 0.4)
+  })
+})
+
+describe('how the board sits', () => {
+  const at = (kind, o = {}) => seatOf({ kind, speed: 12, ...o })
+  it('has a seat for every kind of snow, and one for water', () => {
+    for (const k of [...Object.keys(SNOW_FX), 'water']) expect(SEATS[k], k).toBeTruthy()
+  })
+  it('goes deepest in powder, less in chopped snow, hardly at all on a piste, and lies on top of ice', () => {
+    const deep = ['powder', 'crud', 'groomed', 'ice'].map((k) => at(k).deep)
+    expect(deep).toEqual([...deep].sort((a, b) => b - a))
+    expect(new Set(deep).size).toBe(4)
+    expect(at('ice').deep).toBe(0)
+  })
+  it('lifts its nose as it planes, and sinks as it slows', () => {
+    expect(at('powder', { speed: 1 }).tilt).toBe(0)
+    expect(at('powder', { speed: 16 }).tilt).toBeGreaterThan(0.06)
+    expect(at('powder', { sink: 0.5 }).deep).toBeGreaterThan(at('powder').deep + 0.15)
+  })
+  it('on edge cuts in where it is soft, and stands up on the steel where it is hard, either way round', () => {
+    expect(at('powder', { roll: 0.5 }).over).toBeGreaterThan(at('powder').over)
+    expect(at('ice', { roll: 0.5 }).over).toBeLessThan(-0.04)
+    expect(at('crud', { roll: 0.4 })).toEqual(at('crud', { roll: -0.4 }))
+  })
+  it('never lets the snow close over the whole board, however far it sinks, and sinks into no rock', () => {
+    for (const k in SEATS) expect(at(k, { sink: 0.6, roll: 0.3 }).cover).toBeLessThanOrEqual(0.03)
+    expect(at('powder', { sink: 0.5, bare: 0 }).deep).toBe(0)
+  })
+})
+
+describe('wake on water', () => {
+  it('runs out behind in a V, and there is none ahead', () => {
+    expect(wakeAt(0.3, -1, 14, 0)).toEqual({ h: 0, foam: 0 })
+    for (const back of [4, 8, 14]) {
+      let best = 0, at = 0
+      for (let w = 0; w < armAt(back) + 2; w += 0.02) { const h = wakeAt(w, back, 14, back / 14).h; if (h > best) { best = h; at = w } }
+      expect(Math.abs(at - armAt(back)), `${back} m behind`).toBeLessThan(0.3)
+    }
+  })
+  it('is bigger the faster you go, biggest on the outside of a turn, and dies away', () => {
+    const h = (v, age, lean = 0, side = 1) => wakeAt(side * armAt(5), 5, v, age, lean).h
+    expect(h(14, 0.3)).toBeGreaterThan(h(7, 0.3) * 1.5)
+    expect(h(14, 0.3, 1, -1)).toBeGreaterThan(h(14, 0.3, 1, 1) * 1.5)
+    expect(h(14, 0.3)).toBeCloseTo(h(14, 0.3, 0, -1))
+    expect(Math.abs(h(14, 9))).toBeLessThan(0.01)
+  })
+  it('rings run outwards and fade', () => {
+    const top = (age) => { let b = 0, at = 0; for (let r = 0; r < 9; r += 0.02) { const h = ringAt(r, age, 1).h; if (h > b) { b = h; at = r } } return { b, at } }
+    expect(top(2).at).toBeGreaterThan(top(1).at + 1)
+    expect(top(2).b).toBeLessThan(top(1).b * 0.6)
   })
 })
