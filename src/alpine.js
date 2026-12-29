@@ -2,7 +2,7 @@
 //  - rock: buttresses split by chutes. Up there rock comes as whole faces; loose boulders belong lower down.
 //  - spines: an Alaskan wall, steep and fluted with sharp snow ridges that branch on the way down.
 //  - ridge: steep ridge lines with fat pillows stacked down their crests. These also turn up lower on the mountain.
-import { hash2, fbm, procBase } from './terrain.js'
+import { hash2, fbm, jag, procBase } from './terrain.js'
 import { demHeight, treeLine } from './dem.js'
 import { pillowTops } from './pillows.js'
 import { nearPark } from './park.js'
@@ -133,9 +133,9 @@ function massifShape(m, x, z, c) {
   const n1 = fbm(x * 0.045 + 3, z * 0.045, c.seed + 810, 2) - 0.5, n2 = fbm(x * 0.11, z * 0.11, c.seed + 808, 2) - 0.5
   const side = dx * -m.fz + dz * m.fx
   if (m.kind !== 'rock') return snowFace(m, du, side, far, n1, n2, c)
-  return chuteCornice(m, du, side, far) + buttress(m, du, side, far, n1, n2)
+  return chuteCornice(m, du, side, far) + buttress(m, du, side, far, n1, n2, x, z, c)
 }
-function buttress(m, du, side, far, n1, n2) {
+function buttress(m, du, side, far, n1, n2, x, z, c) {
   const v = side + 5 * Math.sin(du * 0.04 + m.ph) + n1 * 12 + n2 * 4 // chutes wander, and their walls are broken, not cut
   let k = 0
   while (k < m.edges.length - 2 && v >= m.edges[k + 1].v) k++
@@ -157,7 +157,10 @@ function buttress(m, du, side, far, n1, n2) {
   const wall = (edge, d) => smooth(edge.gap + prow, edge.gap + prow + 7, d)
   const body = wall(left, v - left.v) * wall(right, right.v - v) * smooth(HALF_W, HALF_W - 14, Math.abs(side) - n1 * 10) * smooth(REACH, REACH - 16, far)
   if (body <= 0) return 0
-  const horns = 0.85 + 0.85 * n2 + 0.5 * n1 // a broken crest
+  // a broken crest: split into blocks and flakes with sheer steps between them, sharp-edged. Stretches of it are
+  // smooth slab instead, as real faces are.
+  const split = smooth(0.36, 0.56, fbm(x * 0.014 + 31, z * 0.014, c.seed + 812, 2))
+  const horns = (0.85 + 0.85 * n2 + 0.5 * n1) * (1 + split * (0.42 * (jag(x, z, 10, c.seed + 813) - 0.5) + 0.2 * (jag(x, z, 3.8, c.seed + 814) - 0.5)))
   let h = H * horns * body * Math.pow(rise, 0.95)
   if (du > front) {
     // the face: sheer steps with ledges that hold snow, at no fixed height

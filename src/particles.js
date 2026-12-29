@@ -5,19 +5,28 @@ import { snowFx } from './snow.js'
 const N = 5000
 const WHITE = [1, 1, 1]
 const VERT = `
-attribute float aSize; attribute float aAlpha; attribute vec4 aShade; varying float vA; varying vec4 vS;
+attribute float aSize; attribute float aAlpha; attribute vec4 aShade; varying float vA; varying vec4 vS; varying float vK;
 uniform float uScale;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = clamp(aSize * uScale / max(0.5, -mv.z), 0.0, 220.0);
   vA = aAlpha; vS = aShade;
+  vK = fract(float(gl_VertexID) * 0.6180339); // which puff this one is, and how it is turned
 }`
 const FRAG = `
-uniform vec3 uTint; varying float vA; varying vec4 vS;
+uniform vec3 uTint; uniform sampler2D uPuff; uniform float uPuffOn; varying float vA; varying vec4 vS; varying float vK;
 void main(){
   float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = smoothstep(1.0, 0.0, d); a = mix(a * a, smoothstep(1.0, 0.72, d), vS.a) * vA; // vS.a: 0 soft puff .. 1 solid chip
+  float soft = smoothstep(1.0, 0.0, d); soft *= soft;
+  // a soft puff is a real billow of cloud (four of them, each turned its own way), not a round blob
+  float an = vK * 6.2832, cs = cos(an), sn = sin(an);
+  vec2 pc = mat2(cs, -sn, sn, cs) * (gl_PointCoord - 0.5) * 1.35 + 0.5;
+  float cell = floor(vK * 4.0);
+  vec4 puff = texture2D(uPuff, (clamp(pc, 0.02, 0.98) + vec2(mod(cell, 2.0), floor(cell * 0.5))) * 0.5);
+  float billow = puff.a * smoothstep(1.0, 0.75, d) * step(abs(pc.x - 0.5), 0.48) * step(abs(pc.y - 0.5), 0.48);
+  soft = mix(soft, billow * 1.25, uPuffOn);
+  float a = mix(soft, smoothstep(1.0, 0.72, d), vS.a) * vA; // vS.a: 0 soft puff .. 1 solid chip
   if (a < 0.003) discard;
   gl_FragColor = vec4(uTint * vS.rgb, a);
   #include <tonemapping_fragment>
@@ -44,8 +53,10 @@ export class Powder {
     g.setAttribute('aShade', new THREE.BufferAttribute(this.shade, 4))
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false,
-      uniforms: { uScale: { value: 600 }, uTint: { value: new THREE.Color(1, 1, 1) } },
+      uniforms: { uScale: { value: 600 }, uTint: { value: new THREE.Color(1, 1, 1) }, uPuff: { value: null }, uPuffOn: { value: 0 } },
     })
+    // billows of cloud for the soft puffs: Kenney's smoke particles (CC0). Round blobs until they are here.
+    new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/puffs.png', (t) => { this.mat.uniforms.uPuff.value = t; this.mat.uniforms.uPuffOn.value = 1 }, undefined, () => {})
     this.points = new THREE.Points(g, this.mat)
     this.points.frustumCulled = false
     scene.add(this.points)

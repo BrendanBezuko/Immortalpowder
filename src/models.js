@@ -472,54 +472,106 @@ export function makeJuhyoGeometry() {
 }
 
 // Frozen waterfall, in a unit box (x -0.5..0.5 wide, y 0 at the lip down to -1 at the pool, z 0 back wall to +z
-// outward; it is drawn about 17 m wide, 10 m high and 2.2 m deep). Built the way they really freeze, in no order at
-// all: a sheet of ice over the rock that bulges out in tiers and wanders from side to side, cauliflower lumps where the
-// spray froze, curtains of icicles of every length under each tier, a few that grew down into pillars, a cone and broken
-// blocks at the foot. Rime white on top and on the bulges, blue in the hollows. kind 0: a broad curtain. 1: a narrow
-// one of pillars. 2: two flows side by side with bare rock between.
+// outward; it is drawn about 17 m wide, 10 m high and 2.2 m deep). There are two models of it, built from the same
+// form: the rock (makeIcefallRockGeometry), and the ice that froze running over that rock (makeIcefallGeometry).
+// The rock is a broken face: ledges at no fixed height stepping out as it goes down, cut into square-edged blocks
+// by joints, each ledge overhanging the face below it. The water found its way down that: it pours from a notch at
+// the lip, spreads on each ledge and runs along it to a low point, goes over there, and hangs from every overhang as a
+// curtain of icicles with bare rock behind it and either side. kind 0: a broad fall. 1: a narrow one, of pillars. 2:
+// two that run side by side with a rib of rock between.
+const FALL = { W: 17, H: 10, D: 2.2 }
+function fallForm(kind) {
+  const S = kind * 37, rnd = (i, n) => hash(i + S, n)
+  const tiers = [0, -0.2 - rnd(1, 2) * 0.1, -0.44 - rnd(2, 2) * 0.1, -0.68 - rnd(3, 2) * 0.1] // the ledges, top first
+  const block = (x, band) => Math.floor((x * FALL.W + rnd(band, 40) * 3) / (1.1 + rnd(band, 41) * 1.5)) // which block of the face
+  const ledgeAt = (x, i) => tiers[i] + (i ? (hash(block(x, i + 20) + S, 42 + i) - 0.5) * 0.07 : 0) // a ledge is not level
+  // metres the rock stands out from the back wall
+  const rockOut = (x, y) => {
+    let o = 0.15, band = 0
+    for (let i = 1; i < tiers.length; i++) {
+      const t = ledgeAt(x, i)
+      if (y < t) { o += 0.3 + 0.5 * hash(block(x, i + 20) + S, 50 + i) - 0.32 * Math.min(1, (t - y) / 0.16); band = i } // out at the ledge, cut back under it
+    }
+    o += (hash(block(x, band) + S, 60 + band) - 0.5) * 0.75 // each block stands out or back by itself
+    o += (hash(Math.floor(x * FALL.W / 0.55) + S, Math.floor(y * FALL.H / 0.7) + 70) - 0.5) * 0.22 // and is chipped
+    return o
+  }
+  const flows = kind === 2 ? [[-0.23, 0.17], [0.24, 0.15]] : [[0, kind === 1 ? 0.2 : 0.36]]
+  // the middle of a flow at height y: it steps sideways along every ledge it lands on
+  const mid = (f, y) => {
+    let m = f[0] + 0.02 * Math.sin(y * 19 + S)
+    for (let i = 1; i < tiers.length; i++) m += (rnd(i + (f[0] > 0 ? 9 : 0), 80) - 0.5) * 0.2 * smoothstep(tiers[i] + 0.02, tiers[i] - 0.03, y)
+    return m
+  }
+  // and half its width: a spout at the lip, spreading as it goes down, and widest where it pools on a ledge
+  const half = (f, y) => {
+    let w = f[1] * (0.3 + 0.7 * Math.min(1, -y * 1.7)) * (1 + 0.14 * Math.sin(y * 13 + S))
+    for (let i = 1; i < tiers.length; i++) if (y < tiers[i]) w *= 1 + 0.55 * Math.exp((y - tiers[i]) * 38)
+    return w
+  }
+  // metres the ice stands out at (x, y): on the rock where it runs down a face, and hanging straight from the lip
+  // above where the rock is cut back, so there is air behind the curtain
+  const iceOut = (x, y, u) => {
+    let o = rockOut(x, y)
+    for (let i = 1; i < tiers.length; i++) {
+      const t = ledgeAt(x, i)
+      if (y < t) o = Math.max(o, rockOut(x, t - 0.004) - 0.05 - (t - y) * 0.6 + 0.35 * Math.exp((y - t) * 12))
+    }
+    return o + 0.12 + 0.3 * (1 - u * u) + 0.1 * Math.sin(u * 9 + y * 23 + S) + 0.06 * Math.sin(u * 21 - y * 31)
+  }
+  return { S, rnd, tiers, flows, mid, half, rockOut, iceOut, ledgeAt }
+}
+export function makeIcefallRockGeometry(kind = 0) {
+  const { rockOut } = fallForm(kind)
+  let g = new THREE.PlaneGeometry(1, 1, 96, 72)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) * 1.16, y = p.getY(i) * 1.14 - 0.5, edge = smoothstep(0.57, 0.3, Math.abs(x)) * smoothstep(0.07, -0.02, y) // it goes back into the hill at the sides and the top
+    p.setXYZ(i, x, y + 1, (rockOut(x, Math.min(-0.001, y)) * edge - 0.45 * (1 - edge)) / FALL.D) // its foot at 0: the boulder shader banks snow there
+  }
+  g = g.toNonIndexed() // every facet flat: broken rock has edges
+  g.computeVertexNormals()
+  paint(g, (c) => c.setRGB(1, 1, 1))
+  g.deleteAttribute('uv')
+  return g
+}
 export function makeIcefallGeometry(kind = 0) {
-  const parts = [], c = new THREE.Color(), WM = 17, HM = 10, DM = 2.2, S = kind * 37
-  const rnd = (i, n) => hash(i + S, n)
+  const parts = [], c = new THREE.Color(), WM = FALL.W, HM = FALL.H, DM = FALL.D
+  const { S, rnd, tiers, flows, mid, half, iceOut, ledgeAt } = fallForm(kind)
   const WHITE = [0.94, 0.98, 1], BLUE = [0.46, 0.72, 0.9], DEEP = [0.22, 0.5, 0.74]
   const tone = (cc, k, rime) => cc.setRGB(...DEEP).lerp(c.setRGB(...BLUE), Math.min(1, k * 2)).lerp(c.setRGB(...WHITE), Math.min(1, Math.max(0, k * 2 - 0.7) * 0.8 + rime * 0.6))
-  const tiers = [0.0, -0.22 - rnd(1, 2) * 0.12, -0.5 - rnd(2, 2) * 0.14, -0.8] // where the ice steps out, top first
-  // the middle of the flow at each height, and half its width
-  const flows = kind === 2 ? [[-0.24, 0.2], [0.25, 0.17]] : [[0, kind === 1 ? 0.24 : 0.44]]
-  const mid = (f, y) => f[0] + 0.07 * Math.sin(y * 7 + S) + 0.04 * Math.sin(y * 17 + S * 2)
-  const half = (f, y) => f[1] * (0.62 + 0.38 * Math.sin(-y * 2.6 + 0.4) + 0.14 * Math.sin(y * 13 + S))
-  // metres the ice stands out from the rock at (u across the flow -1..1, y)
-  const out = (u, y) => {
-    let o = 0.25 + 0.3 * (1 - u * u)
-    for (const t of tiers) if (y < t) o += 0.42 * Math.exp((y - t) * 9) + 0.16 // each tier bulges and then hangs back
-    return o + 0.16 * Math.sin(u * 9 + y * 23 + S) + 0.1 * Math.sin(u * 21 - y * 31)
-  }
   flows.forEach((f, n) => {
-    const sheet = new THREE.PlaneGeometry(1, 1, 22, 26), p = sheet.attributes.position
+    const at = (u, y) => mid(f, y) + u * half(f, y)
+    const sheet = new THREE.PlaneGeometry(1, 1, 30, 90), p = sheet.attributes.position
     for (let i = 0; i < p.count; i++) {
-      const u = p.getX(i) * 2, y = p.getY(i) - 0.5
-      p.setXYZ(i, mid(f, y) + u * half(f, y), y, (out(u, y) * (1 - 0.75 * Math.pow(Math.abs(u), 4))) / DM)
+      const u = p.getX(i) * 2, y = p.getY(i) - 0.5, x = at(u, y), thin = 1 - Math.pow(Math.abs(u), 5)
+      p.setXYZ(i, x, y, (iceOut(x, y, u) * thin + (1 - thin) * -0.25) / DM) // feathered out to nothing at its edges
     }
     sheet.computeVertexNormals()
-    parts.push(paint(sheet, (cc, x, y, z) => tone(cc, 0.25 + z * DM * 0.42 + 0.2 * Math.sin(x * 60 + y * 9), smoothstep(-0.08, 0, y))))
-    // lumps of spray ice, most of them low down
-    for (let k = 0; k < (kind === 1 ? 9 : 14); k++) {
-      const y = -Math.pow(rnd(k + n * 50, 11), 0.6) * 0.98, u = (rnd(k + n * 50, 12) - 0.5) * 1.7, r = 0.35 + rnd(k + n * 50, 13) * 0.75 + (y < -0.8 ? 0.5 : 0)
+    parts.push(paint(sheet, (cc, x, y, z) => tone(cc, 0.2 + z * DM * 0.3 + 0.2 * Math.sin(x * 60 + y * 9), smoothstep(-0.08, 0, y))))
+    // spray ice: knobbly lumps where it lands, on the ledges and at the foot
+    for (let k = 0; k < (kind === 1 ? 8 : 12); k++) {
+      const onLedge = k % 3 ? tiers[1 + Math.floor(rnd(k + n * 50, 11) * 3)] - 0.02 : -0.9 - rnd(k, 11) * 0.1
+      const y = onLedge, u = (rnd(k + n * 50, 12) - 0.5) * 1.6, r = 0.3 + rnd(k + n * 50, 13) * 0.6 + (y < -0.85 ? 0.6 : 0), x = at(u, y)
       const b = new THREE.IcosahedronGeometry(1, 2), q = b.attributes.position
-      for (let v = 0; v < q.count; v++) { // knobbly, drawn down into drips: nothing like a ball
+      for (let v = 0; v < q.count; v++) { // drawn down into drips: nothing like a ball
         const bx = q.getX(v), by2 = q.getY(v), bz = q.getZ(v), w = 1 + 0.22 * Math.sin(bx * 5 + k) * Math.cos(bz * 6 + k * 2) + 0.16 * Math.sin(by2 * 9 + bx * 7)
-        q.setXYZ(v, bx * w, by2 * w * (by2 < 0 ? 1.7 : 0.8), bz * w)
+        q.setXYZ(v, bx * w, by2 * w * (by2 < 0 ? 1.8 : 0.7), bz * w)
       }
-      b.scale(r / WM * 1.5, (r * (0.7 + 0.6 * rnd(k, 14))) / HM, (r * 0.45) / DM)
-      b.translate(mid(f, y) + u * half(f, y), y, (out(u, y) - 0.05) / DM)
+      b.scale(r / WM * 1.5, (r * (0.6 + 0.5 * rnd(k, 14))) / HM, (r * 0.5) / DM)
+      b.translate(x, y, (iceOut(x, y, u) - 0.05) / DM)
       b.computeVertexNormals()
       parts.push(paint(b, (cc, bx, by) => tone(cc, 0.55 + 0.4 * rnd(k, 15) + (by - y) * 4, 0.3)))
     }
-    // icicles: under the lip and under every tier, of every length; a few have grown down into pillars
-    for (let k = 0; k < (kind === 1 ? 90 : 150); k++) {
-      const t = tiers[Math.floor(rnd(k + n * 90, 21) * tiers.length)], u = Math.max(-0.97, Math.min(0.97, (rnd(Math.floor(k / 5) + n * 90, 22) - 0.5) * 1.9 + (rnd(k, 20) - 0.5) * 0.3)), y = t - 0.012 - rnd(k, 27) * 0.03
-      const pillar = rnd(k + n * 90, 23) < (kind === 1 ? 0.2 : 0.08), reach = pillar ? Math.min(1 + y, 0.3 + rnd(k, 24) * 0.5) * HM : Math.min((1 + y) * HM, 0.5 + Math.pow(rnd(k + n * 90, 24), 1.8) * 4.2)
-      const r = pillar ? 0.25 + rnd(k, 25) * 0.35 : 0.09 + rnd(k + n * 90, 25) * 0.13 + reach * 0.035
-      const ic = pillar ? new THREE.CylinderGeometry(r * 1.2, r * 1.5, reach, 7, 5) : new THREE.ConeGeometry(r, reach, 5, 3)
+    // icicles: in curtains from the lip of every ledge the water goes over, of every length; a few grew down to the
+    // next ledge and became pillars. Some hang off to the side, where the rock only seeps.
+    for (let k = 0; k < (kind === 1 ? 100 : 160); k++) {
+      const ti = Math.floor(rnd(k + n * 90, 21) * tiers.length), seep = rnd(k + n * 90, 19) < 0.12
+      const u = seep ? (rnd(k, 22) < 0.5 ? -1 : 1) * (1.15 + rnd(k, 18) * 0.9) : Math.max(-0.95, Math.min(0.95, (rnd(Math.floor(k / 5) + n * 90, 22) - 0.5) * 1.9 + (rnd(k, 20) - 0.5) * 0.3))
+      const x0 = at(u, tiers[ti] - 0.02), y = ledgeAt(x0, ti) - 0.012 - rnd(k, 27) * 0.02, room = (ti < tiers.length - 1 ? y - tiers[ti + 1] : 1 + y) * HM
+      const pillar = !seep && rnd(k + n * 90, 23) < (kind === 1 ? 0.22 : 0.08), reach = pillar ? room + 0.3 : Math.min(room * 0.95, (seep ? 0.3 : 0.5) + Math.pow(rnd(k + n * 90, 24), 1.8) * (seep ? 1.6 : 4.2))
+      const r = pillar ? 0.25 + rnd(k, 25) * 0.35 : 0.08 + rnd(k + n * 90, 25) * 0.13 + reach * 0.035
+      const ic = pillar ? new THREE.CylinderGeometry(r * 1.2, r * 1.6, reach, 7, 5) : new THREE.ConeGeometry(r, reach, 5, 3)
       const q = ic.attributes.position
       for (let v = 0; v < q.count; v++) { // waists and bulges, like ice that froze in pulses; and none hangs quite plumb
         const yy = q.getY(v), w = 1 + (pillar ? 0.3 : 0.16) * Math.sin(yy * 5 + k) + 0.1 * Math.sin(yy * 13 + k * 2)
@@ -527,7 +579,7 @@ export function makeIcefallGeometry(kind = 0) {
       }
       if (!pillar) ic.rotateX(Math.PI)
       ic.scale(1 / WM, 1 / HM, 1 / DM)
-      ic.translate(mid(f, y) + u * half(f, y), y - reach / HM / 2, (out(u, y + 0.02) + 0.05 + rnd(k, 26) * 0.2) / DM)
+      ic.translate(x0, y - reach / HM / 2, (iceOut(x0, y - 0.01, seep ? 1 : u) - (seep ? 0.3 : 0.12) + rnd(k, 26) * 0.12) / DM)
       ic.computeVertexNormals()
       const clear = rnd(k + n * 90, 29)
       parts.push(paint(ic, (cc, bx, by) => tone(cc, 0.35 + 0.6 * clear + (pillar ? 0.15 * Math.sin(by * 40) : 0), 0.15)))
@@ -538,9 +590,10 @@ export function makeIcefallGeometry(kind = 0) {
     const r = 0.25 + rnd(k, 31) * 0.5, b = new THREE.DodecahedronGeometry(1, 0)
     b.scale(r / WM, r / HM * 0.8, r / DM)
     b.rotateY(rnd(k, 32) * 6)
-    b.translate((rnd(k, 33) - 0.5) * 0.9, -1.0 + r / HM * 0.3, 0.5 + rnd(k, 34) * 1.2)
+    b.translate((rnd(k, 33) - 0.5) * 0.9, -1.0 + r / HM * 0.3, 1 + rnd(k, 34) * 1.2)
     parts.push(paint(b, (cc) => tone(cc, 0.5 + rnd(k, 35) * 0.5, 0.2)))
   }
+  void S
   return merge(parts)
 }
 

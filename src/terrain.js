@@ -28,6 +28,27 @@ function vnoise(x, z, seed) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 }
 
+// Broken rock: the ground cut into blocks `size` metres across, each a flat slab at its own height and tilt, with a
+// short sheer step from one to the next (never a tear: the ground stays in one piece). About -0.4..1.4. Smooth noise
+// makes dunes; this makes crags.
+const JD = new Float64Array(9), JO = new Float64Array(9)
+export function jag(x, z, size, seed) {
+  const gx = x / size, gz = z / size, ix = Math.floor(gx), iz = Math.floor(gz)
+  let near = 1e9, n = 0
+  for (let i = ix - 1; i <= ix + 1; i++) for (let j = iz - 1; j <= iz + 1; j++) {
+    const dx = gx - i - 0.25 - 0.5 * hash2(i, j, seed), dz = gz - j - 0.25 - 0.5 * hash2(i, j, seed + 1), d = Math.sqrt(dx * dx + dz * dz) // kept off the cell's edge, so the nine around are all that can matter
+    JD[n] = d
+    JO[n++] = hash2(i, j, seed + 2) + dx * (hash2(i, j, seed + 3) - 0.5) * 1.5 + dz * (hash2(i, j, seed + 4) - 0.5) * 1.5
+    if (d < near) near = d
+  }
+  // each block counts for all of itself, and its neighbours only in a thin band along the line between them
+  let sum = 0, all = 0
+  for (let k = 0; k < 9; k++) {
+    const w = 1 - (JD[k] - near) / 0.14
+    if (w > 0) { sum += w * w * JO[k]; all += w * w }
+  }
+  return sum / all
+}
 export function fbm(x, z, seed, oct = 4) {
   let s = 0, a = 1, f = 1, n = 0
   for (let i = 0; i < oct; i++) {

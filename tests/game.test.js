@@ -2092,6 +2092,18 @@ describe('real runs, lifts and parks', () => {
     expect(dry.events.some((e) => e.type === 'dunk')).toBe(false)
     expect(dry.p.swim).toBe(false)
     expect(dry.events.find((e) => e.type === 'skim' && !e.on).dist).toBeGreaterThan(R)
+    // a butter on the water works, and costs speed four times as fast
+    const speedOf = (q) => Math.hypot(q.p.vx, q.p.vz)
+    const straight = cross({ pressB: true }, 0.9), buttered = cross((p, i) => ({ pressB: true, right: i > 12 }), 0.9)
+    expect(buttered.p.swim).toBe(false)
+    expect(buttered.events.some((e) => e.type === 'butter') || buttered.p.butter !== 0).toBe(true)
+    expect(speedOf(buttered)).toBeLessThan(speedOf(straight) - 1.5)
+    // so does a hop: off the water, back down on it still planing, a fifth slower for the landing
+    const hop = cross((p, i) => ({ pressB: i < 20 || !p.grounded || p.downT < 0.2 || i > 70, jumpHeld: i >= 20 && i < 40 }), 1.6)
+    expect(hop.events.some((e) => e.type === 'launch')).toBe(true)
+    expect(hop.events.filter((e) => e.type === 'skip').length).toBe(1)
+    expect(hop.events.some((e) => e.type === 'dunk')).toBe(false)
+    expect(speedOf(hop)).toBeLessThan(speedOf(cross({ pressB: true }, 1.6)) - 1)
     // not leaning back: in, stopped, and the cold closes in
     const wet = cross({}, 3)
     expect(wet.events.filter((e) => e.type === 'dunk').length).toBe(1)

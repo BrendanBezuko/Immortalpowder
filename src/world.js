@@ -2,7 +2,7 @@ import { treeLine } from './dem.js'
 import * as THREE from 'three'
 import { heightAt, bareRock, treesInRect, rocksInRect, plantsInRect, logsInRect } from './terrain.js'
 import { plastered, alpineAt } from './alpine.js'
-import { makeTree, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
+import { makeTree, makeRockGeometry, makeIcefallGeometry, makeIcefallRockGeometry, makeCaveGeometry } from './models.js'
 import { ROCK_GLSL, NOISE_GLSL } from './rock.js'
 import { loadForest } from './forest.js'
 import { Water } from './watermesh.js'
@@ -25,15 +25,22 @@ const NEAR_TREES = 80 // metres within which trees have all their boughs
 
 // Snow and rock in one material. Nothing is textured: wind ripples, grain, rock strata and the glitter of
 // ice crystals are computed from world position, so there is no tiling and no download.
+// Photographs of real snow, as normal maps (Poly Haven, CC0): flat until they have loaded.
+const flatN = () => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); t.needsUpdate = true; return t }
+const snowSkin = { uSnowN: { value: flatN() }, uDriftN: { value: flatN() } }
+if (typeof document !== 'undefined') for (const [key, file] of [['uSnowN', 'snow_n.jpg'], ['uDriftN', 'drift_n.jpg']])
+  new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/' + file, (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; snowSkin[key].value = t }, undefined, () => {})
 export function snowMaterial(shared) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uSparkle = shared.uSparkle
+    sh.uniforms.uSnowN = snowSkin.uSnowN
+    sh.uniforms.uDriftN = snowSkin.uDriftN
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; attribute vec4 aSurf; varying vec4 vSurf;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz; vSurf = aSurf;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; float snowM; float iceM; float rockH;' + NOISE_GLSL + ROCK_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; uniform sampler2D uSnowN; uniform sampler2D uDriftN; float snowM; float iceM; float rockH;' + NOISE_GLSL + ROCK_GLSL)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         snowM = smoothstep(0.42, 0.72, min(diffuseColor.r, diffuseColor.g));
         iceM = smoothstep(0.16, 0.3, diffuseColor.b - diffuseColor.r) * snowM;
@@ -70,6 +77,9 @@ export function snowMaterial(shared) {
           g += wNoiseD(q * 0.4).yz * 0.14 * vSurf.x;
           g += wNoiseD(vec2(q.x * 0.8 + q.y * 0.45, q.y * 3.6 - q.x * 1.1)).yz * 0.22 * vSurf.y;
           g += wNoiseD(q * 3.3).yz * 0.16 * vSurf.z;
+          // and the skin of real snow, photographed: crystals and settled lumps close to, drifts across the slope
+          g += ((texture2D(uSnowN, q * 0.31).xy - 0.5) * 0.9 + (texture2D(uSnowN, q * 1.7 + 0.37).xy - 0.5) * 0.45) * nf * (0.45 + 0.55 * vSurf.x);
+          g += (texture2D(uDriftN, q * 0.043).xy - 0.5) * (0.5 + 0.5 * vSurf.y);
           g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), max(vSurf.w, 0.0));
           g *= snowM; // these are the skin of snow; rock has its own
           #endif
@@ -233,6 +243,7 @@ export class World {
       return m
     }
     this.icefalls = [0, 1, 2].map((kind) => prop(makeIcefallGeometry(kind), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, emissive: 0x16303f, emissiveIntensity: 0.35 })))) // ice lets a little light through
+    this.fallRocks = [0, 1, 2].map((kind) => prop(makeIcefallRockGeometry(kind), this.rockMat)) // the broken face each one runs down
     this.ponds = prop(new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b4a60, roughness: 0.05, metalness: 0.55, transparent: true, opacity: 0.9 }))
     this.ponds.receiveShadow = true
     this.caves = prop(makeCaveGeometry(CAVE.R, CAVE.L), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide })))
@@ -519,6 +530,11 @@ export class World {
         void D
         o.updateMatrix()
         this.icefalls[look.kind].setColorAt(nIce[look.kind], tint.setRGB(...look.tint))
+        o.position.y -= o.scale.y // the rock model is measured from its foot
+        o.updateMatrix()
+        this.fallRocks[look.kind].setMatrixAt(nIce[look.kind], o.matrix)
+        o.position.y += o.scale.y
+        o.updateMatrix()
         this.icefalls[look.kind].setMatrixAt(nIce[look.kind]++, o.matrix)
       } else if (f.type === 'cave' && nCave < 24) {
         // leaned along the slope it stands on: upright walls, a floor and ceiling that follow the gully
@@ -534,6 +550,7 @@ export class World {
       }
     }
     this.icefalls.forEach((m, i) => { m.count = nIce[i]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true })
+    this.fallRocks.forEach((m, i) => { m.count = nIce[i]; m.instanceMatrix.needsUpdate = true })
     this.caves.count = nCave
     this.ponds.count = nPond
     this.ponds.instanceMatrix.needsUpdate = true

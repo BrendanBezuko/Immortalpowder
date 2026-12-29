@@ -126,6 +126,7 @@ export function stepPlayer(p, input, cfg, dt) {
   const events = []
   const G = cfg.gravity
   const wind = cfg.wind || { x: 0, z: 0 }
+  p.downT = p.grounded ? (p.downT || 0) + dt : 0 // how long the board has been down
   p.crashT = Math.max(0, p.crashT - dt)
   p.treeCd = Math.max(0, p.treeCd - dt)
   p.yawOff *= Math.exp(-7 * dt)
@@ -214,17 +215,31 @@ export function stepPlayer(p, input, cfg, dt) {
     p.scrape = sprm.scrape
     // Open water, deep enough to matter. Lean back on the tail with speed and the board planes across it, throwing
     // water out both sides; anything else and you are in.
+    // You can play on it too: butter the board round, or hop and spin and come back down on it. Both cost speed, a
+    // butter four times what planing straight does and every landing a fifth of what you had, so the far bank has to
+    // be near enough.
     p.wetT = sf.deep ? (p.wetT || 0) + dt : 0
     if (p.human && sf.deep && p.crashT <= 0) {
-      if ((p.skim ? p.skimV * Math.exp(-SKIM_DRAG * dt) : speed) > SKIM_MIN && (input.pressB || p.press < -0.35)) {
-        if (!p.skim) { events.push({ type: 'skim', on: true }); p.skimV = speed }
+      let spd = speed
+      const butter = Math.abs(p.butter) > 0.05, down = p.downT < SKIM_GRACE // just landed, or just ridden in
+      if (p.skim && p.downT <= dt * 1.5) { // back down off a hop
+        spd *= SKIM_HOP
+        p.vx *= SKIM_HOP
+        p.vz *= SKIM_HOP
+        p.skimV = spd
+        events.push({ type: 'skip', speed: spd })
+      }
+      const up = input.pressB || p.press < -0.35 || (p.skim && (down || input.jumpHeld || p.charge > 0 || (butter && Math.abs(p.press) > 0.35)))
+      const drag = SKIM_DRAG * (butter ? SKIM_BUTTER : 1)
+      if ((p.skim ? p.skimV * Math.exp(-drag * dt) : spd) > SKIM_MIN && up) {
+        if (!p.skim) { events.push({ type: 'skim', on: true }); p.skimV = spd }
         // planing, nothing but the water slows you: pressing the tail does not drag as it does in snow
-        p.skimV = Math.max(speed, p.skimV * Math.exp(-SKIM_DRAG * dt))
-        if (speed > 0.5 && speed < p.skimV) { p.vx *= p.skimV / speed; p.vz *= p.skimV / speed }
+        p.skimV = Math.max(butter ? 0 : spd, p.skimV * Math.exp(-drag * dt))
+        if (spd > 0.5 && spd !== p.skimV) { p.vx *= p.skimV / spd; p.vz *= p.skimV / spd }
         p.skim = (p.skim || 0) + dt
         p.skimD = (p.skimD || 0) + p.skimV * dt
-      } else if (p.skim || p.wetT > SKIM_GRACE || speed < SKIM_MIN) { // a moment on the way in to get your weight back
-        events.push({ type: 'dunk', speed, skim: p.skimD || 0 })
+      } else if (p.skim || p.wetT > SKIM_GRACE || spd < SKIM_MIN) { // a moment on the way in to get your weight back
+        events.push({ type: 'dunk', speed: spd, skim: p.skimD || 0 })
         Object.assign(p, { swim: true, skim: 0, skimD: 0, vx: p.vx * 0.35, vz: p.vz * 0.35, edge: 0, edgeV: 0, stop: 0, butter: 0, pressEnd: 0, pressT: 0, press: 0, charge: 0, skid: 0, bal: 0, balV: 0, wind: null })
         return events
       }
@@ -560,7 +575,7 @@ function keepOut(p, cfg) {
 // On foot with the board under your arm. A/D turn, W runs, S backs up. Deep snow and climbing are slower, a face
 // In the water. What speed you had dies in a board length, the cold closes in on your view (p.cold 0..1), and the only
 // way on is out: W swims the way you face, A and D turn. On the bank you are on foot, board in hand.
-export const SKIM_MIN = 6, SKIM_DRAG = 0.12, SWIM_SPEED = 1.5, SKIM_GRACE = 0.3
+export const SKIM_MIN = 6, SKIM_DRAG = 0.12, SWIM_SPEED = 1.5, SKIM_GRACE = 0.3, SKIM_BUTTER = 4, SKIM_HOP = 0.8
 function stepSwim(p, input, cfg, dt, events) {
   const steer = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
   p.h += steer * 1.8 * dt

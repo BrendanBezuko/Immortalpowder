@@ -5,7 +5,7 @@
 //  - couloirs: on the steepest high faces the ribs stand up as rock fins, with snow between them
 //  - cliff bands with flat benches between them, that pinch out so there is always a way round
 //  - peaks and crests loaded with fat pillows of snow
-import { hash2, fbm, ridged, broadAt } from './terrain.js'
+import { hash2, fbm, jag, ridged, broadAt } from './terrain.js'
 import { alpineAt, massifMask } from './alpine.js'
 import { pillowTops } from './pillows.js'
 import { parksOf } from './park.js'
@@ -145,7 +145,11 @@ function crestAdd(x, z, c, high, coarse) {
   if (crag > 0) {
     // gendarmes: towers and blocks along the edge, sheer sided, no two the same height
     const tooth = smooth(0.47, 0.68, fbm(x * 0.095 + 7, z * 0.095, c.seed + 85, 2)), block = fbm(x * 0.05, z * 0.05 + 9, c.seed + 87, 2)
-    h += on * crag * smooth(13, 3, ad) * (1.5 + (3 + 9 * block) * tooth)
+    // and they are split rock, not lumps: flat-topped blocks with sheer sides, splinters standing between them, and
+    // here and there a stretch of smooth slab
+    const split = smooth(0.38, 0.55, fbm(x * 0.02 + 21, z * 0.02, c.seed + 90, 2))
+    const blocks = Math.max(0, jag(x, z, 6.5, c.seed + 88)), splinter = Math.max(0, jag(x, z, 2.7, c.seed + 89) - 0.62)
+    h += on * crag * smooth(13, 3, ad) * (1.5 + (3 + 9 * block) * tooth * (1 - split + split * (0.35 + 1.1 * blocks)) + split * (1.4 + 5 * tooth) * splinter)
   }
   // a cornice: the wind packs snow up the side it blows on and out over the edge, and the lee side falls sheer from the lip
   const lee = 2.6 // a sheerer face comes out as saw teeth where the crest crosses the grid at an angle

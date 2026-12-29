@@ -547,7 +547,10 @@ function goalTick(p, dt) {
 function handle(ev) {
   if (school) teach({ ev })
   else if (cfg.goals > 0) goalDone(goals.event(ev))
-  if (ev.type === 'skim') {
+  if (ev.type === 'skip') {
+    powder.splash(player.x, player.y, player.z, 0.45)
+    flash('Skipped it!')
+  } else if (ev.type === 'skim') {
     if (ev.on) flash('Skimming! Keep leaning back')
     else if (ev.dist > 3) flash(`Water skim · ${Math.round(ev.dist)} m`)
   } else if (ev.type === 'dunk') {

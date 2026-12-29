@@ -390,3 +390,27 @@ body.touch #school #school-foot button { min-height: 34px; padding: 2px 10px; }
     repeating-conic-gradient(from 7deg at 50% 50%, rgba(255, 255, 255, 0) 0deg 5deg, rgba(255, 255, 255, 0.16) 6deg 7deg, rgba(255, 255, 255, 0) 8deg 13deg);
   backdrop-filter: blur(3px) saturate(0.6); -webkit-backdrop-filter: blur(3px) saturate(0.6);
   mask-image: radial-gradient(ellipse at center, transparent 10%, #000 70%); -webkit-mask-image: radial-gradient(ellipse at center, transparent 10%, #000 70%); }
+
+/* ----- main menu, simplified: one big button, three ways in, the rest folded away ----- */
+.menu-shell { width: min(620px, 94vw); }
+.menu-grid { grid-template-columns: 1fr; }
+.menu-shell header { text-align: center; }
+.actions .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.actions button.tile { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; padding: 13px 8px; font-size: 15px; font-weight: 700; }
+.actions button.tile b { font-size: 26px; line-height: 1; font-weight: 400; }
+.actions button.tile small { margin: 0; font-size: 12px; font-weight: 400; opacity: .7; }
+.actions .summary { text-align: center; font-size: 14px; }
+.card.more { padding: 10px 18px; gap: 4px; }
+.card.more .links { display: flex; gap: 9px; }
+.card.more .links button { flex: 1; font-size: 14px; padding: 9px 10px; }
+#tune summary, .about summary { font-size: 14px; }
+#tune[open] summary { margin-bottom: 6px; }
+#tune #quick { display: flex; flex-direction: column; gap: 9px; }
+.about { text-align: center; }
+.about small { display: block; margin: 6px auto 0; max-width: 560px; }
+@media (max-width: 520px) { .actions .tiles { grid-template-columns: 1fr; } .actions button.tile { flex-direction: row; justify-content: center; gap: 8px; } }
+#menu { justify-content: flex-start; }
+#menu .menu-shell { margin: auto; gap: 12px; }
+#menu .menu-grid { display: flex; flex-direction: column; gap: 12px; }
+#menu .menu-grid > .card { width: 100%; max-width: none; margin: 0; box-sizing: border-box; flex: none; }
+#menu .menu-shell header h1 { font-size: 46px; }
