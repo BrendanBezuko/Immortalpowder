@@ -598,6 +598,9 @@ function handle(ev) {
     flash(`${r.name}  +${r.points}`)
   } else if (ev.type === 'fakie') {
     neck -= Math.PI // the heading swapped ends: the head turns round to it instead of the view jumping
+  } else if (ev.type === 'brush') { // shouldered past a tree or a rock: felt, but no crash
+    shake = Math.max(shake, 0.15 + ev.speed * 0.04)
+    sound.thump(0.12 + ev.speed * 0.05)
   } else if (ev.type === 'catch') {
     shake = Math.max(shake, 0.4)
     sound.thump(0.5)

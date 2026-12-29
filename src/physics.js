@@ -1,4 +1,4 @@
-import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
+import { heightAt, gradAt, treeHit, rockHit, trunkOf } from './terrain.js'
 import { surfaceAt, surfaceParams } from './snow.js'
 import { railAt, railPoint, solidHit, onWall, inPark, pipeAt } from './park.js'
 import { grabName } from './tricks.js'
@@ -197,6 +197,7 @@ export function stepPlayer(p, input, cfg, dt) {
   const wind = cfg.wind || { x: 0, z: 0 }
   p.downT = p.grounded ? (p.downT || 0) + dt : 0 // how long the board has been down
   p.crashT = Math.max(0, p.crashT - dt)
+  p.slipT = Math.max(0, (p.slipT || 0) - dt)
   p.treeCd = Math.max(0, p.treeCd - dt)
   p.yawOff *= Math.exp(-7 * dt)
   p.flipOff *= Math.exp(-7 * dt)
@@ -626,32 +627,20 @@ export function stepPlayer(p, input, cfg, dt) {
   }
 
   if (cfg.park) parkContact(p, cfg, dt, events)
-  if (p.treeCd <= 0 && p.y - heightAt(p.x, p.z, cfg) < 4) {
+  if (p.freeT > 0) shuffleOut(p, input, cfg, dt)
+  const off = p.y - heightAt(p.x, p.z, cfg)
+  if (off < 4) {
     const t = treeHit(p.x, p.z, 0.45, cfg)
-    if (t) {
-      bounce(p, t.x, t.z, 0.2)
-      events.push({ type: 'tree', what: 'TREE!' })
-    } else {
-      const r = rockHit(p.x, p.z, 0.45, cfg)
-      if (r && p.y - heightAt(p.x, p.z, cfg) < r.s * 0.9) {
-        bounce(p, r.x, r.z, 0.25)
-        events.push({ type: 'tree', what: 'ROCK!' })
-      } else {
-        const b = cfg.resort?.solid?.(p.x, p.z, 0.45) // a lift tower, a power pole or a chalet
-        if (b) {
-          bounce(p, b.x, b.z, 0.2)
-          events.push({ type: 'tree', what: b.what })
-        }
-      }
-    }
+    if (t) knock(p, t, 0.45 + trunkOf(t), 0.2, 'TREE!', cfg, dt, events)
+    const r = rockHit(p.x, p.z, 0.45, cfg)
+    if (r && off < r.s * 0.9) knock(p, r, 0.45 + rockReach(r, p.x - r.x, p.z - r.z), 0.25, 'ROCK!', cfg, dt, events)
+    const b = cfg.resort?.solid?.(p.x, p.z, 0.45) // a lift tower, a power pole or a chalet
+    if (b) knock(p, b, 0.45 + b.r, 0.2, b.what, cfg, dt, events)
   }
   const wall = keepOut(p, cfg)
   if (wall) {
     const into = -(p.vx * wall.nx + p.vz * wall.nz)
-    if (into > 0) {
-      p.vx += wall.nx * into
-      p.vz += wall.nz * into
-    }
+    if (into > 0) slip(p, wall.nx, wall.nz, into, cfg, dt)
     if (into > 9 && p.crashT <= 0) {
       p.vx *= 0.3
       p.vz *= 0.3
@@ -954,15 +943,88 @@ function hitWall(p, cfg, dt, events) {
   return true
 }
 
-function bounce(p, ox, oz, keep) {
-  const dx = p.x - ox, dz = p.z - oz
-  const d = Math.hypot(dx, dz) || 1
-  p.x += (dx / d) * 0.8
-  p.z += (dz / d) * 0.8
-  p.vx *= keep
-  p.vz *= keep
-  p.crashT = 1.2
-  p.treeCd = 0.7
+// Riding into something solid. It takes real speed, straight at it, to knock you down. Slower than that, or only
+// brushing it, or still getting up from the last one, it just turns you aside: you never go down twice against one tree.
+export const CRASH_IN = 7.5 // m/s into it (27 km/h)
+function knock(p, o, reach, keep, what, cfg, dt, events) {
+  const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz)
+  const nx = d > 1e-6 ? dx / d : 1, nz = d > 1e-6 ? dz / d : 0
+  const into = -(p.vx * nx + p.vz * nz), out = Math.max(0, reach + 0.02 - d)
+  if (into >= CRASH_IN && p.crashT <= 0) {
+    p.x += nx * Math.max(out, 0.8)
+    p.z += nz * Math.max(out, 0.8)
+    // what is left of your speed goes past it, not on into it
+    p.vx = (p.vx + nx * into) * keep + nx * 0.8
+    p.vz = (p.vz + nz * into) * keep + nz * 0.8
+    p.crashT = 1.2
+    p.treeCd = 0.7
+    p.freeT = 3.5 // up again, and on your way
+    events.push({ type: 'tree', what })
+    return
+  }
+  p.x += nx * Math.min(out, 0.7)
+  p.z += nz * Math.min(out, 0.7)
+  if (into <= 0) return
+  if (into > 2 && p.crashT <= 0) events.push({ type: 'brush', speed: into })
+  slip(p, nx, nz, into, cfg, dt)
+}
+// Lose the speed that points at it, and go round: the way you were already going, or else the way the hill falls, unless
+// something else stands there. The board comes round with you, so that you do not just run back into it.
+const SLIP = 2.4 // m/s, at the least
+function slip(p, nx, nz, into, cfg, dt) {
+  p.vx += nx * into
+  p.vz += nz * into
+  let tx = -nz, tz = nx
+  const along = p.vx * tx + p.vz * tz
+  if (p.slipT > 0) { // keep to the side you chose, or you would dither in front of it
+    if (p.slipX * tx + p.slipZ * tz < 0) { tx = -tx; tz = -tz }
+  } else {
+    const { gx, gz } = gradAt(p.x, p.z, cfg)
+    const lean = Math.abs(along) > 0.5 ? along : -(gx * tx + gz * tz) * 3 + (Math.sin(p.h) * tx - Math.cos(p.h) * tz) * 0.5
+    if (lean < 0) { tx = -tx; tz = -tz }
+    const shut = (k) => { const x = p.x + tx * k + nx * 0.1, z = p.z + tz * k + nz * 0.1; return treeHit(x, z, 0.45, cfg) || rockHit(x, z, 0.45, cfg) }
+    if (shut(0.9) && !shut(-0.9)) { tx = -tx; tz = -tz }
+  }
+  p.slipX = tx
+  p.slipZ = tz
+  p.slipT = 0.5
+  p.freeT = 2
+  const v = p.vx * tx + p.vz * tz
+  if (v < SLIP) {
+    const add = Math.min(SLIP - v, 14 * dt)
+    p.vx += tx * add
+    p.vz += tz * add
+  }
+  if (p.grounded) p.h += wrapPi(Math.atan2(tx, -tz) - p.h) * Math.min(1, 6 * dt)
+}
+
+// A bump often leaves you at a standstill in the dip round a tree or behind a boulder. For a moment after one you shuffle
+// the board out of there, down the clearest way on, unless you are holding yourself there. Any speed at all and it is over.
+const SHUFFLE = 3 // m/s
+function shuffleOut(p, input, cfg, dt) {
+  p.freeT -= dt
+  if (p.crashT > 0.4 || !p.grounded || p.grind || p.stall || p.swim || input.brake || Math.hypot(p.vx, p.vz) > SHUFFLE) return
+  p.wayT = (p.wayT || 0) - dt
+  if (p.wayT <= 0 || !p.way) { // look round, not every step
+    p.wayT = 0.35
+    const here = heightAt(p.x, p.z, cfg)
+    let best = -Infinity
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, x = Math.sin(a), z = -Math.cos(a)
+      let room = 0
+      while (room < 5 && !treeHit(p.x + x * (room + 0.8), p.z + z * (room + 0.8), 0.5, cfg) && !rockHit(p.x + x * (room + 0.8), p.z + z * (room + 0.8), 0.5, cfg)) room += 0.8
+      // far enough off to look past the dip you are in
+      const score = room + (here - heightAt(p.x + x * 7, p.z + z * 7, cfg)) + Math.cos(a - p.h) * 0.6
+      if (score > best) { best = score; p.way = a }
+    }
+  }
+  const x = Math.sin(p.way), z = -Math.cos(p.way), v = p.vx * x + p.vz * z
+  if (v < SHUFFLE) {
+    const add = Math.min(SHUFFLE - v, 16 * dt)
+    p.vx += x * add
+    p.vz += z * add
+  }
+  p.h += wrapPi(p.way - p.h) * Math.min(1, 5 * dt)
 }
 
 function bestGrab(p) {
@@ -1189,8 +1251,7 @@ function parkContact(p, cfg, dt, events) {
       p.flipHeld = true
       events.push({ type: 'bonk', name: o.id })
     } else {
-      bounce(p, o.x, o.z, 0.25)
-      events.push({ type: 'tree', what: o.id.toUpperCase() + '!' })
+      knock(p, o, 0.3 + o.r, 0.25, o.id.toUpperCase() + '!', cfg, dt, events)
     }
   }
   if (p.grounded && p.crashT <= 0 && Math.hypot(p.vx, p.vz) > 3 && onWall(p.x, p.z, cfg)) p.wallT += dt

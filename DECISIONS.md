@@ -314,3 +314,10 @@ Music: ten CC0 rock tracks ship with the game (10 MB, fetched one at a time as t
 albums from archive.org, which is contacted only once one is picked.
 **Alternatives:** A finer terrain grid everywhere (too heavy); SomaFM (asks people not to link its streams directly).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — A crash needs speed
+**Decision:** Hitting anything solid is a crash only at 7.5 m/s (27 km/h) or more straight into it, and never while still getting
+up. Below that `knock()` in `physics.js` turns you aside (`slip`), and for a few seconds afterwards `shuffleOut` moves you out of
+the dip round the tree, unless you brake. Before, any touch cost 1.2 s of control and gravity rolled you straight back in.
+**Alternatives:** Letting riders pass through trees after a crash (looks wrong); relying on the rescue offer alone (4 s wait).
+**Decided by:** Owner request, approach and numbers by Claude.

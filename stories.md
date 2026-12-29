@@ -299,3 +299,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 138. As a rider, the halfpipe is perfectly groomed and extra long: smooth walls the same from end to end, a crisp blue lip, and I ride it wall to wall, lean with the wall, and drop back in on the same side after an air.
 139. As a rider, jumps are built like real ones: a curved take-off with a crisp lip, a flat deck, and a steep landing that is long enough to come down on, bigger where the hill is steep enough to carry me over.
 140. As a rider, rails and boxes look like the real things: bent steel on uprights with feet, tubes with bolted flanges, boxes with printed tops and steel edges, and long enough to do something on.
+141. As a rider, I only crash into a tree, a boulder or anything else solid when I hit it with real speed. Slower than that I slide round it and ride on, and I am never knocked down over and over by the same one.

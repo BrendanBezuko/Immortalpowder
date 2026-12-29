@@ -2801,3 +2801,52 @@ describe('music', () => {
     }
   })
 })
+
+describe('running into things', () => {
+  const c = { ...cfg, weatherMode: 'clear', treeDensity: 0.8 }
+  // point the rider straight at something, from 3 m up the hill
+  const at = (o, r, speed, secs = 6) => {
+    const { gx, gz } = gradAt(o.x, o.z, c), g = Math.hypot(gx, gz), ux = gx / g, uz = gz / g, d = r + 3
+    const p = createPlayer(c, { x: o.x + ux * d, z: o.z + uz * d })
+    Object.assign(p, { human: true, x: o.x + ux * d, z: o.z + uz * d, vx: -ux * speed, vz: -uz * speed, h: Math.atan2(-ux, uz) })
+    p.y = heightAt(p.x, p.z, c)
+    const out = []
+    let slow = 0, most = 0
+    for (let i = 0; i < secs * 60; i++) {
+      for (const e of stepPlayer(p, {}, c, 1 / 60)) if (e.type === 'tree') out.push({ ...e, t: i / 60 })
+      slow = Math.hypot(p.vx, p.vz) < 1 ? slow + 1 / 60 : 0
+      most = Math.max(most, slow)
+    }
+    return { p, out, most, gone: Math.hypot(p.x - o.x, p.z - o.z) }
+  }
+  const trees = treesInRect(-150, -500, 150, -80, c).slice(0, 60)
+  it('a slow bump into a tree is no crash: you slide round it and ride on', () => {
+    let gone = 0, crashed = 0
+    for (const t of trees) {
+      const r = at(t, 0.8, 2)
+      if (r.out.some((e) => e.t < 0.8)) crashed++ // (rolled down on to it on a steep face, that can be fast enough)
+      if (r.gone > 5) gone++
+    }
+    expect(crashed).toBeLessThanOrEqual(2)
+    expect(gone / trees.length).toBeGreaterThan(0.95)
+  })
+  it('a fast one still knocks you down, once, and then lets you go', () => {
+    let hits = 0, again = 0, stuck = 0
+    for (const t of trees) {
+      const r = at(t, 0.8, 14)
+      if (r.out.length) hits++
+      if (r.out[1] && r.out[1].t - r.out[0].t < 1.5) again++
+      if (r.most > 2.5) stuck++
+    }
+    expect(hits / trees.length).toBeGreaterThan(0.8)
+    expect(again).toBeLessThanOrEqual(3)
+    expect(stuck).toBeLessThanOrEqual(3)
+  })
+  it('boulders too', () => {
+    const rocks = rocksInRect(-200, -600, 200, -80, c).slice(0, 60)
+    let gone = 0
+    for (const o of rocks) if (at(o, o.s, 2, 8).gone > o.s + 3) gone++
+    expect(gone / rocks.length).toBeGreaterThan(0.9)
+  })
+})
+
