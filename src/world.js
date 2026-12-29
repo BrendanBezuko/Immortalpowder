@@ -14,7 +14,7 @@ import { parksOf, schoolPark, SCHOOL } from './park.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
-import { featurePropsInRect, icefallSize, CAVE } from './features.js'
+import { featurePropsInRect, icefallSize, CAVE, fromFeature, turnOf } from './features.js'
 
 const CHUNK = 40
 const SEGS = 32
@@ -497,9 +497,10 @@ export class World {
       o.rotation.set(0, 0, 0)
       if (f.type === 'icefall' && nIce < 24) {
         const { D, W } = icefallSize(f)
-        const top = heightAt(f.cx, f.cz + 1.6, this.cfg), foot = heightAt(f.cx, f.cz - 3, this.cfg)
-        o.position.set(f.cx, top + 0.2, f.cz - 0.2)
-        o.rotation.y = Math.PI // the unit model hangs toward +z; downhill is -z
+        const a = fromFeature(f, 0, 1.6), b = fromFeature(f, 0, -3), at = fromFeature(f, 0, -0.2)
+        const top = heightAt(a.x, a.z, this.cfg), foot = heightAt(b.x, b.z, this.cfg)
+        o.position.set(at.x, top + 0.2, at.z)
+        o.rotation.y = turnOf(f) + Math.PI // the unit model hangs toward +z; it has to hang down the hill
         o.scale.set(W * 1.7, Math.max(2, top - foot + 0.4), 2.2)
         void D
         o.updateMatrix()
@@ -508,9 +509,10 @@ export class World {
         // leaned along the slope it stands on: upright walls, a floor and ceiling that follow the gully
         const base = caveBase(f, this.cfg)
         o.position.set(f.cx, base.y, f.cz)
+        o.rotation.y = turnOf(f)
         o.scale.setScalar(1)
         o.updateMatrix()
-        o.matrix.elements[9] = base.grade
+        o.matrix.elements[9] = base.grade // leaned along its own length, whichever way that lies
         this.caves.setMatrixAt(nCave++, o.matrix)
       }
     }

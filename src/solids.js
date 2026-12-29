@@ -1,11 +1,11 @@
 import { heightAt } from './terrain.js'
-import { naturalAt, icefallSize, CAVE } from './features.js'
+import { naturalAt, icefallSize, CAVE, downOf, acrossOf, fromFeature } from './features.js'
 import { caveRadius, CAVE_SINK, CAVE_FLAT } from './shapes.js'
 
 // The arch lies along the slope it stands on: its floor height and how steeply it runs. Where the gully humps up in the
 // middle or at an end, the whole arch is lifted to leave headroom.
 export function caveBase(f, c) {
-  const h = [-1, -0.5, 0, 0.5, 1].map((k) => heightAt(f.cx, f.cz + (k * CAVE.L) / 2, c)), grade = (h[4] - h[0]) / CAVE.L
+  const h = [-1, -0.5, 0, 0.5, 1].map((k) => { const q = fromFeature(f, 0, (k * CAVE.L) / 2); return heightAt(q.x, q.z, c) }), grade = (h[4] - h[0]) / CAVE.L
   return { y: Math.max(...h.map((y, i) => y - (grade * CAVE.L * (i - 2)) / 4)), grade }
 }
 
@@ -15,14 +15,19 @@ const LANE = 4 // metres either side of the middle of a cave that are always ope
 // Is someone standing at (x, y, z) in the rock of a cave or the ice of a frozen waterfall? Returns the shortest way out
 // (nx, nz a unit vector, d metres), or null. A cave roof seen from above has no sideways way out: that is left alone.
 export function propHit(x, y, z, c) {
-  if (c.dem) return null
   const f = naturalAt(x, z, c)
-  if (!f) return null
-  const v = x - f.cx, w = z - f.cz
+  if (!f || (f.type !== 'icefall' && f.type !== 'cave')) return null
+  const hit = hitIn(f, acrossOf(f, x, z), -downOf(f, x, z), y, c)
+  // from the feature's own frame (across, up the hill) to the world's
+  return hit && { nx: -hit.nx * f.fz - hit.nz * f.fx, nz: hit.nx * f.fx - hit.nz * f.fz, d: hit.d }
+}
+// v: metres across the feature. w: metres up the hill from its middle.
+function hitIn(f, v, w, y, c) {
   if (f.type === 'icefall') {
     // the columns hang down the face, thickest at the foot (downhill is -z)
     const { W } = icefallSize(f), du = -w
-    if (Math.abs(v) > W * 0.85 || du < 0.4 || du > 2.2 || y > heightAt(f.cx, f.cz + 1.6, c) - 1.6) return null
+    const lip = fromFeature(f, 0, 1.6)
+    if (Math.abs(v) > W * 0.85 || du < 0.4 || du > 2.2 || y > heightAt(lip.x, lip.z, c) - 1.6) return null
     return { nx: 0, nz: -1, d: 2.2 - du }
   }
   if (f.type !== 'cave') return null

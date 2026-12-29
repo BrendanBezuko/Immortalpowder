@@ -139,7 +139,11 @@ export function layResort(data, place, dem) {
     return false
   }
   // what is built on it: lifts, chalets and power lines. Their lines are cut through the trees, and all of it is solid
-  const plan = planLifts(out.lifts, H, out.on), cut = new Uint8Array(n * n)
+  const B = data.builds || [], real = {
+    builds: Array.from({ length: Math.floor(B.length / 6) }, (_, i) => ({ x: B[i * 6] * big + ox, z: B[i * 6 + 1] * big + oz, w: B[i * 6 + 2] * big, d: B[i * 6 + 3] * big, turn: (B[i * 6 + 4] * Math.PI) / 180, kind: B[i * 6 + 5] })).filter(inside),
+    power: (data.power || []).map((p) => ({ pts: unpack(p.p).map((q) => ({ x: q.x * big + ox, z: q.z * big + oz })).filter(inside), big: p.k === 1 })).filter((p) => p.pts.length > 1),
+  }
+  const plan = planLifts(out.lifts, H, out.on, real), cut = new Uint8Array(n * n)
   const swath = (a, b, R) => {
     const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1
     for (let j = Math.floor((Math.min(a.z, b.z) - R - z0) / CELL); j <= Math.ceil((Math.max(a.z, b.z) + R - z0) / CELL); j++) for (let i = Math.floor((Math.min(a.x, b.x) - R - x0) / CELL); i <= Math.ceil((Math.max(a.x, b.x) + R - x0) / CELL); i++) {
@@ -149,7 +153,7 @@ export function layResort(data, place, dem) {
     }
   }
   for (const l of plan.lifts) for (let i = 1; i < l.pts.length; i++) swath(l.pts[i - 1], l.pts[i], l.spec.swath)
-  for (const p of plan.power) for (let i = 1; i < p.pts.length; i++) swath(p.pts[i - 1], p.pts[i], 5)
+  for (const p of plan.power) for (let i = 1; i < p.pts.length; i++) swath(p.pts[i - 1], p.pts[i], p.big ? 14 : 5)
   for (const k of plan.chalets) swath(k, k, k.r + 7)
   Object.assign(out, plan)
   // is this where a lift, a power line or a building has had the trees cleared

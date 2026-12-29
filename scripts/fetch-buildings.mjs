@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import { PRESETS, slugOf } from '../src/places.js'
 
 const OUT = new URL('../public/resorts/', import.meta.url)
-const API = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
+const API = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
 const only = process.argv[2]?.toLowerCase()
 const R = 3800, NEAR = 320, MOST = 260 // metres round the pin; from a lift or run; buildings kept for one place
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -53,12 +53,12 @@ const BIG = /hotel|apartments|commercial|retail|dormitory|civic|public|industria
 const SMALL = /hut|shed|cabin|garage|garages|roof|service|toilets|kiosk|carport|barn|bunker/
 
 async function ask(q, tries = 0) {
-  const res = await fetch(API[tries % API.length], { method: 'POST', body: new URLSearchParams({ data: q }), headers: { 'User-Agent': 'snowboard-game-data-fetch/1.0' }, signal: AbortSignal.timeout(120000) }).catch((e) => ({ ok: false, status: e.message }))
+  const res = await fetch(API[tries % API.length], { method: 'POST', body: new URLSearchParams({ data: q }), headers: { 'User-Agent': 'snowboard-game-data-fetch/1.0' }, signal: AbortSignal.timeout(75000) }).catch((e) => ({ ok: false, status: e.message }))
   // an overloaded server also answers "200 OK" with a remark and only part of the data: that is a failure too
   const json = res.ok ? await res.json().catch(() => ({ remark: 'broken answer' })) : null
   if (!json || json.remark) {
-    if (tries > 5) throw new Error(`gave up (${json?.remark || res.status})`)
-    await sleep(6000 * (tries + 1))
+    if (tries > 4) throw new Error(`gave up (${json?.remark || res.status})`)
+    await sleep(3000 * (tries + 1))
     return ask(q, tries + 1)
   }
   return json.elements

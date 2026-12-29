@@ -24,10 +24,10 @@ export const NATURAL_NAMES = {
   boulders: 'Boulder gully', well: 'Rock well', bench: 'Bench',
 }
 // on a real mountain each is turned to face down the slope it lies on; its crests carry their own cornices (relief.js)
-const DEM_TYPES = ['lip', 'pillows', 'gully', 'chute', 'spine', 'drop', 'couloir', 'garden', 'boulders', 'well', 'bench']
-const DEM_W = [0.1, 0.13, 0.06, 0.09, 0.07, 0.1, 0.13, 0.1, 0.12, 0.1, 0.1]
+const DEM_TYPES = ['lip', 'pillows', 'gully', 'chute', 'spine', 'drop', 'couloir', 'garden', 'boulders', 'well', 'bench', 'icefall', 'cave']
+const DEM_W = [0.1, 0.13, 0.06, 0.09, 0.07, 0.1, 0.13, 0.1, 0.12, 0.1, 0.1, 0.09, 0.08]
 // how steep the ground has to be, and may be, for each
-const PITCH = { lip: [0.2, 0.9], gully: [0.25, 1], chute: [0.5, 1.4], spine: [0.35, 1.2], drop: [0.3, 1], couloir: [0.6, 1.5], boulders: [0.28, 1], well: [0.2, 1], bench: [0.35, 1], pillows: [0.15, 1.1], garden: [0.1, 1.1] }
+const PITCH = { lip: [0.2, 0.9], gully: [0.25, 1], chute: [0.5, 1.4], spine: [0.35, 1.2], drop: [0.3, 1], couloir: [0.6, 1.5], boulders: [0.28, 1], well: [0.2, 1], bench: [0.35, 1], pillows: [0.15, 1.1], garden: [0.1, 1.1], icefall: [0.3, 1.3], cave: [0.2, 0.85] }
 
 // worked out once per cell and kept: every height on the mountain asks
 let naturals = { map: new Map() }
@@ -175,7 +175,11 @@ function naturalShape(f, x, z, c) {
 }
 
 export const CAVE = { W: 8, D: 3.6, R: 7.2, L: 20 }
-export const icefallSize = (f) => ({ D: 7 + f.r1 * 5, W: 8 + f.r2 * 4 })
+export const icefallSize = (f) => ({ D: 8 + f.r1 * 8, W: 8 + f.r2 * 5 })
+// The point v metres across a feature and w metres up the hill from its middle (the frame its model is built in).
+export const fromFeature = (f, v, w) => ({ x: f.cx - w * f.fx - v * f.fz, z: f.cz - w * f.fz + v * f.fx })
+// how its model is turned to stand that way
+export const turnOf = (f) => Math.atan2(-f.fx, -f.fz)
 // A lake is level, so on a steep face a wide one would stand out of it like a shelf: the steeper, the smaller.
 export const lakeRadius = (f, c) => Math.min(13 + f.r1 * 5, Math.max(5, 7 / Math.max(0.1, c.slope)))
 export const GARDEN_R = 30
@@ -218,7 +222,7 @@ export function keepClear(x, z, c) {
 // Features that need a model drawn at them (frozen waterfalls, cave arches), within a rectangle.
 export function featurePropsInRect(x0, z0, x1, z1, c) {
   const out = []
-  if (!((c.features ?? 0) > 0) || c.dem) return out
+  if (!((c.features ?? 0) > 0)) return out
   for (let ix = Math.floor(x0 / NCELL); ix <= Math.floor(x1 / NCELL); ix++)
     for (let iz = Math.floor(z0 / NCELL); iz <= Math.floor(z1 / NCELL); iz++) {
       const f = naturalInCell(ix, iz, c)

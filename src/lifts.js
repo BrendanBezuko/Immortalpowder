@@ -41,8 +41,11 @@ const POLES = 48 // metres between the poles of a power line
 // much of a run is there. Returns { lifts, chalets, power }:
 //  lifts: { name, type, spec, pts, len, a, b (bottom and top stations: x, z, ux, uz), towers: [{ x, z, ux, uz, s }] }
 //  chalets: { x, z, kind: 'lodge' | 'chalet' | 'hut', turn, r (metres it takes up) }
-//  power: [{ pts: [{ x, z }] }] poles in a row, wires between them
-export function planLifts(found, H, on) {
+//  power: [{ pts: [{ x, z }], big }] poles in a row, wires between them; big: a main line on steel pylons
+// real: what the map has for the place, if anything: { builds: [{ x, z, w, d, turn, kind }], power: [{ pts, big }] }.
+// Where it has buildings they are the ones that stand, each where it really is and of its real size; the same for power
+// lines. A place nobody has mapped them for gets the made-up lodges, village and lines.
+export function planLifts(found, H, on, real = null) {
   const lifts = [], chalets = [], power = []
   const fall = (x, z) => { // which way is down
     const e = 25, gx = H({ x: x + e, z }) - H({ x: x - e, z }), gz = H({ x, z: z + e }) - H({ x, z: z - e }), g = Math.hypot(gx, gz) || 1
@@ -66,25 +69,28 @@ export function planLifts(found, H, on) {
     const towers = Array.from({ length: n }, (_, k) => alongLine(pts, room + ((len - 2 * room) * (k + 1)) / (n + 1)))
     lifts.push({ name: e.name || '', type, spec, pts, len, towers, a: alongLine(pts, 0), b: alongLine(pts, len) })
   }
+  const ownHouses = !real?.builds?.length, ownPower = !real?.power?.length
   lifts.forEach((l, n) => {
     const big = l.type === 'chair' || l.type === 'gondola' || l.type === 'tram'
     // a lodge beside the bottom station of every proper lift, and a hut at the top of the long ones
     const beside = (q, off, kind, r) => [1, -1, 1.6, -1.6].some((k) => build(q.x - q.uz * off * k - q.ux * 6, q.z + q.ux * off * k - q.uz * 6, kind, r, n))
-    if (big) beside(l.a, 24, l.type === 'chair' ? 'chalet' : 'lodge', l.type === 'chair' ? 6 : 9)
-    if (big && l.len > 500) beside(l.b, 18, 'hut', 3.5)
+    if (big && ownHouses) beside(l.a, 24, l.type === 'chair' ? 'chalet' : 'lodge', l.type === 'chair' ? 6 : 9)
+    if (big && ownHouses && l.len > 500) beside(l.b, 18, 'hut', 3.5)
     // its power comes up beside it, on the other side from the chairs coming down
-    if (big || ((l.type === 'tbar' || l.type === 'platter') && l.len > 250)) {
+    if (ownPower && (big || ((l.type === 'tbar' || l.type === 'platter') && l.len > 250))) {
       const off = l.spec.swath + 5, m = Math.max(1, Math.round(l.len / POLES))
       power.push({ pts: Array.from({ length: m + 1 }, (_, k) => { const q = alongLine(l.pts, (l.len * k) / m); return { x: q.x + q.uz * off, z: q.z - q.ux * off } }) })
     }
   })
   // the village: chalets gathered round the lowest station, and the line that brings the power up from the valley
   const base = lifts.filter((l) => l.type !== 'carpet' && l.type !== 'rope').sort((p, q) => H(p.a) - H(q.a))[0]
-  if (base) {
+  if (base && ownHouses) {
     for (let i = 0, made = 0; i < 60 && made < 9; i++) {
       const a = hash(i, 11) * Math.PI * 2, r = 34 + 95 * Math.sqrt(hash(i, 12))
       if (build(base.a.x + Math.cos(a) * r, base.a.z + Math.sin(a) * r, hash(i, 13) < 0.2 ? 'lodge' : 'chalet', hash(i, 13) < 0.2 ? 9 : 5.5 + hash(i, 14), 100 + i)) made++
     }
+  }
+  if (base && ownPower) {
     const pts = [{ x: base.a.x + base.a.uz * (base.spec.swath + 5), z: base.a.z - base.a.ux * (base.spec.swath + 5) }]
     for (let i = 0; i < 12; i++) {
       const p = pts[pts.length - 1], d = fall(p.x, p.z), q = { x: p.x + d.x * POLES, z: p.z + d.z * POLES }
@@ -92,6 +98,20 @@ export function planLifts(found, H, on) {
       pts.push(q)
     }
     if (pts.length > 2) power.push({ pts })
+  }
+  // the real buildings: each on its own footprint, its front turned down the hill. One standing in a lift line or on a
+  // station is left out (the station is drawn there already).
+  for (const b of real?.builds || []) {
+    if (lifts.some((l) => Math.hypot(l.a.x - b.x, l.a.z - b.z) < 9 + b.d / 2 || Math.hypot(l.b.x - b.x, l.b.z - b.z) < 9 + b.d / 2 || l.pts.some((p, i) => i && distTo(l.pts[i - 1], p, b.x, b.z) < b.d / 2 + 2))) continue
+    const d = fall(b.x, b.z)
+    let turn = b.turn - Math.PI / 2
+    if (Math.sin(turn) * d.x + Math.cos(turn) * d.z < 0) turn += Math.PI
+    chalets.push({ x: b.x, z: b.z, kind: ['chalet', 'lodge', 'hut'][b.kind] || 'chalet', r: Math.hypot(b.w, b.d) / 2, w: b.w, d: b.d, turn })
+  }
+  // the real power lines: a pole every 48 m along a small one, a pylon every 170 m along a main one
+  for (const p of real?.power || []) {
+    const line = measured(p.pts), len = line[line.length - 1].s, m = Math.max(1, Math.round(len / (p.big ? 170 : POLES)))
+    if (len > 30) power.push({ big: !!p.big, pts: Array.from({ length: m + 1 }, (_, k) => { const q = alongLine(line, (len * k) / m); return { x: q.x, z: q.z } }) })
   }
   return { lifts, chalets, power }
 }
@@ -104,8 +124,13 @@ const distTo = (a, b, x, z) => {
 export function solidsOf(plan) {
   const out = []
   for (const l of plan.lifts) for (const t of l.towers) out.push({ x: t.x, z: t.z, r: l.spec.tower, what: 'LIFT TOWER!' })
-  for (const k of plan.chalets) out.push({ x: k.x, z: k.z, r: k.r * 0.8, what: 'CHALET!' })
-  for (const p of plan.power) for (const q of p.pts) out.push({ x: q.x, z: q.z, r: 0.2, what: 'POLE!' })
+  for (const k of plan.chalets) {
+    if (!k.w) { out.push({ x: k.x, z: k.z, r: k.r * 0.8, what: 'CHALET!' }); continue }
+    // a long building: a row of circles along it
+    const n = Math.max(1, Math.round(k.w / k.d)), ux = Math.cos(k.turn), uz = -Math.sin(k.turn), r = Math.max(k.d, k.w / n) * 0.52
+    for (let i = 0; i < n; i++) { const t = ((i + 0.5) / n - 0.5) * k.w; out.push({ x: k.x + ux * t, z: k.z + uz * t, r, what: 'BUILDING!' }) }
+  }
+  for (const p of plan.power) for (const q of p.pts) out.push({ x: q.x, z: q.z, r: p.big ? 2.2 : 0.2, what: p.big ? 'PYLON!' : 'POLE!' })
   return out
 }
 

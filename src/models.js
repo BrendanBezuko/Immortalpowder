@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { FORM_H, YOUNG_H } from './trees.js'
-import { bindingGeometry, bootGeometry, gloveGeometry, legGeometry, tex } from './gear.js'
+import { bindingGeometry, bootGeometry, gloveGeometry, tex } from './gear.js'
 import { hash, rockPoint, caveRadius, CAVE_SINK, CAVE_FLAT } from './shapes.js'
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -277,28 +277,24 @@ export function makeFirstPersonRig(boardMat, accentMat) {
   const board = makeBoard(boardMat, accentMat)
   rig.add(board)
   const std = (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 })
-  // lace-up boots in the bindings, and the bottoms of your trouser legs over them
+  // boots in the bindings: just the boots, no legs (owner's call)
   board.userData.stripe.visible = false // the topsheet has its own graphics
   const weave = tex('weave_n', { repeat: 3 })
   const bootMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, normalMap: tex('leather_n'), normalScale: new THREE.Vector2(0.6, 0.6) })
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x26324a, vertexColors: true, transparent: true, roughness: 0.9, normalMap: weave, normalScale: new THREE.Vector2(0.5, 0.5) })
-  const bootGeo = bootGeometry(), legGeo = legGeometry()
+  const bootGeo = bootGeometry()
   for (const b of board.userData.bindings) {
-    const boot = new THREE.Mesh(bootGeo, bootMat), leg = new THREE.Mesh(legGeo, legMat)
-    boot.position.y = leg.position.y = 0.019
-    leg.renderOrder = 2
-    b.add(boot, leg)
+    const boot = new THREE.Mesh(bootGeo, bootMat)
+    boot.position.y = 0.019
+    b.add(boot)
   }
   board.children.forEach((o) => { if (o.position.z) o.userData.rest = { x: o.position.x, y: o.position.y, z: o.position.z, q: o.quaternion.clone() } }) // boots and bindings ride on the flex
-  // Grabs: a glove closed over the edge of the board, leather fingers wrapped under it, the sleeve fading out towards you.
+  // Grabs: a snowboard glove closed over the edge of the board, leather fingers wrapped under it. No arm (owner's call).
   const glove = gloveGeometry()
   const shellMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, normalMap: weave, normalScale: new THREE.Vector2(0.7, 0.7) })
   const leatherMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, map: tex('leather', { color: true }), normalMap: tex('leather_n') })
-  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0xc93a26, vertexColors: true, transparent: true, roughness: 0.9, normalMap: weave, normalScale: new THREE.Vector2(0.5, 0.5) })
   const mitts = [0, 1].map(() => {
     const m = new THREE.Group()
-    m.add(new THREE.Mesh(glove.shell, shellMat), new THREE.Mesh(glove.leather, leatherMat), new THREE.Mesh(glove.sleeve, sleeveMat))
-    m.children[2].renderOrder = 2
+    m.add(new THREE.Mesh(glove.shell, shellMat), new THREE.Mesh(glove.leather, leatherMat))
     m.scale.setScalar(1.25)
     m.visible = false
     board.add(m)

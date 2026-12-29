@@ -45,8 +45,8 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   // water ice: a frozen lake, or the face of a frozen waterfall
   const lake = lakeAt(x, z, c)
   if (lake && lake.m > 0.55) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
-  const nf = c.dem ? null : naturalAt(x, z, c)
-  if (nf && nf.type === 'icefall' && Math.abs(x - nf.cx) < 9 && Math.abs(z - nf.cz) < 2.5) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
+  const nf = naturalAt(x, z, c)
+  if (nf && nf.type === 'icefall' && Math.abs(acrossOf(nf, x, z)) < 9 && Math.abs(downOf(nf, x, z)) < 2.5) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
   if (openWater(x, z, c)) return fin({ depth: 0.5, hard: 0.3, crust: 0, wet: 0, river: true })
   const n1 = fbm(x * 0.012, z * 0.012, c.seed + 31, 3)
   const n2 = fbm(x * 0.07, z * 0.07, c.seed + 32, 2)
@@ -171,7 +171,7 @@ export function surfaceNoise(x, z, seed) {
 
 // kept here to avoid a cycle with features.js
 import { inPark } from './park.js'
-import { lakeAt, naturalAt, moundAdd } from './features.js'
+import { lakeAt, naturalAt, moundAdd, downOf, acrossOf } from './features.js'
 import { plastered } from './alpine.js'
 import { openWater, shoreAt } from './water.js'
 import { cragAt } from './relief.js'

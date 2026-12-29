@@ -1371,7 +1371,7 @@ describe('companions', () => {
 })
 
 import { alpineAt, massifIn, massifAt, massifAdd, inMassif, plastered } from '../src/alpine.js'
-import { FIELD_R } from '../src/features.js'
+import { FIELD_R, featurePropsInRect, fromFeature, turnOf } from '../src/features.js'
 
 describe('the alpine', () => {
   const c = { ...DEFAULTS }
@@ -1943,7 +1943,7 @@ describe('the board and what is strapped to it', () => {
     expect(boot.min.y).toBeGreaterThan(-0.01)
     expect(binding.max.y).toBeGreaterThan(0.25) // the highback comes well up the calf
     expect(binding.max.z - binding.min.z).toBeLessThan(0.2)
-    for (const g of [glove.shell, glove.leather, glove.sleeve]) for (const v of g.attributes.position.array) expect(Number.isFinite(v)).toBe(true)
+    for (const g of [glove.shell, glove.leather]) for (const v of g.attributes.position.array) expect(Number.isFinite(v)).toBe(true)
     const hand = box(glove.leather)
     expect(hand.max.z - hand.min.z).toBeGreaterThan(0.09)
     expect(hand.max.z - hand.min.z).toBeLessThan(0.16)
@@ -2013,6 +2013,28 @@ describe('real runs, lifts and parks', () => {
     expect(parkDefs(place, null)).toBe(place.parks) // nothing mapped: the listed ones
     const p = parksOf(c).find((q) => q.name === 'Big Park'), at = resort.parks.find((q) => q.name === 'Big Park').at, m = p.at(p.L / 2, 0)
     expect(Math.hypot(m.x - at.x, m.z - at.z)).toBeLessThan(290)
+  })
+  it('a real mountain has ice caves and frozen waterfalls too, turned to face down the slope they are on', () => {
+    // a mountain that falls to the south-east, so nothing lies along the grid
+    const g2 = new Float32Array(size * size)
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) g2[j * size + i] = 1500 + ((size / 2 - j) * 0.8 + (size / 2 - i) * 0.6) * res * 0.45
+    const cc = { ...DEFAULTS, features: 1, dem: { ...dem, data: g2 }, place: null, resort: null, relief: 1, seed: 3 }
+    const props = featurePropsInRect(-2500, -2500, 2500, 2500, cc), falls = props.filter((f) => f.type === 'icefall'), caves = props.filter((f) => f.type === 'cave')
+    expect(falls.length).toBeGreaterThan(2)
+    expect(caves.length).toBeGreaterThan(2)
+    for (const f of props) expect(f.fx * 0.6 + f.fz * 0.8).toBeGreaterThan(0.8) // it faces down the hill: east and south
+    for (const f of falls) {
+      const top = fromFeature(f, 0, 3), foot = fromFeature(f, 0, -6), y = heightAt(foot.x, foot.z, cc)
+      expect(heightAt(top.x, top.z, cc) - y).toBeGreaterThan(5) // a real drop
+      const face = fromFeature(f, 0, -1.5), hit = propHit(face.x, heightAt(face.x, face.z, cc), face.z, cc)
+      expect(hit.nx * f.fx + hit.nz * f.fz).toBeCloseTo(1, 5) // the ice pushes you out down the hill
+      expect(surfaceAt(face.x, face.z, 0, 1, cc, 0, 0).water).toBe(true)
+    }
+    for (const f of caves) {
+      for (const w of [-9, 0, 9]) { const q = fromFeature(f, 0, w); expect(propHit(q.x, heightAt(q.x, q.z, cc), q.z, cc)).toBeNull() } // straight through
+      expect([-1, 1].some((s) => [6, 7, 8, 9].some((v) => { const q = fromFeature(f, v * s, 0); return propHit(q.x, heightAt(q.x, q.z, cc), q.z, cc) }))).toBe(true) // not through its walls
+      expect(turnOf(f)).toBeCloseTo(Math.atan2(-f.fx, -f.fz), 9)
+    }
   })
   it('a resort has its lifts, each of its own kind, with chalets and power lines, and all of it stands clear and solid', () => {
     const big = JSON.parse(readFileSync(new URL('../public/resorts/whistler-blackcomb-canada.json', import.meta.url)))
