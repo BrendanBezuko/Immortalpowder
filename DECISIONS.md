@@ -185,3 +185,15 @@ on real mountains is gone; crests carry their own, all along.
 ridge as smooth as a tent; curvature finds every crest at any angle with one lookup, with no search per point.
 **Alternatives:** Tracing ridge lines as polylines, like the rivers (more exact, but much more code and state).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Resort buildings: lifts from the map, chalets and power lines made up
+**Decision:** Lifts stand on their real OpenStreetMap lines and are built as their real kind (`lifts.js`, drawn by
+`liftmodels.js` from boxes and cylinders). Chalets, lodges, huts and power lines are not in our map data, so they are
+placed by rule: a lodge by each bottom station, a hut at the top of long lifts, a village round the lowest station, a
+pole line up beside each lift and one down to the valley. Towers, poles and buildings are solid (circles), and the
+trees are cut back along every line. The ground is not levelled for buildings; they stand on deep stone footings.
+**Rationale:** Owner asked for power lines, chalets, chair lifts, T-bars, tow ropes and gondolas. Real building and
+power line positions would need a new download from OpenStreetMap, which needs the owner's approval first.
+**Alternatives:** Fetch buildings and power lines from OpenStreetMap (more true to each resort; ask the owner).
+Riding the lifts back up (not done; they are scenery for now).
+**Decided by:** Owner request, approach by Claude.

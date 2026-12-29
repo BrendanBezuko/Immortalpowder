@@ -1930,9 +1930,10 @@ describe('goals, close calls and rank', () => {
   })
 })
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { layResort, parkDefs, namedRuns, unpack, fallLine, reliefFor, steepFor, BLUE, RunWatch } from '../src/resort.js'
 import { slugOf, FAMOUS } from '../src/places.js'
+import { KINDS, standLift, cableAt, carriersAt } from '../src/lifts.js'
 
 describe('real runs, lifts and parks', () => {
   const place = PRESETS.find((p) => /Sunridge/.test(p.name))
@@ -1951,6 +1952,54 @@ describe('real runs, lifts and parks', () => {
     expect(parkDefs(place, null)).toBe(place.parks) // nothing mapped: the listed ones
     const p = parksOf(c).find((q) => q.name === 'Big Park'), at = resort.parks.find((q) => q.name === 'Big Park').at, m = p.at(p.L / 2, 0)
     expect(Math.hypot(m.x - at.x, m.z - at.z)).toBeLessThan(290)
+  })
+  it('a resort has its lifts, each of its own kind, with chalets and power lines, and all of it stands clear and solid', () => {
+    const big = JSON.parse(readFileSync(new URL('../public/resorts/whistler-blackcomb-canada.json', import.meta.url)))
+    const kinds = new Set(big.lifts.map((l) => KINDS[l.k]))
+    for (const k of ['chair', 'gondola', 'tbar']) expect([...kinds]).toContain(k)
+    for (const f of readdirSync(new URL('../public/resorts/', import.meta.url)).filter((f) => f.endsWith('.json'))) for (const l of JSON.parse(readFileSync(new URL(`../public/resorts/${f}`, import.meta.url))).lifts) expect(KINDS[l.k], l.k).toBeTruthy()
+    // on a made-up hill: a chair, a gondola, a T-bar, a rope tow and a carpet side by side up the fall line
+    const lifts = ['chair_lift', 'gondola', 't-bar', 'rope_tow', 'magic_carpet', 'cable_car'].map((k, i) => ({ n: k, k, p: k === 'rope_tow' || k === 'magic_carpet' ? [-500 + i * 200, 200, 0, -120] : [-500 + i * 200, 900, 0, -1500] })) // the short ones on the slope itself
+    const laid = layResort({ runs: [{ n: 'Home', d: 'easy', p: [-400, -600, 0, 1500] }], lifts, parks: [] }, place, dem), cc = { ...c, resort: laid, place: { ...place, parks: [] } }
+    expect(laid.lifts.map((l) => l.type)).toEqual(['chair', 'gondola', 'tbar', 'rope', 'carpet', 'tram'])
+    for (const l of laid.lifts) {
+      const { cable, towers } = standLift(l, cc), sp = l.spec
+      expect(heightAt(l.a.x, l.a.z, cc)).toBeLessThan(heightAt(l.b.x, l.b.z, cc)) // it goes up
+      expect(standLift(l, cc).cable).toBe(cable)
+      if (l.type === 'carpet') { expect(towers).toHaveLength(0); continue }
+      expect(towers.length).toBe(l.towers.length)
+      if (l.len > 500 && l.type !== 'tram') expect(Math.abs(l.len / (towers.length + 1) - sp.every)).toBeLessThan(sp.every * 0.2)
+      for (let s = 15; s < l.len - 15; s += 7) { // the cable never comes down to the snow
+        const q = cableAt(cable, s)
+        expect(q.y - heightAt(q.x, q.z, cc), l.type).toBeGreaterThan(s > 80 && s < l.len - 80 ? sp.clear * 0.8 : Math.min(sp.end, sp.clear) * 0.5) // it comes down to the stations
+      }
+      for (const t of towers) {
+        expect(t.y - t.g).toBeGreaterThanOrEqual(sp.high - 1e-6)
+        expect(laid.solid(t.x + 0.2, t.z, 0.45).what).toBe('LIFT TOWER!')
+        expect(treesInRect(t.x - 4, t.z - 4, t.x + 4, t.z + 4, cc).filter((k) => Math.hypot(k.x - t.x, k.z - t.z) < 2.5)).toHaveLength(0) // the line is cut through the forest
+      }
+      // chairs go up on the right and come down on the left, evenly spaced, and keep moving
+      const at = (time) => { const out = []; carriersAt(l, cable, time, (i, x, y, z, ux, uz, grade, up) => out.push({ x, y, z, ux, uz, up })); return out }
+      const now = at(100), later = at(101)
+      expect(now.length).toBe(l.type === 'tram' ? 2 : Math.floor((2 * l.len) / sp.apart))
+      for (const k of now) {
+        expect(Math.sign((k.x - l.a.x) * -l.a.uz + (k.z - l.a.z) * l.a.ux)).toBe(k.up ? 1 : -1)
+        expect(Math.sign(l.a.ux * k.ux + l.a.uz * k.uz)).toBe(k.up ? 1 : -1)
+      }
+      if (l.type !== 'tram') now.forEach((k, n) => { if (k.up && later[n].up) expect(Math.hypot(later[n].x - k.x, later[n].z - k.z)).toBeCloseTo(sp.speed, 1) })
+    }
+    expect(laid.chalets.length).toBeGreaterThan(5)
+    expect(laid.chalets.some((k) => k.kind === 'lodge')).toBe(true)
+    for (const k of laid.chalets) {
+      expect(laid.on(k.x, k.z)).toBeLessThan(0.1) // none stands on a run
+      expect(laid.solid(k.x, k.z, 0.45).what).toBe('CHALET!')
+      for (const o of laid.chalets) if (o !== k) expect(Math.hypot(o.x - k.x, o.z - k.z)).toBeGreaterThan(o.r + k.r)
+    }
+    expect(laid.power.length).toBeGreaterThanOrEqual(4)
+    for (const p of laid.power) for (let i = 1; i < p.pts.length; i++) expect(Math.hypot(p.pts[i].x - p.pts[i - 1].x, p.pts[i].z - p.pts[i - 1].z)).toBeLessThan(60)
+    expect(laid.solid(laid.power[0].pts[1].x, laid.power[0].pts[1].z, 0.45).what).toBe('POLE!')
+    expect(laid.solid(-300, 0, 0.45)).toBeNull()
+    expect(resort.lifts.length).toBeGreaterThan(0) // and the real one has its own
   })
   it('the famous parks on the map can all be ridden, and every mapped one is by its resort', () => {
     const file = (p) => { const f = new URL(`../public/resorts/${slugOf(p)}.json`, import.meta.url); return existsSync(f) ? JSON.parse(readFileSync(f)) : null }

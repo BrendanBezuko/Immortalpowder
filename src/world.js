@@ -6,6 +6,7 @@ import { makeTree, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } fro
 import { ROCK_GLSL, NOISE_GLSL } from './rock.js'
 import { loadForest } from './forest.js'
 import { Water } from './watermesh.js'
+import { Lifts } from './liftmodels.js'
 import { riverAt, lowAt } from './water.js'
 import { FORM_H, KIT_H, YOUNG, YOUNG_H } from './trees.js'
 import { surfaceAt } from './snow.js'
@@ -209,6 +210,7 @@ export class World {
       return this.kinds[k]
     }
     this.water = new Water(this.group, this.shared)
+    this.lifts = new Lifts(this.group)
     // the free models: until they are here, or if they cannot be had, our own trees stand in for them
     this.sorts = {}
     this.forest = loadForest(this.shared).then((all) => {
@@ -240,6 +242,7 @@ export class World {
   // time drives the tree sway, wind its strength, sparkle (0..1) how much direct sun there is to glitter in
   setAtmosphere(time, wind, sparkle) {
     this.shared.uTime.value = time
+    this.lifts.animate(time)
     this.shared.uWind.value = wind
     this.shared.uSparkle.value = sparkle
   }
@@ -265,6 +268,7 @@ export class World {
     this.cfg = cfg
     this.treeCenter = null
     this.water.rebuild(cfg)
+    this.lifts.rebuild(cfg)
     this.buildPark(cfg)
   }
 
@@ -392,6 +396,7 @@ export class World {
   update(px, pz, budget = 3) {
     if (this.cfg.school) this.updateSchool(pz)
     this.water.update(px, pz)
+    this.lifts.update(px, pz)
     const R = this.radius
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK)
     const want = []
