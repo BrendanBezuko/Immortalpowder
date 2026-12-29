@@ -6,7 +6,7 @@ import { plastered } from './alpine.js'
 import { MiniMap, insideDem } from './mini.js'
 import { pickSnow } from './pick.js'
 import { setTileCache } from './tiles.js'
-import { createPlayer, clearSpot, stepPlayer, corkAxisOf, STOP_YAW, WALK_ENTER } from './physics.js'
+import { createPlayer, clearSpot, stepPlayer, corkAxisOf, STOP_YAW, WALK_ENTER, grindName } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk } from './scoring.js'
 import { GRABS } from './tricks.js'
 import { World, snowMaterial } from './world.js'
@@ -437,7 +437,7 @@ function flash(text, bad) {
 }
 function showAir(p) {
   if (performance.now() < flashUntil && !p.wind) return
-  const text = p.wind ? windLabel(p.wind) : airCallout(p)
+  const text = p.wind ? windLabel(p.wind) : p.grind ? grindName(p.grind) : airCallout(p)
   if (!text) {
     if (el.trick.classList.contains('air')) el.trick.className = ''
     return
@@ -662,7 +662,6 @@ function readInput(pad) {
   const i = {}
   for (const [code, name] of Object.entries(MAP)) if (keys.has(code)) i[name] = true
   i.jumpHeld = !!i.jump
-  i.halt = keys.has('ShiftLeft') || keys.has('ShiftRight')
   i.jumpPressed = jumpPressed
   jumpPressed = false
   i.walkPressed = walkPressed

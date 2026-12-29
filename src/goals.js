@@ -22,7 +22,7 @@ export const GOALS = [
   G('far', 'Ride 800 m without a fall', 800, 400, null, (p, s) => Math.floor(s.clean)),
   G('close', '3 close calls', 3, 300, (e) => (e.type === 'close' ? 1 : 0)),
   G('rails', 'Slide 3 rails or boxes', 3, 400, (e) => (e.type === 'grind' && e.time > 0.3 ? 1 : 0)),
-  G('board', 'Slide one sideways', 1, 250, (e) => (e.type === 'grind' && /Boardslide/.test(e.name) ? 1 : 0)),
+  G('board', 'Slide one sideways', 1, 250, (e) => (e.type === 'grind' && /slide/i.test(e.name) ? 1 : 0)),
   G('park', 'Bonk, stall or wall ride', 1, 250, (e) => (e.type === 'bonk' || e.type === 'stall' || e.type === 'wall' ? 1 : 0)),
 ]
 const PARK = new Set(['rails', 'board', 'park'])

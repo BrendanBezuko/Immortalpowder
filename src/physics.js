@@ -58,9 +58,9 @@ function basePlayerState(cfg, at) {
     hang: 0, // the uphill edge holding you across the slope: -1 (hill on your left) .. 1 (on your right)
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
-    walking: false, walkT: 0, walkV: 0, setup: 0, grabLock: 0, dirT: [0, 0], pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
+    walking: false, walkT: 0, walkV: 0, setup: 0, railIn: 0, railSet: false, sideDown: false, endT: 0, pair: null, grabLock: 0, dirT: [0, 0], pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
-    stop: 0, // hockey stop: -1 heel side (Shift+A) .. 1 toe side (Shift+D), how far the board is thrown across the line
+    stop: 0, // hockey stop: -1 heel side (A) .. 1 toe side (D), how far the board is thrown across the line
     stall: null, wallT: 0, // hanging on a coping; seconds up on a wall ride
     gvy: null, // vertical speed over the snow last step (null just after landing)
     human: false, // the player: has to balance, and winds tricks up before the jump. The crew steer theirs in the air
@@ -74,7 +74,8 @@ function basePlayerState(cfg, at) {
 // capped by lateral grip); grip grows with edge angle, so a flat board drifts and a hard edge bites.
 // Holding jump on the ground crouches, releasing pops (longer hold = bigger pop). Directions pressed during the crouch
 // wind up a spin, flip, cork or rodeo that leaves with you: what you throw, and how fast, is settled before take-off.
-// halt is your brake (Shift): for you brake is S, which presses the tail. For the crew brake just brakes.
+// halt is your brake (a side and then W or S, or a button on a phone or gamepad): for you, brake is S, which presses the
+// tail. For the crew brake just brakes.
 // pressF/pressB stand on one end of the board; steering then swings it round (a butter).
 export const STOP_YAW = 1.45 // radians the board swings across the line of travel in a hockey stop (about 83 degrees)
 export const SINK_MAX = 0.6 // metres: how deep bottomless powder lets you settle
@@ -103,6 +104,24 @@ function carveRound(p, dh, held, gx, gz) {
 }
 const stanceYaw = (p) => (p.switch ? Math.PI : 0)
 
+// W or S together with A or D on the snow: which went down first says what it is. On the nose or tail already and then a
+// side is a butter; a side first, or both at once, is the brake. It stays what it was until one of them comes up.
+// Just before a rail either order sets up the slide instead.
+const TOGETHER = 0.1 // seconds
+function stepPair(p, input, s, dt) {
+  const end = !!input.tuck !== !!input.brake, side = Math.abs(s) > 0.4
+  const near = p.railIn > 0 && p.railIn < SET_UP && p.butter === 0
+  if (!side) p.railSet = false
+  else if (near && (!p.sideDown || (end && !p.endT && p.pair !== 'brake'))) p.railSet = true
+  if (!end || !side) p.pair = null
+  else if (!p.pair) {
+    const riding = p.grounded && !p.walking && !p.stall && !input.jumpHeld && p.charge === 0 && !p.railSet && Math.hypot(p.vx, p.vz) > 3
+    p.pair = !riding ? 'none' : p.endT > TOGETHER ? 'butter' : 'brake'
+  }
+  p.sideDown = side
+  p.endT = end ? p.endT + dt : 0
+}
+
 export function stepPlayer(p, input, cfg, dt) {
   const events = []
   const G = cfg.gravity
@@ -116,17 +135,26 @@ export function stepPlayer(p, input, cfg, dt) {
   p.catchCd = Math.max(0, p.catchCd - dt)
 
   const control = p.crashT > 0 ? 0.3 : 1
-  const lean = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0) // before the crouch or a stop takes it over
+  const lean0 = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
+  let lean = lean0 // before the crouch or a stop takes it over
   // the carve you set up with: it stays in your shoulders a moment while you crouch for the take-off
   if (p.grounded && !p.walking) {
     const set = p.edge * Math.min(1, Math.hypot(p.vx, p.vz) / 9)
     p.setup = input.jumpHeld ? (Math.abs(set) > Math.abs(p.setup || 0) ? set : (p.setup || 0) * Math.exp(-0.9 * dt)) : set
   }
   if (p.human) input = stepWind(p, input, dt)
+  // about to slide on to a rail: a side pressed now sets up the slide, and does not carve you off the line or butter
+  p.railIn = p.human && p.grounded && !p.walking && !p.stall && cfg.park ? railAhead(p, cfg) : 0
+  if (p.human) stepPair(p, input, lean0, dt)
+  if (p.railSet && p.railIn > 0 && !input.jumpHeld && !input.halt) {
+    lean = 0
+    input = { ...input, steer: 0, left: false, right: false, set: Math.sign(lean0) }
+  }
+  if (p.pair === 'brake' && p.grounded && !input.jumpHeld) input = { ...input, halt: true }
   let steer = (input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)) * control
   // on snow, for you: W and S press the nose and the tail (with A / D, a butter). Not with jump held: that is the preload.
   const leaning = p.human && p.grounded && !input.jumpHeld && p.charge === 0 && !input.halt && Math.hypot(p.vx, p.vz) > (p.pressEnd ? 2.2 : 3) ? (input.tuck ? 1 : 0) - (input.brake ? 1 : 0) : 0
-  if (p.grounded && !p.walking && !p.stall && (input.pressF || input.pressB || input.brake || input.halt || leaning)) steer *= 0.12 // it swings the board or picks the edge instead
+  if (p.grounded && !p.walking && !p.stall && (input.pressF || input.pressB || input.halt || (p.human ? p.pair === 'butter' : input.brake))) steer *= 0.12 // it swings the board or picks the edge instead
   // critically damped spring: smooth onset and release, no overshoot (buttery)
   p.edgeV = (p.edgeV || 0) + (95 * (steer - p.edge) - 19 * (p.edgeV || 0)) * dt
   p.edge += p.edgeV * dt
@@ -159,7 +187,7 @@ export function stepPlayer(p, input, cfg, dt) {
     return events
   }
   if (p.grind) {
-    stepGrind(p, input, lean, cfg, dt, events)
+    stepGrind(p, input, cfg, dt, events)
     return events
   }
 
@@ -192,7 +220,7 @@ export function stepPlayer(p, input, cfg, dt) {
     let lat = p.vx * rx + p.vz * rz
     // Hockey stop: the board is thrown across the line of travel and set on its uphill edge. Steering picks the
     // side (A heels, D toes); a plain brake picks the one you are already leaning to.
-    // You have a brake of your own (Shift). S is for the tail, but nearly stopped there is nothing to press against, so
+    // Your brake is a side and then W or S (see stepPair). S by itself is for the tail, but nearly stopped there is nothing to press against, so
     // there it just holds you.
     const braking = p.human ? input.halt || (input.brake && !leaning && !input.jumpHeld) : input.brake
     const stopIn = p.crashT > 0 || !braking ? 0 : Math.abs(lean) > 0.3 ? Math.sign(lean) : Math.sign(p.stop) || Math.sign(p.edge) || 1
@@ -245,7 +273,7 @@ export function stepPlayer(p, input, cfg, dt) {
     let swing = (input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)
     const pressing = (keyed || swing) && speed > (p.pressEnd ? 2.2 : 3) && p.crashT <= 0
     if (pressing) {
-      if (keyed && p.charge === 0 && Math.abs(lean) > 0.25) swing = lean
+      if ((asked || p.pair === 'butter') && p.charge === 0 && Math.abs(lean) > 0.25) swing = lean
       if (p.charge > 0 || (swing * p.butter > 0 && Math.abs(p.butter) >= TAU * 1.1)) swing = 0
       p.pressLight = byLean > 0 && !swing && p.butter === 0
       p.butter += swing * 5.5 * dt
@@ -313,7 +341,7 @@ export function stepPlayer(p, input, cfg, dt) {
     p.z = nz
 
     const on = p.crashT <= 0 && pop <= 0 && p.treeCd <= 0 ? railAt(nx, nz, cfg) : null
-    if (on && startGrind(p, on, cfg, events, true)) return events
+    if (on && startGrind(p, on, cfg, events, input, true)) return events
     if (pop > 0 && p.crashT <= 0) {
       p.grounded = false
       p.vy = vyL + pop
@@ -394,7 +422,7 @@ export function stepPlayer(p, input, cfg, dt) {
     }
     if (p.vy <= 2) {
       const rr = railAt(p.x, p.z, cfg)
-      if (rr && p.treeCd <= 0 && startGrind(p, rr, cfg, events)) return events
+      if (rr && p.treeCd <= 0 && startGrind(p, rr, cfg, events, input)) return events
     }
     const ground = heightAt(p.x, p.z, cfg)
     if (p.y <= ground) {
@@ -752,9 +780,25 @@ function bestGrab(p) {
 
 const RAIL_ALIGN = 0.55
 const RIDE_ON = 0.45 // metres: how far a rail's top may be from the board for you to slide straight on to it
+const SET_UP = 0.6 // seconds before a rail in which a side key is meant for it
+const SLIDE = 1.5 // how far round the board goes for one: a touch short of square, so you come off the way you went on
+// Seconds until you ride on to a rail or box, going on straight as you are; 0 when there is none coming up.
+function railAhead(p, cfg) {
+  const sp = Math.hypot(p.vx, p.vz)
+  if (sp < 3) return 0
+  for (let t = 0.05; t < 1.6; t += Math.min(0.1, 0.7 / sp)) {
+    const x = p.x + p.vx * t, z = p.z + p.vz * t, rr = railAt(x, z, cfg)
+    if (!rr) continue
+    const ok = !rr.rail.coping && Math.abs(p.vx * rr.tx + p.vz * rr.tz) >= sp * 0.8 && Math.abs(rr.y - heightAt(x, z, cfg)) < 1.2
+    return ok ? t : 0
+  }
+  return 0
+}
+// What you hold as you go on to it picks the slide, and it locks in: A / D a boardslide, W / S a nose or tail press, the two
+// together a nose slide or a tail slide. With none it is however you landed on it.
 // Landing on a rail/box top: aligned = 50-50, crosswise = boardslide, anything else bails.
 // soft: riding on from the snow, where a bad angle just means you miss it.
-function startGrind(p, rr, cfg, events, soft = false) {
+function startGrind(p, rr, cfg, events, input, soft = false) {
   const r = rr.rail, top = rr.y
   if (soft ? Math.abs(p.y - top) > RIDE_ON : p.y > top + 0.3 || p.y < top - 0.7) return false
   const sp = Math.hypot(p.vx, p.vz)
@@ -769,6 +813,10 @@ function startGrind(p, rr, cfg, events, soft = false) {
   let name = null
   if (Math.abs(m) < RAIL_ALIGN) name = '50-50'
   else if (Math.abs(Math.abs(m) - Math.PI / 2) < RAIL_ALIGN) name = 'Boardslide'
+  const keys = p.human && !input.jumpHeld // with jump held they are the preload, or a grab
+  const s = input.set || (input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0))
+  const side = keys && Math.abs(s) > 0.4 ? Math.sign(s) : 0, end = keys ? (input.tuck ? 1 : 0) - (input.brake ? 1 : 0) : 0
+  if (side) name = 'Boardslide'
   if (nearestMultipleErr(p.cork, TAU) > 0.9) name = null // still upside down
   if (!name && soft) return false
   endCork(p)
@@ -789,11 +837,15 @@ function startGrind(p, rr, cfg, events, soft = false) {
     p.charge = 0
   }
   p.grounded = false
-  p.grind = { rail: r, sign, name: name + (r.label ? ' ' + r.label : ''), time: 0, speed: sp, s: rr.s, lat: rr.lat, dir: dirAng }
+  const off = wrapPi(dirAng - p.h), at = (p.spin - off) * side
+  const face = side ? off + side * (SLIDE + Math.PI * Math.ceil((at - 0.6 - SLIDE) / Math.PI)) : p.spin // on round the way you are turning
+  const across = name === 'Boardslide'
+  p.grind = { rail: r, sign, name, side: across, lock: across ? end : 0, face, off, time: 0, speed: sp, s: rr.s, lat: rr.lat, dir: dirAng }
   p.wind = null
-  p.leanWait = heldKeys()
+  // a side that is still down picked the slide: it is not balance until it is pressed again
+  p.leanWait = keys ? { up: false, down: false, left: side < 0, right: side > 0 } : heldKeys()
   // a crooked landing leaves you off centre from the first metre
-  p.bal = p.human ? Math.max(-0.4, Math.min(0.4, (Math.abs(m) < RAIL_ALIGN ? m : m - Math.sign(m) * Math.PI / 2) * 0.6)) : 0
+  p.bal = p.human && !side ? Math.max(-0.4, Math.min(0.4, (Math.abs(m) < RAIL_ALIGN ? m : m - Math.sign(m) * Math.PI / 2) * 0.6)) : 0
   p.balV = 0
   p.vy = 0
   p.y = top
@@ -801,7 +853,13 @@ function startGrind(p, rr, cfg, events, soft = false) {
   return true
 }
 
-function stepGrind(p, input, lean, cfg, dt, events) {
+// What you are doing on the metal, by its name.
+export function grindName(g) {
+  const name = !g.press ? g.name : g.side ? `${g.press}slide` : `${g.name} ${g.press.toLowerCase()} press`
+  return g.rail.label ? name.replace(/^(50-50|\w+)/, `$1 ${g.rail.label}`) : name
+}
+
+function stepGrind(p, input, cfg, dt, events) {
   const g = p.grind, r = g.rail
   let at = railPoint(r, g.s)
   // uphill metal slows you, downhill metal speeds you up, and a box drags a little more than a rail
@@ -809,7 +867,6 @@ function stepGrind(p, input, lean, cfg, dt, events) {
   g.s += g.sign * g.speed * dt
   const ended = g.s > r.len || g.s < 0 || g.speed < 1.5
   at = railPoint(r, g.s)
-  g.lat *= Math.exp(-8 * dt)
   p.x = at.x - at.tz * g.lat
   p.z = at.z + at.tx * g.lat
   p.y = at.y
@@ -821,20 +878,31 @@ function stepGrind(p, input, lean, cfg, dt, events) {
   p.vy = 0
   p.skid = 0
   g.time += dt
-  // on a press: the rail trick is worth more, and harder to hold
-  // (W and S do it on metal, where there is no pushing or braking; not while still held from the way in)
-  if (!input.tuck) p.leanWait.up = false
-  if (!input.brake) p.leanWait.down = false
-  const end = Math.sign((input.pressF ? 1 : 0) - (input.pressB ? 1 : 0) + (p.human && input.tuck && !p.leanWait.up ? 1 : 0) - (p.human && input.brake && !p.leanWait.down ? 1 : 0))
+  // on a press: the rail trick is worth more, and harder to hold. Set across it, the same end makes a nose or a tail slide,
+  // and one you went on with stays till you press the other. (W and S do it, as there is no pushing or braking on metal.)
+  const st = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0), w = p.leanWait
+  const now = { up: !!input.tuck, down: !!input.brake, left: !!input.left || st < -0.4, right: !!input.right || st > 0.4 }
+  for (const k in now) if (!now[k]) w[k] = false
+  // a side still down from the way in is left out of the balance, whatever the other one does
+  const l = w.left && now.left ? Math.max(0, now.right ? 1 : st) : w.right && now.right ? Math.min(0, now.left ? -1 : st) : st
+  const lean = (w.left && now.left && w.right && now.right) ? 0 : l
+  const asked = Math.sign((input.pressF ? 1 : 0) - (input.pressB ? 1 : 0) + (p.human && now.up && !w.up ? 1 : 0) - (p.human && now.down && !w.down ? 1 : 0))
+  if (asked && g.lock) g.lock = asked
+  const end = asked || g.lock
   p.press += (end - p.press) * Math.min(1, 9 * dt)
   if (end) {
     g.pressT = (g.pressT || 0) + dt
-    if (g.pressT > 0.35) g.press = end > 0 ? 'Nose' : 'Tail'
+    if (g.pressT > 0.2) g.press = end > 0 ? 'Nose' : 'Tail'
   }
+  p.spin += (g.face - p.spin) * Math.min(1, 12 * dt)
+  // on a nose or tail slide only that end is on the metal, and you hang out beside it
+  const hang = g.side ? -Math.sin(g.face - g.off) * 0.45 * end * g.sign : 0
+  g.lat += (hang - g.lat) * Math.min(1, 8 * dt)
   const B = p.human ? cfg.balance ?? 0 : 0
   if (B > 0) {
     // you fall off the side you let it run to; it gets harder the longer you are on, and easier on a wide box
-    const inst = B * (r.kind === 'box' ? 0.6 : 1) * (1 + Math.min(1.2, g.time * 0.35) + (end ? 0.6 : 0))
+    // (it comes in over the first moments, once you are locked in)
+    const inst = Math.min(1, 0.15 + g.time * 1.7) * B * (r.kind === 'box' ? 0.6 : 1) * (1 + Math.min(1.2, g.time * 0.35) + (end ? 0.6 : 0))
     const t = p.balT
     p.balV += (inst * 6 * p.bal + (Math.sin(t * 1.9 + r.len) * 0.7 + Math.sin(t * 4.3) * 0.4) * inst * 1.7 + lean * 5.5 - 2.6 * p.balV) * dt
     p.bal += p.balV * dt
@@ -875,7 +943,7 @@ function stepGrind(p, input, lean, cfg, dt, events) {
     p.holdover = p.charge > 0
     if (hop) p.charge = 0
     if (p.wind) startThrow(p, cfg, hop ? popSpeed(0.5, cfg) : 1, events)
-    events.push({ type: 'grind', name: g.name + (g.press ? ' ' + g.press.toLowerCase() + ' press' : ''), press: g.pressT || 0, time: g.time, kind: r.kind, worth: r.worth || 0 })
+    events.push({ type: 'grind', name: grindName(g), press: g.pressT || 0, time: g.time, kind: r.kind, worth: r.worth || 0 })
   }
 }
 

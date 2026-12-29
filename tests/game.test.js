@@ -1705,7 +1705,7 @@ describe('presses, butters and balance', () => {
     for (const [end, sign] of [['tuck', 1], ['brake', -1]]) for (const [side, way] of [['left', -1], ['right', 1]]) {
       const { p } = ride([[{ [end]: true }, 20], [{ [end]: true, [side]: true }, 30]])
       expect([p.press * sign > 0.9, p.butter * way > 2, Math.abs(p.stop) < 0.01, modeOf(p)]).toEqual([true, true, true, 'press'])
-      const half = ride([[{ [end]: true, [side]: true }, 34], [none, 5]])
+      const half = ride([[{ [end]: true }, 12], [{ [end]: true, [side]: true }, 34], [none, 5]])
       expect([half.p.switch, half.events.some((e) => e.type === 'butter' && e.half === 1)]).toEqual([true, true])
     }
   })
@@ -1717,12 +1717,27 @@ describe('presses, butters and balance', () => {
     const { events } = ride([[{ tuck: true, right: true }, 18], [{ jumpHeld: true }, 25], [none, 120]]) // popped out of a butter
     expect(events.find((e) => e.type === 'land').clean).toBe(true)
   })
-  it('Shift is the brake: A on the heels, D on the toes, and it beats W and S', () => {
+  it('the Brake button of a phone or gamepad: A on the heels, D on the toes, and it beats W and S', () => {
     for (const more of [{}, { tuck: true }, { brake: true }]) for (const [side, way] of [['left', -1], ['right', 1]]) {
       const { p } = ride([[{ halt: true, [side]: true, ...more }, 60]])
       expect([p.stop * way > 0.9, p.butter, Math.hypot(p.vx, p.vz) < 7]).toEqual([true, 0, true])
     }
     expect(Math.hypot(...['vx', 'vz'].map((k) => ride([[{ halt: true }, 240]]).p[k]))).toBeLessThan(0.5)
+  })
+  it('W or S and then a side butters; a side and then W or S, or both at once, brakes', () => {
+    for (const end of ['tuck', 'brake']) for (const [side, way] of [['left', -1], ['right', 1]]) {
+      const both = { [end]: true, [side]: true }
+      const butter = ride([[{ [end]: true }, 12], [both, 25]]).p
+      expect([butter.butter * way > 1.5, Math.abs(butter.stop) < 0.01]).toEqual([true, true])
+      for (const first of [[{ [side]: true }, 12], [none, 1], [{ [end]: true }, 3]]) { // side first, together, near enough together
+        const { p } = ride([first, [both, 60]])
+        expect([p.stop * way > 0.9, p.butter, Math.hypot(p.vx, p.vz) < 8]).toEqual([true, 0, true])
+      }
+      const held = ride([[{ [side]: true }, 12], [both, 300]]).p
+      expect(Math.hypot(held.vx, held.vz)).toBeLessThan(0.5) // and it holds you there
+    }
+    const push = ride([[{ right: true, tuck: true }, 40]], 1).p // hardly moving there is nothing to brake: W pushes you along
+    expect([push.pair, Math.abs(push.stop) < 0.01]).toEqual(['none', true])
   })
   it('nose is always the nose and tail the tail, whichever end of the board leads', () => {
     const end = (input, sw) => {
@@ -1780,12 +1795,64 @@ describe('presses, butters and balance', () => {
       for (let i = 0; i < 240 && !(i > 3 && !p.grind); i++) ev.push(...stepPlayer(p, input(p, i), cc, 1 / 60))
       return ev
     }
-    expect(slide(() => ({ right: true })).some((e) => e.what === 'SLIPPED OFF')).toBe(true)
+    expect(slide((p, i) => ({ right: i > 4 })).some((e) => e.what === 'SLIPPED OFF')).toBe(true)
     expect(slide(keep).some((e) => e.type === 'grind')).toBe(true)
     const end = (k) => slide((p, i) => ({ ...keep(p), [k]: i > 4 })).find((e) => e.type === 'grind')?.name
     expect([end('tuck'), end('brake')]).toEqual([expect.stringMatching(/nose press$/), expect.stringMatching(/tail press$/)]) // W and S on metal
     const hop = slide((p, i) => ({ ...keep(p), jumpHeld: i > 5 && i < 20 })).find((e) => e.type === 'grind')
     expect(hop.time).toBeLessThan(0.6)
+  })
+  // riding at the first rail or box of the training slope, keys(p, seconds to it) held
+  const goAt = (keys, more = {}, from = 12) => {
+    const cc = { ...DEFAULTS, ...SCHOOL_CFG, ...more }, p = createPlayer(cc, { x: -11, z: -from }), ev = []
+    Object.assign(p, { human: true, h: 0, vx: 0, vz: -9 })
+    let t = 0, on = null
+    for (let i = 0; i < 400 && !ev.some((e) => e.type === 'grind' || e.what); i++) {
+      ev.push(...stepPlayer(p, keys(p, i), cc, 1 / 60))
+      if (p.grind && (t += 1 / 60) > 0.5 && !on) on = { spin: p.spin, press: p.press, lat: p.grind.lat * p.grind.sign, wait: { ...p.leanWait } }
+    }
+    return { on, p, ev, name: ev.find((e) => e.type === 'grind')?.name }
+  }
+  it('what you hold going into a rail picks the slide, and it locks in', () => {
+    const late = (held) => (p) => (p.grind || (p.railIn > 0 && p.railIn < 0.5) ? held : {})
+    const cases = [[{}, '50-50', 0, 0], [{ right: true }, 'Boardslide', 1, 0], [{ left: true }, 'Boardslide', -1, 0], [{ tuck: true }, '50-50 nose press', 0, 1], [{ brake: true }, '50-50 tail press', 0, -1],
+      [{ right: true, tuck: true }, 'Noseslide', 1, 1], [{ left: true, tuck: true }, 'Noseslide', -1, 1], [{ right: true, brake: true }, 'Tailslide', 1, -1], [{ left: true, brake: true }, 'Tailslide', -1, -1]]
+    for (const x of [-11]) for (const [held, name, side, end] of cases) {
+      const { on, name: got } = goAt(late(held), { balance: 0 })
+      const words = got?.split(' ').filter((q) => !['box', 'rail'].includes(q)).join(' ')
+      expect([words, Math.sign(Math.round(on.spin)), Math.round(on.press)], JSON.stringify(held) + x).toEqual([name, side, end + 0])
+      if (side) expect(Math.abs(on.spin)).toBeGreaterThan(1.4)
+      expect(Math.sign(Math.round(on.lat * 5)) + 0).toBe(-side * end + 0) // you hang out on the other side from the end that slides
+    }
+  })
+  it('W or S can be down all the way in, and a slide stays locked when you let go', () => {
+    const { name } = goAt((p) => (p.grind ? {} : { tuck: true, right: p.railIn > 0 && p.railIn < 0.4 }), { balance: 0 })
+    expect(name).toMatch(/^Noseslide/)
+    expect(goAt((p) => ({ jumpHeld: true, right: true }), { balance: 0 }).name || '').not.toMatch(/slide/) // Space held is the preload
+  })
+  it('going into a rail either order is a nose slide, not a brake or a butter', () => {
+    for (const first of ['tuck', 'right']) {
+      const { name, p } = goAt((p) => ({ [first]: p.grind || (p.railIn > 0 && p.railIn < 0.5), [first === 'tuck' ? 'right' : 'tuck']: p.grind || (p.railIn > 0 && p.railIn < 0.3) }), { balance: 0 })
+      expect(name, first).toMatch(/^Noseslide/)
+      expect(Math.hypot(p.vx, p.vz)).toBeGreaterThan(5)
+    }
+  })
+  it('the side that picked the slide is not balance until it is pressed again', () => {
+    const run = (after) => { // how far off balance a third of a second in
+      let bal = null, t = 0
+      goAt((p) => { if (p.grind && (t += 1 / 60) > 0.33) bal ??= p.bal; return p.grind ? after(t) : { right: p.railIn > 0 && p.railIn < 0.5 } })
+      return bal
+    }
+    const none = run(() => ({}))
+    expect(run(() => ({ right: true }))).toBeCloseTo(none, 5)
+    expect(run((t) => ({ right: t > 0.1 }))).toBeGreaterThan(none + 0.05)
+    expect(run(() => ({ right: true, left: true }))).toBeLessThan(none - 0.05)
+  })
+  it('a side on the snow still carves when no rail is coming', () => {
+    const cc = { ...DEFAULTS, ...SCHOOL_CFG }, p = createPlayer(cc, { x: 4, z: -12 })
+    Object.assign(p, { human: true, h: 0, vx: 0, vz: -9 })
+    for (let i = 0; i < 40; i++) stepPlayer(p, { right: true }, cc, 1 / 60)
+    expect(p.h).toBeGreaterThan(0.2)
   })
 })
 
@@ -1934,8 +2001,8 @@ describe('the tutorial', () => {
       carve: pupil('carve', ({ i }) => ({ steer: i % 180 < 90 ? -1 : 1 })),
       fast: pupil('fast', () => ({ tuck: true, steer: 0 })),
       tail: pupil('tail', () => ({ brake: true, steer: 0, jumpHeld: false })),
-      brake: pupil('brake', ({ i }) => ({ halt: i % 200 < 80, steer: i % 400 < 200 ? -1 : 1, jumpHeld: false })),
-      butter: pupil('butter', ({ i }) => ({ tuck: i % 120 < 34, right: i % 120 < 34, steer: undefined, jumpHeld: false }), { from: 220 }),
+      brake: pupil('brake', ({ i }) => ({ brake: i % 200 > 5 && i % 200 < 80, steer: i % 400 < 200 ? -1 : 1, jumpHeld: false })),
+      butter: pupil('butter', ({ i }) => ({ tuck: i % 120 < 46, right: i % 120 > 11 && i % 120 < 46, steer: undefined, jumpHeld: false }), { from: 220 }),
       back: pupil('back', () => ({ look: true })),
       ollie: pupil('ollie', () => ({})),
       jump: pupil('jump', () => ({})),
@@ -1948,6 +2015,8 @@ describe('the tutorial', () => {
       cork: pupil('cork', ({ held, a }) => (held ? { right: true, tuck: a > 162, steer: undefined } : {})),
       rodeo: pupil('rodeo', ({ held, a }) => (held ? { tuck: true, right: a > 162, steer: undefined } : {})),
       rail: pupil('rail', () => ({ jumpHeld: false }), { x: -11, v: 9 }),
+      boardslide: pupil('boardslide', ({ p }) => ({ jumpHeld: false, ...(p.railIn > 0 && p.railIn < 0.5 ? { steer: undefined, right: true } : {}) }), { x: -11, v: 9 }),
+      noseslide: pupil('noseslide', ({ p, i }) => ({ jumpHeld: false, ...(p.railIn > 0 && p.railIn < 0.5 ? { steer: undefined, left: true, tuck: i < 600, brake: i >= 600 } : {}) }), { x: -11, v: 9, seconds: 90 }),
       railpress: pupil('railpress', ({ p }) => ({ jumpHeld: false, tuck: !!p.grind && p.grind.time > 0.1 }), { x: -11, v: 9 }),
     }
     for (const [k, v] of Object.entries(results)) expect(v, k).toBe(true)
