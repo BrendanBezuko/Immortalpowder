@@ -400,6 +400,7 @@ export function makeRider(jacketColor, boardColor, variant = 0, style = 'real') 
       want.x += s.twist * sg * 0.18 // wound into the spin
       if (i) want.lerp(tmp.set(0.12, 0.5 + Math.sin(t * 11) * 0.05, 0.12), s.cheer) // fist up
       if (s.crash > 0.01) want.lerp(tmp.set(0.2, 0.3 + 0.25 * Math.sin(t * 13 + i * 2), sg * 0.38), s.crash)
+      if (o.reach?.[i]) want.set(...o.reach[i]) // told exactly where: metres from the shoulder, in front, up, to the right
       want.applyQuaternion(qC).add(shoulders[i])
       if (s.hold[i] > 0.001) want.lerp(tmp.copy(s.at[i]).applyMatrix4(board.matrix), s.hold[i])
       // stop short by the length of the palm, along the line of the arm
@@ -426,6 +427,7 @@ export function makeRider(jacketColor, boardColor, variant = 0, style = 'real') 
   root.userData.jacketMat = jacket
   root.userData.palms = palms
   root.userData.board = board
+  root.userData.feet = feet
   root.userData.dispose = () => {
     skeleton.dispose()
     root.traverse((m) => m.material && [].concat(m.material).forEach((x) => x.dispose()))

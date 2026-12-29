@@ -11,6 +11,7 @@ import { GNARL_GLSL } from './gnarl.js'
 import { loadForest } from './forest.js'
 import { Water } from './watermesh.js'
 import { Lifts } from './liftmodels.js'
+import { Parties } from './partymodel.js'
 import { riverAt, lowAt } from './water.js'
 import { FORM_H, KIT_H, YOUNG, YOUNG_H } from './trees.js'
 import { surfaceAt } from './snow.js'
@@ -37,7 +38,7 @@ if (typeof document !== 'undefined') for (const [key, file] of [['uSnowN', 'snow
 export function snowMaterial(shared) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 })
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uSparkle = shared.uSparkle
+    for (const k of ['uSparkle', 'uTime', 'uDrift', 'uBlow', 'uClouds']) sh.uniforms[k] = shared[k]
     addRock(sh)
     sh.uniforms.uSnowN = snowSkin.uSnowN
     sh.uniforms.uDriftN = snowSkin.uDriftN
@@ -45,7 +46,7 @@ export function snowMaterial(shared) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; attribute vec4 aSurf; varying vec4 vSurf;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz; vSurf = aSurf;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; uniform sampler2D uSnowN; uniform sampler2D uDriftN; float snowM; float iceM; float rockH;' + NOISE_GLSL + ROCK_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; uniform float uTime; uniform vec2 uDrift; uniform vec2 uBlow; uniform float uClouds; uniform sampler2D uSnowN; uniform sampler2D uDriftN; float snowM; float iceM; float rockH;' + NOISE_GLSL + ROCK_GLSL)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         snowM = smoothstep(0.42, 0.72, min(diffuseColor.r, diffuseColor.g));
         iceM = smoothstep(0.16, 0.3, diffuseColor.b - diffuseColor.r) * snowM;
@@ -113,6 +114,22 @@ export function snowMaterial(shared) {
           // snow glows a little when you look across it toward the light
           outgoingLight += reflectedLight.directDiffuse * snowM * pow(1.0 - max(dot(normal, vv), 0.0), 4.0) * 0.5;
           #endif
+          // the shadows of clouds slide over the mountain
+          if (uClouds > 0.01) {
+            vec2 cq = vWPos.xz * 0.0021 - uBlow * uTime * 0.018;
+            float cn = wNoiseD(cq).x * 0.62 + wNoiseD(cq * 2.7 + 5.0).x * 0.38;
+            outgoingLight -= reflectedLight.directDiffuse * 0.8 * uClouds * smoothstep(0.46, 0.6, cn);
+          }
+          // snow on the move: long snakes of it streaming down the wind, a hand high, over everything (x: how much, y: metres blown)
+          if (uDrift.x > 0.01) {
+            vec2 sq = vec2(dot(vWPos.xz, uBlow), dot(vWPos.xz, vec2(-uBlow.y, uBlow.x)));
+            sq.y += (wNoiseD(vec2(sq.x * 0.05 - uDrift.y * 0.02, sq.y * 0.09)).x - 0.5) * 7.0;
+            float sheet = smoothstep(0.3, 0.75, wNoiseD(vec2(sq.x * 0.018 - uDrift.y * 0.011, sq.y * 0.03)).x);
+            float snake = wNoiseD(vec2((sq.x - uDrift.y) * 0.085, sq.y * 0.75)).x * 0.6 + wNoiseD(vec2((sq.x - uDrift.y * 1.25) * 0.21, sq.y * 2.3 + 9.0)).x * 0.4;
+            float blown = smoothstep(0.42, 0.72, snake) * (0.35 + 0.65 * sheet) * uDrift.x * (1.0 - smoothstep(300.0, 900.0, length(vViewPosition)));
+            vec3 lit = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(0.08));
+            outgoingLight = mix(outgoingLight * (1.0 - 0.3 * uDrift.x * snowM), min(lit, vec3(1.7)) * 1.12, blown * 0.9);
+          }
         }
         #include <opaque_fragment>`)
   }
@@ -274,7 +291,7 @@ export class World {
     this.radius = 4 // chunks drawn around the rider
     this.near = NEAR_RING // rings of full-detail chunks
     this.range = 140 // metres of trees and rocks around the rider
-    this.shared = { uTime: { value: 0 }, uWind: { value: 2 }, uSparkle: { value: 1 } }
+    this.shared = { uTime: { value: 0 }, uWind: { value: 2 }, uSparkle: { value: 1 }, uDrift: { value: new THREE.Vector2() }, uBlow: { value: new THREE.Vector2(1, 0) }, uClouds: { value: 0 } }
     const mk = (geo, cap = CAP, mat = propMaterial(this.shared)) => {
       const m = new THREE.InstancedMesh(geo, mat, cap)
       m.count = 0
@@ -297,6 +314,7 @@ export class World {
     }
     this.water = new Water(this.group, this.shared)
     this.lifts = new Lifts(this.group)
+    this.parties = new Parties(this.group, this.lifts.mat)
     // the free models: until they are here, or if they cannot be had, our own trees stand in for them
     this.sorts = {}
     this.forest = loadForest(this.shared).then((all) => {
@@ -361,6 +379,7 @@ export class World {
     this.treeCenter = null
     this.water.rebuild(cfg)
     this.lifts.rebuild(cfg)
+    this.parties.rebuild(cfg, 'LITE' in (this.mat.defines || {}))
     this.buildPark(cfg)
   }
 

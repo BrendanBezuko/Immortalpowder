@@ -115,7 +115,7 @@ export function planLifts(found, H, on, real = null) {
   }
   return { lifts, chalets, power }
 }
-const distTo = (a, b, x, z) => {
+export const distTo = (a, b, x, z) => {
   const dx = b.x - a.x, dz = b.z - a.z, t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)))
   return Math.hypot(x - a.x - dx * t, z - a.z - dz * t)
 }

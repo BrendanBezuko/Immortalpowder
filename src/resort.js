@@ -1,6 +1,7 @@
 import { demHeight, lonLatToTile } from './dem.js'
 import { FAMOUS } from './places.js'
-import { planLifts, solidsOf } from './lifts.js'
+import { planLifts, solidsOf, distTo } from './lifts.js'
+import { planParties, partySolids } from './party.js'
 
 // A resort's real runs, lifts and terrain parks, from OpenStreetMap (downloaded by scripts/fetch-resorts.mjs). Runs are
 // cut through the trees, clear of boulders and rock, and the easier ones are groomed. Pure, so it can be tested.
@@ -154,7 +155,13 @@ export function layResort(data, place, dem) {
   }
   for (const l of plan.lifts) for (let i = 1; i < l.pts.length; i++) swath(l.pts[i - 1], l.pts[i], l.spec.swath)
   for (const p of plan.power) for (let i = 1; i < p.pts.length; i++) swath(p.pts[i - 1], p.pts[i], p.big ? 14 : 5)
+  // a party outside some of the buildings, kept off the runs, the lift lines and the neighbours
+  const roomy = (x, z, r, own) => !out.touches(x, z, r) && plan.chalets.every((k) => k === own || Math.hypot(k.x - x, k.z - z) > k.r + r) &&
+    plan.lifts.every((l) => l.pts.every((q, i) => !i || distTo(l.pts[i - 1], q, x, z) > r + l.spec.swath * 0.6)) && plan.power.every((l) => l.pts.every((q) => Math.hypot(q.x - x, q.z - z) > r + 1))
+  const tilt = (x, z) => Math.hypot(H({ x: x + 12, z }) - H({ x: x - 12, z }), H({ x, z: z + 12 }) - H({ x, z: z - 12 })) / 24
+  plan.parties = planParties(plan.chalets, roomy, tilt)
   for (const k of plan.chalets) swath(k, k, k.r + 7)
+  for (const k of plan.parties) swath(k, k, k.r + 2)
   Object.assign(out, plan)
   // is this where a lift, a power line or a building has had the trees cleared
   out.under = (x, z) => {
@@ -162,14 +169,15 @@ export function layResort(data, place, dem) {
     return i >= 0 && j >= 0 && i < n && j < n && cut[j * n + i] === 1
   }
   const BLOCK = 24, blocks = new Map(), slot = (x, z) => (Math.floor(x / BLOCK) + 32768) * 65536 + Math.floor(z / BLOCK) + 32768
-  for (const s of solidsOf(plan)) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+  for (const s of [...solidsOf(plan), ...partySolids(plan.parties).map((q) => ({ ...q, party: true }))]) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     const k = slot(s.x + a * BLOCK, s.z + b * BLOCK)
     if (!blocks.has(k)) blocks.set(k, [])
     blocks.get(k).push(s)
   }
+  // out.quiet: the parties are switched off
   // the tower, pole or building within `reach` of (x, z), or null
   out.solid = (x, z, reach) => {
-    for (const s of blocks.get(slot(x, z)) || []) if (Math.hypot(x - s.x, z - s.z) < s.r + reach) return s
+    for (const s of blocks.get(slot(x, z)) || []) if (Math.hypot(x - s.x, z - s.z) < s.r + reach && !(s.party && out.quiet)) return s
     return null
   }
   out.find = (name) => runs.filter((r) => r.name === name && !r.area).sort((a, b) => b.len - a.len)[0] || null

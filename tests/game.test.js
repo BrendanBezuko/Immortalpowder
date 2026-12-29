@@ -263,7 +263,9 @@ describe('rocks', () => {
 import { Tracks } from '../src/tracks.js'
 import { Group } from 'three'
 
-import { Weather, TYPES, pickNext, blend } from '../src/weather.js'
+import { Weather, TYPES, MODES, Lightning, pickNext, blend, gustAt, flashAt, inSea, SEA_DEEP } from '../src/weather.js'
+import { planParties, partySolids, nearestParty, MOVES } from '../src/party.js'
+import { SCHEMA } from '../src/config.js'
 
 describe('weather', () => {
   it('blends smoothly between two types', () => {
@@ -273,7 +275,7 @@ describe('weather', () => {
     expect(blend(TYPES.clear, TYPES.blizzard, 1).fogFar).toBe(TYPES.blizzard.fogFar)
   })
   it('only moves to a plausible next type', () => {
-    for (let i = 0; i < 200; i++) expect(['partly', 'clear', 'fog', 'overcast']).toContain(pickNext('clear'))
+    for (let i = 0; i < 200; i++) expect(['partly', 'clear', 'fog', 'overcast', 'spindrift', 'diamond', 'cloudSea']).toContain(pickNext('clear'))
     expect(pickNext('blizzard', () => 0.99)).toBe('snowfall')
   })
   it('dynamic mode changes weather over time and a fixed mode never does', () => {
@@ -293,6 +295,84 @@ describe('weather', () => {
     w.setMode('fog')
     for (let i = 0; i < 200; i++) w.update(0.5)
     expect(w.nearest()).toBe('fog')
+  })
+})
+
+describe('the wilder weather', () => {
+  it('every kind of weather can be reached, left, chosen in the settings, and has every number', () => {
+    const seen = new Set(['partly'])
+    let cur = 'partly', n = 7
+    const rnd = () => ((n = (n * 9301 + 49297) % 233280), n / 233280)
+    for (let i = 0; i < 20000; i++) { cur = pickNext(cur, rnd); seen.add(cur) }
+    expect([...seen].sort()).toEqual(Object.keys(TYPES).sort())
+    expect(SCHEMA.find((s) => s.key === 'weatherMode').options.map((o) => o[0]).sort()).toEqual([...MODES].sort())
+    for (const [name, t] of Object.entries(TYPES)) for (const [k, v] of Object.entries(t)) if (k !== 'label') expect(Number.isFinite(v), name + ' ' + k).toBe(true)
+  })
+  it('gusts come and go around the average, and steady air stays steady', () => {
+    let sum = 0, lo = 9, hi = 0
+    for (let i = 0; i < 20000; i++) { const g = gustAt(i * 0.1, 1); sum += g; lo = Math.min(lo, g); hi = Math.max(hi, g) }
+    expect(sum / 20000).toBeGreaterThan(0.95)
+    expect(sum / 20000).toBeLessThan(1.08)
+    expect(lo).toBeLessThan(0.4)
+    expect(hi).toBeGreaterThan(1.6)
+    expect(gustAt(12.3, 0)).toBe(1)
+  })
+  it('lightning strikes only in a thunderstorm, is over in a moment, and its thunder comes at the speed of sound', () => {
+    let n = 3
+    const rnd = () => ((n = (n * 9301 + 49297) % 233280), n / 233280), s = new Lightning(rnd)
+    for (let t = 0; t < 300; t += 0.1) { s.update(0.1, 0); expect(s.flash).toBe(0) }
+    let heard = 0, brightest = 0
+    for (let t = 0; t < 600; t += 0.05) {
+      for (const b of s.update(0.05, TYPES.thunder.bolts)) { heard++; expect(Math.abs(b.age - b.far / 340)).toBeLessThan(0.06) }
+      brightest = Math.max(brightest, s.flash)
+    }
+    expect(heard).toBeGreaterThan(30)
+    expect(heard).toBeLessThan(100)
+    expect(brightest).toBeGreaterThan(0.7)
+    expect(flashAt(1)).toBeLessThan(0.01)
+  })
+  it('you ride down out of the sun into the cloud and out below it, with no jump on the way', () => {
+    const top = inSea(TYPES.cloudSea, 200)
+    expect(top.fogFar).toBe(TYPES.cloudSea.fogFar)
+    expect(inSea(TYPES.cloudSea, -5).fogFar).toBeLessThan(35)
+    const under = inSea(TYPES.cloudSea, -SEA_DEEP - 20)
+    expect(under.fogFar).toBeCloseTo(TYPES.overcast.fogFar, 5)
+    expect(under.light).toBeCloseTo(TYPES.overcast.light, 5)
+    for (let u = 100; u > -150; u -= 0.5) expect(Math.abs(inSea(TYPES.cloudSea, u).fogFar - inSea(TYPES.cloudSea, u - 0.5).fogFar)).toBeLessThan(4)
+    expect(inSea(TYPES.clear, -5)).toBe(TYPES.clear)
+  })
+})
+
+describe('parties outside the lodges', () => {
+  const houses = [{ x: 0, z: 0, kind: 'lodge', r: 9, turn: 0.4 }, ...Array.from({ length: 30 }, (_, i) => ({ x: 60 + (i % 6) * 40, z: Math.floor(i / 6) * 40, kind: i % 5 ? 'chalet' : 'hut', r: i % 5 ? 6 : 3.5, turn: i }))]
+  const clear = (x, z, r, own) => houses.every((k) => k === own || Math.hypot(k.x - x, k.z - z) > k.r + r)
+  const parties = planParties(houses, clear)
+  it('every lodge has a big one, some chalets a small one, always the same ones', () => {
+    expect(parties[0].house).toBe(houses[0])
+    expect(parties[0].people.length).toBeGreaterThan(12)
+    expect(parties.length).toBeGreaterThan(8)
+    expect(parties.length).toBeLessThan(28)
+    expect(planParties(houses, clear)).toEqual(parties)
+    expect(planParties(houses, () => false)).toEqual([])
+    for (const p of parties) expect(p.things.some((t) => t.kind === 'bonfire' || t.kind === 'pit')).toBe(true) // all round a fire
+  })
+  it('stands outside the house, clear of the others, with nobody in the fire or inside a wall', () => {
+    for (const p of parties) {
+      expect(Math.hypot(p.x - p.house.x, p.z - p.house.z)).toBeGreaterThan(p.r)
+      for (const o of parties) if (o !== p) expect(Math.hypot(o.x - p.x, o.z - p.z)).toBeGreaterThanOrEqual(o.r + p.r)
+      const solid = partySolids([p])
+      for (const k of p.people) {
+        expect(MOVES[k.move]).toBeDefined()
+        expect(Math.hypot(k.x - p.x, k.z - p.z)).toBeLessThan(p.r + 1)
+        for (const s of solid) if (s.what !== 'HOT TUB!') expect(Math.hypot(k.x - s.x, k.z - s.z), `${p.kind} ${s.what}`).toBeGreaterThan(s.what === 'DJ BOOTH!' ? 0.6 : s.r * 0.75) // the DJ is right behind the decks
+        expect(Math.hypot(k.x - p.house.x, k.z - p.house.z)).toBeGreaterThan(p.house.r * 0.75)
+      }
+    }
+  })
+  it('you hear the nearest one, and only from near', () => {
+    expect(nearestParty(parties, parties[2].x + 1, parties[2].z, 100).p).toBe(parties[2])
+    expect(nearestParty(parties, 5000, 5000, 170)).toBeNull()
+    expect(nearestParty(undefined, 0, 0, 170)).toBeNull()
   })
 })
 
@@ -2207,6 +2287,18 @@ describe('real runs, lifts and parks', () => {
       expect(laid.on(k.x, k.z)).toBeLessThan(0.1) // none stands on a run
       expect(laid.solid(k.x, k.z, 0.45).what).toBe('CHALET!')
       for (const o of laid.chalets) if (o !== k) expect(Math.hypot(o.x - k.x, o.z - k.z)).toBeGreaterThan(o.r + k.r)
+    }
+    // and people are out in front of some of them, off the runs and out of the trees
+    expect(laid.parties.length).toBeGreaterThan(2)
+    for (const p of laid.parties) {
+      expect(laid.on(p.x, p.z)).toBeLessThan(0.1)
+      for (const k of laid.chalets) expect(Math.hypot(k.x - p.x, k.z - p.z)).toBeGreaterThan(p.r)
+      expect(treesInRect(p.x - p.r, p.z - p.r, p.x + p.r, p.z + p.r, cc).filter((k) => Math.hypot(k.x - p.x, k.z - p.z) < p.r - 2)).toHaveLength(0)
+      const f = p.things[0]
+      expect(laid.solid(f.x, f.z, 0.45).what).toMatch(/BONFIRE|FIRE PIT/)
+      laid.quiet = true
+      expect(laid.solid(f.x, f.z, 0.45)).toBeNull()
+      laid.quiet = false
     }
     expect(laid.power.length).toBeGreaterThanOrEqual(4)
     for (const p of laid.power) for (let i = 1; i < p.pts.length; i++) expect(Math.hypot(p.pts[i].x - p.pts[i - 1].x, p.pts[i].z - p.pts[i - 1].z)).toBeLessThan(60)

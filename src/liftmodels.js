@@ -8,11 +8,11 @@ import { tex } from './gear.js'
 // Lifts are stood up as you come within sight of them and taken down again behind you; their chairs, cabins and bars
 // travel round the cable all the while.
 const SEE = 1700, GONE = 2100 // metres
-const STEEL = [0.5, 0.53, 0.56], DARK = [0.06, 0.07, 0.08], SNOW = [0.9, 0.93, 0.97], GLASS = [0.02, 0.035, 0.06]
-const WOOD = [0.3, 0.18, 0.1], OLD = [0.16, 0.1, 0.06], STONE = [0.36, 0.35, 0.33], WARM = [1.6, 1.05, 0.45], WHITE = [1, 1, 1]
+export const STEEL = [0.5, 0.53, 0.56], DARK = [0.06, 0.07, 0.08], SNOW = [0.9, 0.93, 0.97], GLASS = [0.02, 0.035, 0.06]
+export const WOOD = [0.3, 0.18, 0.1], OLD = [0.16, 0.1, 0.06], STONE = [0.36, 0.35, 0.33], WARM = [1.6, 1.05, 0.45], WHITE = [1, 1, 1]
 const TINTS = [[0.72, 0.1, 0.08], [0.08, 0.27, 0.62], [0.82, 0.58, 0.06], [0.1, 0.42, 0.2], [0.8, 0.33, 0.06], [0.12, 0.14, 0.17]]
 
-function part(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+export function part(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   const g = geo.toNonIndexed()
   if (rx) g.rotateX(rx)
   if (rz) g.rotateZ(rz)
@@ -32,8 +32,8 @@ function part(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   g.setAttribute('aTex', new THREE.BufferAttribute(new Float32Array(n).fill(kind), 1))
   return g
 }
-const box = (w, h, d, color, x, y, z, rx, ry, rz) => part(new THREE.BoxGeometry(w, h, d), color, x, y, z, rx, ry, rz)
-const cyl = (r1, r2, h, color, x, y, z, rx, ry, rz, seg = 8) => part(new THREE.CylinderGeometry(r1, r2, h, seg), color, x, y, z, rx, ry, rz)
+export const box = (w, h, d, color, x, y, z, rx, ry, rz) => part(new THREE.BoxGeometry(w, h, d), color, x, y, z, rx, ry, rz)
+export const cyl = (r1, r2, h, color, x, y, z, rx, ry, rz, seg = 8) => part(new THREE.CylinderGeometry(r1, r2, h, seg), color, x, y, z, rx, ry, rz)
 
 // ---------- the parts of a lift ----------
 // A tower's head: the cross arm and the trains of wheels the two cables run over. Its origin is at cable height.
@@ -97,7 +97,7 @@ function chaletGeo() {
     win(4.52, 2.1, 1, Math.PI / 2), win(-4.52, 2.1, 1, Math.PI / 2), win(4.67, 4.2, -1, Math.PI / 2), win(-4.67, 4.2, -1, Math.PI / 2), win(0, 2.1, -3.52, 0),
   ])
 }
-const CHALET_R = 5.8 // the footprint the model is drawn at: a lodge is the same house made bigger, a hut made smaller
+export const CHALET_R = 5.8 // the footprint the model is drawn at: a lodge is the same house made bigger, a hut made smaller
 
 // ---------- power lines ----------
 const POLE_H = 8.6, ARMS = [-1.05, 0, 1.05]
@@ -133,16 +133,19 @@ export class Lifts {
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 })
     const planks = tex('planks', { color: true }), stone = tex('stone', { color: true })
     this.mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uPlanks: { value: planks }, uStone: { value: stone } })
+      Object.assign(sh.uniforms, { uPlanks: { value: planks }, uStone: { value: stone }, uNight: this.night })
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aTuv; attribute float aTex; varying vec2 vTuv; varying float vTex;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTuv = aTuv; vTex = aTex;')
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPlanks; uniform sampler2D uStone; varying vec2 vTuv; varying float vTex;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight; uniform sampler2D uPlanks; uniform sampler2D uStone; varying vec2 vTuv; varying float vTex;')
         .replace('#include <color_fragment>', `#include <color_fragment>
           if (vTex > 0.5) {
             vec3 t = vTex > 1.5 ? texture2D(uStone, vTuv).rgb * 0.9 : texture2D(uPlanks, vTuv).rgb * (0.55 + 2.2 * diffuseColor.g);
             diffuseColor.rgb = t;
           }`)
+        // windows and lamps, anything painted brighter than white, shine once it gets dark
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (max(vColor.r, max(vColor.g, vColor.b)) > 1.2) totalEmissiveRadiance += vColor.rgb * uNight;')
     }
+    this.night = { value: 0 } // 0 by day .. 1 in the dark
     this.wire = new THREE.LineBasicMaterial({ color: 0x14171a })
     this.geos = new Map() // made once, shared by every lift of a kind
     this.made = new Map()

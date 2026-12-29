@@ -278,3 +278,20 @@ replaces `lakeCove` (two sine waves, written twice). Lakes are cut slightly deep
 not walls. `logHump` keeps a per-square list of the logs that reach it, because it runs for every ground point.
 **Alternatives:** Solid logs that crash you (unfair when half buried); more copies of the one scanned log (too short, all alike).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Weather: more kinds, and snow worked out on the graphics card
+**Decision:** Each kind of weather stays one row in `weather.js`, with new numbers for gusts, ground drift, lightning,
+flake size, ice dust, cloud sea and aurora. `gustAt`, `Lightning` and `inSea` are pure and tested. Flakes moved from a
+CPU loop of 3,200 points to `snowfall.js`: up to 25,000 instanced cards stretched along the way they pass you. Drifting snow and
+cloud shadows are drawn in the snow shader. Lightning stays at three flickers a strike and is dimmed to a fifth when
+the system asks for reduced motion.
+**Alternatives:** Downloaded snow sprites (cannot streak with your speed); true volumetric cloud (too slow for 60 fps).
+**Decided by:** Owner request ("enhance the weather 10x"), approach by Claude.
+
+### 2026-12-29 — Parties outside the lodges
+**Decision:** `party.js` (pure) plans each yard from the buildings, clear of runs, lifts and neighbours; `partymodel.js`
+draws at most four near the rider. People are the crew's rider model posed twice and swung between the poses in the
+vertex shader, one draw call per dance move. Props are solid, people step aside. Music is an original loop made in
+`audio.js`. Partygoers follow the "Crew look" setting and wear ordinary ski gear; no sexualised characters.
+**Alternatives:** A live skinned rider per person (about 15 draw calls each); downloaded characters (would not match the crew).
+**Decided by:** Owner request, approach by Claude.

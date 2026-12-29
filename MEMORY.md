@@ -18,6 +18,7 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-29 — Weather overhaul (`weather.js`, `snowfall.js`, `cloudsea.js`, sky shader) and parties outside resort buildings (`party.js` plan, `partymodel.js` drawing, sounds in `audio.js`). Checked in the browser at 75 fps on a made-up resort and a generated mountain; not on a downloaded real mountain, and the sound was not listened to. Dev hooks: `__game.weather`, `__game.hour`, `__game.newRun()`.
 - 2026-12-29 — Owner wants far more snow-covered deadfall in the forest. Anything called from heightAt must be measured (deadfall doubled its cost until cached per square).
 - 2026-12-29 — Owner wants natural edges to be gnarled, never uniform (streams, lakes). Shoreline wander lives in src/gnarl.js, shared by physics and shaders.
 - 2026-12-29 — Owner called the ledged-plate waterfalls 'boxy'; replaced with traced streams skinned as one body (src/icefall.js). Rock is now photo-textured. Lesson: check winding of generated meshes separately from add-on parts; look at every kind on screen before shipping.
