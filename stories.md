@@ -258,3 +258,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 97. As a rider, real resorts are steepened to suit their blue runs: a typical blue is a proper 40% grade, with greens gentler and blacks steeper than that.
 98. As a rider, terrain parks are laid out like real ones: sections of rails side by side, then lines of jumps that get bigger, a pipe beside them, each in the manner of a real park (Freeway, Park Lane, Absolut Park, Laax, The Stash, an Olympic slopestyle course).
 99. As a player, real terrain parks are marked on the world map with their names. I click one and start at the top of it.
+100. As a rider, terrain parks and the rails and boxes in them are longer than in real life, and the hill is shaped so that every feature rides well.

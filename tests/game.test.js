@@ -1647,6 +1647,14 @@ describe('terrain parks', () => {
     expect(Math.min(...air)).toBeGreaterThan(0.9)
     expect(air[3]).toBeGreaterThan(air[0])
   })
+  it('on a real mountain it is long, never flat, and its banks blend into the hill', () => {
+    const cc = { ...c, features: 0, pillows: 0, relief: 1.35, dem: hill(260, 1500), place: { name: 'X', parks: [{ name: 'Main Park', size: 4 }] } }, p = parksOf(cc)[0]
+    expect(p.L).toBeGreaterThan(700)
+    for (let a = 0; a < p.L; a += 10) expect(p.ground(a) - p.ground(a + 10)).toBeGreaterThan(1.9)
+    let steep = 0
+    for (let a = -150; a < p.L + 150; a += 9) for (let v = p.hw + 4; v < p.hw + 170; v += 4) { const q = p.at(a, v), r = p.at(a, v + 4); steep = Math.max(steep, Math.abs(heightAt(q.x, q.z, cc) - heightAt(r.x, r.z, cc)) / 4) }
+    expect(steep).toBeLessThan(1.3) // no cliffs beside it
+  })
   it('is laid out in sections as real ones are, with nothing on top of anything else', () => {
     const at = (name, size, L, hw, pipe) => { // a park of that name on an even hill
       const place = { name: 'X', parks: [{ name, size, pipe }] }, p = parksOf({ ...c, relief: 1.35, dem: hill(), place })[0]
@@ -1675,7 +1683,7 @@ describe('terrain parks', () => {
       expect(p.dx).toBeGreaterThan(0.85) // down the hill
       const t = parkTop(p), end = p.at(p.L, 0)
       expect(heightAt(t.x, t.z, cc)).toBeGreaterThan(heightAt(end.x, end.z, cc) + 15)
-      for (let a = 0; a <= p.L; a += 5) expect(Math.abs(p.ground(a) - demHeight(cc.dem, p.at(a, 0).x, p.at(a, 0).z) * cc.relief)).toBeLessThan(18)
+      for (let a = 0; a <= p.L; a += 5) expect(Math.abs(p.ground(a) - demHeight(cc.dem, p.at(a, 0).x, p.at(a, 0).z) * cc.relief)).toBeLessThan(26)
       const r = createPlayer(cc, t)
       let i = 0
       while (p.local(r.x, r.z).a < p.L * 0.8 && i < 60 * 60) { stepPlayer(r, { tuck: true }, cc, 1 / 60); i++ }
