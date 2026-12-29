@@ -44,6 +44,7 @@ import { Tracks } from './tracks.js'
 import { Post } from './post.js'
 import { Clouds } from './clouds.js'
 import { gradeFor } from './grade.js'
+import { startTumble, stepTumble } from './tumble.js'
 import { qualityOf } from './quality.js'
 import { Touch, mergePads } from './touch.js'
 import { windLabel } from './wind.js'
@@ -182,6 +183,9 @@ let lookBack = 0
 let school = null // the tutorial, while it runs
 let state = 'menu' // menu | playing | paused | map | scout
 let player, score, combo, hour
+let floored = 0 // 0..1, how far down in the snow your head is
+let tumble = null, fallN = 0 // the wipeout you are in, and which one it is
+const tumbleQ = new THREE.Quaternion(), slopeQ = new THREE.Quaternion(), headQ = new THREE.Quaternion()
 let afloat = 0 // how high the wave under you stands
 let origin = { x: 0, z: 0 } // where this ride began: distance counts from here
 let best = 0
@@ -1135,7 +1139,7 @@ function frame(now) {
     tracks.mesh.visible = cfg.tracks > 0
     // on foot you break a narrow trail instead of a board track
     const shape = p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
-    if (shape && !p.swim && !(p.surf && p.surf.deep)) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
+    if (shape && !tumble && !p.swim && !(p.surf && p.surf.deep)) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
     else tracks.lift()
     world.update(p.x, p.z)
     mid.update(p.x, p.z)
@@ -1278,6 +1282,21 @@ function frame(now) {
     return
   }
 
+  // ---------- a wipeout ----------
+  if (p.fall && p.fall !== fallN) { fallN = p.fall; tumble = startTumble(p.fall) }
+  if (tumble && (p.crashT <= 0 || fallN !== p.fall)) tumble = null
+  if (tumble) {
+    const hit = stepTumble(tumble, dt, Math.hypot(p.vx, p.vz), p.crashT, p.grounded)
+    if (hit > 1.2) {
+      powder.burst(p.x + Math.sin(p.h) * 1.8, heightAt(p.x + Math.sin(p.h) * 1.8, p.z - Math.cos(p.h) * 1.8, cfg), p.z - Math.cos(p.h) * 1.8, Math.min(1.2, hit / 5))
+      sound.thump(Math.min(1.4, hit / 4))
+      sound.land(Math.min(1, hit / 6))
+      shake = Math.max(shake, Math.min(0.8, hit / 6))
+    }
+  }
+  const reel = calmEyes.matches ? 0.15 : 1, down = tumble ? Math.min(1, p.crashT / 0.5) : 0
+  floored += (down - floored) * Math.min(1, 9 * dt)
+
   // ---------- camera ----------
   const fx = Math.sin(p.h), fz = -Math.cos(p.h)
   let targetPitch
@@ -1339,16 +1358,16 @@ function frame(now) {
   sink = p.sinkD
   walkAmt += ((p.walking ? 1 : 0) - walkAmt) * Math.min(1, 7 * dt)
   const bob = p.walking ? Math.sin(p.walkT * 2.6) ** 2 * 0.045 : 0
-  const dip = p.landDip + Math.abs(stopAmt) * 0.12 + Math.abs(boardEdge) * 0.1 + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 + sink + bob
+  const dip = p.landDip + Math.abs(stopAmt) * 0.12 + Math.abs(boardEdge) * 0.1 + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 + sink + bob + floored * 0.45
   footY = p.walking ? (footY === null ? p.y : footY + (p.y - footY) * Math.min(1, 14 * dt)) : null
   // on open water you go up and down with the waves (only the view: the ride itself is on level water)
   const lake = p.skim || p.swim ? lakeAt(p.x, p.z, cfg) : null
   afloat += ((lake ? swellAt(p.x, p.z, wxTime, blow, lake.R + SHORE - lake.d) : 0) - afloat) * Math.min(1, 10 * dt)
   camera.position.set(p.x, (footY ?? p.y) + afloat + EYE - dip + Math.sin(t * 40) * 0.004 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
-    pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07,
+    pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07 + (tumble ? tumble.pitch * reel : 0),
     -(p.h + bankYaw + neck) + Math.PI * lookBack,
-    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + p.bal * 0.1 + buffet * (Math.sin(t * 2.3) * 0.022 + Math.sin(t * 7.1 + 1) * 0.009 + Math.sin(t * 17.3) * 0.003),
+    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (tumble ? tumble.roll * reel : 0) + p.bal * 0.1 + buffet * (Math.sin(t * 2.3) * 0.022 + Math.sin(t * 7.1 + 1) * 0.009 + Math.sin(t * 17.3) * 0.003),
     'YXZ'
   )
   if (out) { // lean about the line of the pipe, and stand out from its wall
@@ -1429,7 +1448,7 @@ function frame(now) {
   }
   const under = gradAt(p.x, p.z, cfg)
   const depth = sink * 0.42 * (1 - bareRock(under.gx, under.gz) * (1 - plastered(p.x, p.z, cfg))) // no snow to sink into on a bare face
-  hollow.visible = rig.visible && p.grounded && walkAmt < 0.02 && depth > 0.012
+  hollow.visible = rig.visible && !tumble && p.grounded && walkAmt < 0.02 && depth > 0.012
   hollow.userData.yaw = rig.rotation.y
   hollow.rotation.set(0, rig.rotation.y, 0)
   camera.updateMatrixWorld()
@@ -1454,6 +1473,17 @@ function frame(now) {
     hollow.quaternion.premultiply(layQ)
   }
   hollow.position.set(0, -0.035, 0).applyQuaternion(layQ).add(rig.position)
+  if (tumble) {
+    // thrown about on the lie of the snow, along the way you were going, boots and all
+    slopeQ.setFromUnitVectors(UP, snowUp).multiply(headQ.setFromAxisAngle(UP, -p.fall.h))
+    tumbleQ.copy(slopeQ).multiply(tmpQ.fromArray(tumble.q)).multiply(slopeQ.invert())
+    tmpQ.copy(camera.quaternion).invert()
+    tumbleQ.premultiply(tmpQ).multiply(camera.quaternion) // from the world's frame to the view's
+    tmpV.copy(snowUp).applyQuaternion(tmpQ)
+    rig.position.addScaledVector(tmpV, tumble.y + tumble.mid)
+    rig.position.sub(tmpV.multiplyScalar(tumble.mid).applyQuaternion(tumbleQ))
+    rig.quaternion.premultiply(tumbleQ)
+  }
   if (speedNow > 0.4) backAng = Math.atan2(p.vx, -p.vz)
   trailLen = p.grounded ? Math.min(2.4, trailLen + speedNow * dt) : 0 // a landing punches a fresh hole, then you ride out of it
   hollow.scale.y = depth + 0.035

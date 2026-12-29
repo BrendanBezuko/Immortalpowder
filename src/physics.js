@@ -1,6 +1,6 @@
 import { heightAt, gradAt, treeHit, rockHit, trunkOf } from './terrain.js'
 import { surfaceAt, surfaceParams } from './snow.js'
-import { railAt, railPoint, solidHit, onWall, inPark, pipeAt } from './park.js'
+import { railAt, railPoint, railAimed, landingOf, solidHit, onWall, inPark, pipeAt } from './park.js'
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
 import { rockReach } from './shapes.js'
@@ -198,6 +198,10 @@ export function stepPlayer(p, input, cfg, dt) {
   p.downT = p.grounded ? (p.downT || 0) + dt : 0 // how long the board has been down
   p.crashT = Math.max(0, p.crashT - dt)
   p.slipT = Math.max(0, (p.slipT || 0) - dt)
+  if (p.crashT > 0 && p.grounded) { // tumbling, you plough up the snow
+    p.vx *= Math.exp(-1.3 * dt)
+    p.vz *= Math.exp(-1.3 * dt)
+  }
   p.treeCd = Math.max(0, p.treeCd - dt)
   p.yawOff *= Math.exp(-7 * dt)
   p.flipOff *= Math.exp(-7 * dt)
@@ -217,6 +221,7 @@ export function stepPlayer(p, input, cfg, dt) {
   // about to slide on to a rail: a side pressed now sets up the slide, and does not carve you off the line or butter
   p.railIn = p.human && p.grounded && !p.walking && !p.stall && cfg.park ? railAhead(p, cfg) : 0
   if (p.human) stepPair(p, input, lean0, dt)
+  if (!p.walking && !p.swim && !p.stall && !p.grind) pullToRail(p, lean0, cfg, dt)
   if (p.railSet && p.railIn > 0 && !input.jumpHeld && !input.halt) {
     lean = 0
     input = { ...input, steer: 0, left: false, right: false, set: Math.sign(lean0) }
@@ -487,6 +492,7 @@ export function stepPlayer(p, input, cfg, dt) {
       const lip = realAir(p, pop, cfg) ? lipKick(p, cfg) : 0
       p.vy += pop * LIP_BOOST * lip
       launch(p, events, true)
+      aimLanding(p, cfg)
       p.flipHeld = false
       startThrow(p, cfg, pop, events)
     } else if (expectY > ground && fallsClear(nx, expectY, nz, p.vx, vyL, p.vz, p.butter ? 0.8 : LEG_REACH, cfg, dt)) {
@@ -495,6 +501,7 @@ export function stepPlayer(p, input, cfg, dt) {
       p.y = expectY
       p.gvy = null
       launch(p, events, false)
+      aimLanding(p, cfg)
       p.flipHeld = true
       if (p.wind) startThrow(p, cfg) // off a lip still crouched: what you wound up goes with you
       else if (p.human) startThrow(p, cfg)
@@ -508,7 +515,7 @@ export function stepPlayer(p, input, cfg, dt) {
       const o = p.pipeAir
       p.h += wrapPi(o.to - p.h) * Math.min(1, dt / Math.max(dt, o.left))
       o.left -= dt
-    } else {
+    } else if (!p.guided) {
       p.vx += wind.x * 0.06 * dt
       p.vz += wind.z * 0.06 * dt
     }
@@ -522,6 +529,7 @@ export function stepPlayer(p, input, cfg, dt) {
       if (p.airTime < LATE_POP) {
         const pop = popSpeed(p.charge, cfg)
         p.vy += pop
+        aimLanding(p, cfg)
         p.flipHeld = false
         if (!p.throw) startThrow(p, cfg, pop, events)
         events.push({ type: 'launch', pop: true })
@@ -582,7 +590,7 @@ export function stepPlayer(p, input, cfg, dt) {
       // back on to the wall of a pipe: what you fell with you ride on with
       const P = cfg.park ? pipeAt(p.x, p.z, cfg) : null
       const impact = Math.min(-p.vy, vn) * (1 - 0.45 * lp.landSoft + 0.18 * ls.hard)
-      const clean = errSpin < 0.8 && errFlip < 0.9 && errCork < 0.9 && impact < 30
+      const clean = errSpin < (p.human && p.guided ? 1.05 : 0.8) && errFlip < 0.9 && errCork < 0.9 && impact < 30
       const ev = {
         type: 'land', airTime: p.airTime, spin: p.spin, flip: p.flip, cork: p.cork, rodeo: p.rodeo, back: p.corkWay < 0, clean, impact,
         grab: p.airTime > 0 && p.grabTime / p.airTime > 0.4,
@@ -614,10 +622,7 @@ export function stepPlayer(p, input, cfg, dt) {
       settleStance(p, oldH + stanceYaw(p) + p.yawOff + p.spin - p.h)
       p.flipOff = wrapPi(p.flip)
       endCork(p)
-      if (!clean) {
-        p.vx *= 0.3; p.vz *= 0.3
-        p.crashT = 1.5
-      }
+      if (!clean) wipe(p, 1.5, 0.6, Math.sign(p.spin || p.corkDir || 0), errFlip > 0.9 && wrapPi(p.flip) > 0 ? -1 : 1)
       p.spin = 0
       p.flip = 0
       p.grabTimes = {}
@@ -642,9 +647,7 @@ export function stepPlayer(p, input, cfg, dt) {
     const into = -(p.vx * wall.nx + p.vz * wall.nz)
     if (into > 0) slip(p, wall.nx, wall.nz, into, cfg, dt)
     if (into > 9 && p.crashT <= 0) {
-      p.vx *= 0.3
-      p.vz *= 0.3
-      p.crashT = 1.2
+      wipe(p, 1.2, 0.3)
       events.push({ type: 'tree', what: wall.what })
     }
   }
@@ -784,11 +787,19 @@ export function stepBalance(p, steer, speed, ae, pressing, cfg, dt, events) {
   p.bal += p.balV * dt
   if (Math.abs(p.bal) >= 1) fall(p, pressing || sharp > 0.5 ? 'WASHED OUT' : 'CAUGHT AN EDGE', events)
 }
+// Down you go. T: seconds down at a crawl, longer the faster you went; keep: how much of your speed you slide on with; side and over:
+// which way it throws you. p.fall says how it began, for whoever draws it (tumble.js).
+function wipe(p, T, keep, side = 0, over = 1) {
+  const speed = Math.hypot(p.vx, p.vz)
+  p.crashT = T + Math.min(1, speed / 26)
+  p.fall = { n: (p.fall?.n || 0) + 1, speed, side, over, h: speed > 0.5 ? Math.atan2(p.vx, -p.vz) : p.h }
+  p.vx *= keep
+  p.vz *= keep
+}
 function fall(p, what, events) {
+  const side = Math.sign(p.bal)
   p.bal = p.balV = 0
-  p.vx *= 0.4
-  p.vz *= 0.4
-  p.crashT = 1.3
+  wipe(p, 1.3, 0.65, side)
   p.butter = p.pressEnd = p.pressT = 0
   p.wind = null
   events.push({ type: 'tree', what })
@@ -906,7 +917,57 @@ function fallsClear(x, y, z, vx, vy, vz, reach, cfg, dt) {
   return false
 }
 
+// Riding help. Off the lip of a park jump you are lined up with its landing: the way you go and the arc are set there and then,
+// by a little, so that you come down on the slope rather than on the deck, off the side or past the end. After that it is a
+// free flight like any other. Too slow to make it and you still come up short.
+export function aimLanding(p, cfg) {
+  p.guided = false
+  const help = cfg.assist ?? 0, at = help > 0 && cfg.park ? landingOf(p.x, p.z, cfg) : null
+  if (!at) return
+  const { dx, dz } = at.p, va = p.vx * dx + p.vz * dz, vw = -p.vx * dz + p.vz * dx
+  if (va < 6) return
+  const G = cfg.gravity, t0 = airLeft(p, cfg), u0 = at.u + va * t0, w0 = at.w + vw * t0
+  const [u1, w1] = at.land.aim(u0, w0)
+  const far = (u1 - at.u) / (u0 - at.u)
+  if (far > 1.9) return // nowhere near fast enough
+  const end = at.p.at(at.land.a + u1, at.land.v + w1), y1 = heightAt(end.x, end.z, cfg)
+  let k = Math.max(0.82, Math.min(1.25, Math.pow(far, 0.6))), best = null
+  for (let i = 0; i < 14 && !best; i++, k *= 0.96) { // a higher arc until it clears the knuckle
+    const t = (u1 - at.u) / (va * k), vy = (y1 - p.y) / t + (G * t) / 2, w = (w1 - at.w) / t, vx = dx * va * k - dz * w, vz = dz * va * k + dx * w
+    if (vy < p.vy - 1.5) continue // never pressed down on to it
+    let clear = true
+    for (let s = 0.1; s < t - 0.12 && clear; s += 0.06) clear = p.y + vy * s - (G * s * s) / 2 > heightAt(p.x + vx * s, p.z + vz * s, cfg)
+    if (clear) best = { vx, vy, vz }
+  }
+  if (!best || best.vy > p.vy + 5) return
+  p.vx += (best.vx - p.vx) * help
+  p.vy += (best.vy - p.vy) * help
+  p.vz += (best.vz - p.vz) * help
+  p.guided = true
+}
+// And heading for a rail or a box, near enough, you are drawn on to the line of it, on the snow and in the air. Steering
+// anywhere else always wins.
+const PULL = 13 // m/s2 sideways
+function pullToRail(p, lean, cfg, dt) {
+  const help = cfg.assist ?? 0
+  if (!p.human || help <= 0 || !cfg.park || p.crashT > 0 || p.treeCd > 0) return
+  const q = railAimed(p, p.vx, p.vz, p.grounded ? null : p.vy, cfg)
+  if (!q) return
+  if (p.grounded && Math.abs(lean) > 0.3 && !(p.railIn > 0) && Math.sign(lean) !== Math.sign(q.off)) return
+  const { dx, dz } = q.p, vw = -p.vx * dz + p.vz * dx
+  const by = Math.max(-PULL * dt, Math.min(PULL * dt, q.off / Math.max(q.t, 0.12) - vw)) * help
+  const was = Math.atan2(p.vx, -p.vz), sp = Math.hypot(p.vx, p.vz)
+  p.vx -= dz * by
+  p.vz += dx * by
+  if (p.grounded) { // the board comes round with you, at the same speed
+    const k = sp / Math.hypot(p.vx, p.vz)
+    p.vx *= k
+    p.vz *= k
+    p.h += wrapPi(Math.atan2(p.vx, -p.vz) - was)
+  }
+}
 function launch(p, events, pop) {
+  p.guided = false
   p.cork = p.corkOff = p.grabSet = 0
   p.throw = null
   p.holdover = p.charge > 0
@@ -935,9 +996,7 @@ function hitWall(p, cfg, dt, events) {
   p.vx -= (gx / g) * into * 1.15
   p.vz -= (gz / g) * into * 1.15
   if (into > 9 && p.crashT <= 0) {
-    p.vx *= 0.3
-    p.vz *= 0.3
-    p.crashT = 1.2
+    wipe(p, 1.2, 0.3)
     events.push({ type: 'tree', what: 'ROCK WALL!' })
   }
   return true
@@ -953,10 +1012,10 @@ function knock(p, o, reach, keep, what, cfg, dt, events) {
   if (into >= CRASH_IN && p.crashT <= 0) {
     p.x += nx * Math.max(out, 0.8)
     p.z += nz * Math.max(out, 0.8)
+    wipe(p, 1.2, 1, Math.sign(nx * Math.cos(p.h) + nz * Math.sin(p.h)))
     // what is left of your speed goes past it, not on into it
     p.vx = (p.vx + nx * into) * keep + nx * 0.8
     p.vz = (p.vz + nz * into) * keep + nz * 0.8
-    p.crashT = 1.2
     p.treeCd = 0.7
     p.freeT = 3.5 // up again, and on your way
     events.push({ type: 'tree', what })
@@ -1068,6 +1127,7 @@ function startGrind(p, rr, cfg, events, input, soft = false) {
   let name = null
   if (Math.abs(m) < RAIL_ALIGN) name = '50-50'
   else if (Math.abs(Math.abs(m) - Math.PI / 2) < RAIL_ALIGN) name = 'Boardslide'
+  if (!name && p.human && (cfg.assist ?? 0) > 0) name = Math.abs(m) < Math.PI / 4 ? '50-50' : 'Boardslide' // near enough: you are locked in
   const keys = p.human && !input.jumpHeld // with jump held they are the preload, or a grab
   const s = input.set || (input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0))
   const side = keys && Math.abs(s) > 0.4 ? Math.sign(s) : 0, end = keys ? (input.tuck ? 1 : 0) - (input.brake ? 1 : 0) : 0
@@ -1076,9 +1136,7 @@ function startGrind(p, rr, cfg, events, input, soft = false) {
   if (!name && soft) return false
   endCork(p)
   if (!name) {
-    p.vx *= 0.3
-    p.vz *= 0.3
-    p.crashT = 1.5
+    wipe(p, 1.5, 0.5)
     events.push({ type: 'tree', what: 'BAIL!' })
     return false
   }

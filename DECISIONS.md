@@ -353,3 +353,15 @@ mountains always stand in front of the clouds. "Above the clouds" weather keeps 
 **Alternatives:** Marching clouds per screen pixel with reprojection (ghosts in fast spins); grading by lookup texture (harder to
 change with the weather); three's afterimage pass (leaves trails, and smears the board).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Bigger landings, hips, riding help and real tumbles
+**Decision:** Landings are 42 to 74 m long (were 11 to 26) and as long as the furthest flight, no longer dug to a fixed 35 degrees;
+the generated park grew from 2.1 to 2.9 km to hold them. Hips are one shape (`hipHeight`) whose landing edge runs slantwise, so
+that riding straight at one works. Riding help (`assist`, on by default, 0 off) is applied once, as you leave a lip: speed and arc
+are set so that a free flight ends on the landing (`aimLanding`), and trick timing sees the real flight. Rails pull sideways only,
+at most 13 m/s2, and steering away cancels it (`pullToRail`). A wipeout is a small rigid body (`tumble.js`, pure) drawn over the
+rider's own simple motion; falls last up to a second longer at speed.
+Measured, 645 approaches up to 2 m wide and 7 degrees off: 248 caught the rail without help, all of them with it.
+**Alternatives:** Steering all through the air (feels like being dragged); a full physics engine for the fall (a dependency for one
+effect); a magnet on the rail itself (snaps you visibly).
+**Decided by:** Owner request, approach by Claude.

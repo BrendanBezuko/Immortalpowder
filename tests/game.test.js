@@ -3,7 +3,7 @@ import { propHit } from '../src/solids.js'
 import { ribbon, restOn } from '../src/watermesh.js'
 import { existsSync } from 'fs'
 import { STATIONS, STATION_OPTIONS, shuffle } from '../src/music.js'
-import { pipeAt, parkDig, parkSurface } from '../src/park.js'
+import { pipeAt, parkDig, parkSurface, KICK, kickHeight, HIP } from '../src/park.js'
 import { pickSnow } from '../src/pick.js'
 import { describe, it, expect, vi } from 'vitest'
 import { DEFAULTS, loadConfig, saveConfig } from '../src/config.js'
@@ -1790,6 +1790,67 @@ describe('terrain parks', () => {
     expect(Math.min(...air)).toBeGreaterThan(0.9)
     expect(air[3]).toBeGreaterThan(air[0])
   })
+  // ride at a jump: how far past its lip you come down, how far to a side, and the landing itself
+  const send = (cc, o, speed, side = 0, input = {}) => {
+    const p = Object.assign(roll(cc, park, o.a - 14, o.v - side * 14, speed), { human: true }), ang = p.h + side
+    Object.assign(p, { h: ang, vx: Math.sin(ang) * speed, vz: -Math.cos(ang) * speed })
+    let off = false
+    for (let i = 0; i < 500; i++) {
+      const e = stepPlayer(p, input, cc, 1 / 60), at = park.local(p.x, p.z)
+      off ||= !p.grounded && at.a > o.a - 3
+      const l = off && e.find((k) => k.type === 'land')
+      if (l) return { u: at.a - o.a, w: at.v - o.v, l, p }
+    }
+  }
+  const still = { ...c, balance: 0 }
+  it('landings are far longer than you can fly past, and wide', () => {
+    for (const k of KICK) {
+      expect(k.F).toBeGreaterThan(k.T * 3.5)
+      const y = (u, w) => kickHeight(u, w, k, 0.42)
+      expect(y(k.L + k.T + 5, k.W + 2)).toBeGreaterThan(y(k.L + k.T + 5, 0) * 0.95)
+    }
+    for (const o of kicks(park)) for (const v of [16, 22, 28, 34]) {
+      const { u, l } = send(still, o, v)
+      expect([o.s, v, u > o.T - 1.5, u < o.T + o.F * 0.85, l.clean]).toEqual([o.s, v, true, true, true])
+    }
+  })
+  it('there are plenty of hips, each with room beside it, and you come down on their banks', () => {
+    const hips = park.lands.filter((o) => !park.props.some((q) => q.a === o.a && q.v === o.v && q.t === 'kicker') && park.shapes.some((s) => s.v === o.v && s.cut && Math.abs(s.a0 + s.cut - o.a) < 0.01 && s.a1 - s.a0 === HIP[3].len))
+    expect(hips.length).toBeGreaterThanOrEqual(8)
+    const box = (o) => { const s = park.shapes.find((q) => q.v === o.v && Math.abs(q.a0 + q.cut - o.a) < 0.01); return [s.a0, s.a1, s.v - s.w + 1, s.v + s.w - 1] }
+    for (const o of hips) {
+      const [a0, a1, v0, v1] = box(o)
+      for (const r of park.rails) if (!r.coping) for (const q of r.pts) expect(q.a > a0 && q.a < a1 && q.v > v0 && q.v < v1).toBe(false)
+      if (park.halfpipe) { const { a, v, L, R, fw } = park.halfpipe; expect(a0 < a + L && a1 > a && v1 > v - R - fw).toBe(false) }
+      for (const side of [-0.1, 0.1]) {
+        const { l, w } = send(still, o, 17, side)
+        expect(l.clean).toBe(true)
+        expect(Math.abs(w)).toBeGreaterThan(0.5)
+        expect(l.impact).toBeLessThan(9)
+      }
+    }
+  })
+  it('the riding help brings you down on the landing, and slow is still short', () => {
+    const o = kicks(park).find((q) => q.s === 3), off = { ...still, assist: 0 }
+    expect(send(off, o, 35, 0).u).toBeGreaterThan(send(still, o, 35, 0).u + 5)
+    expect(send(still, o, 16, 0).u).toBeGreaterThan(o.T)
+    expect(send(off, o, 16, 0).u - send(off, o, 16, 0.05).u).toBeLessThan(3)
+    expect(send(still, o, 7, 0)?.u ?? 0).toBeLessThan(o.T)
+  })
+  it('heading near enough for a rail draws you on to it, unless you steer away or turn the help off', () => {
+    const go = (cc, r, dv, ang, input = {}) => {
+      const p = Object.assign(roll(cc, park, r.pts[0].a - 14, r.pts[0].v + dv, 11), { human: true }), h = p.h + ang
+      Object.assign(p, { h, vx: Math.sin(h) * 11, vz: -Math.cos(h) * 11 })
+      for (let i = 0; i < 200 && !p.grind; i++) stepPlayer(p, input, cc, 1 / 60)
+      return !!p.grind
+    }
+    const rails = park.rails.filter((r) => !r.coping && !/handrail|hubba|battleship|double/.test(r.label))
+    let on = 0, off = 0, n = 0
+    for (const r of rails) for (const dv of [-2, 2]) for (const ang of [-0.08, 0.08]) { n++; on += go(still, r, dv, ang); off += go({ ...still, assist: 0 }, r, dv, ang) }
+    expect(on / n).toBeGreaterThan(0.95)
+    expect(off / n).toBeLessThan(0.6)
+    expect(go(still, rails[0], 1.5, 0, { right: true })).toBe(false)
+  })
   it('on a real mountain it is long, never flat, and its banks blend into the hill', () => {
     const cc = { ...c, features: 0, pillows: 0, relief: 1.35, dem: hill(260, 1500), place: { name: 'X', parks: [{ name: 'Main Park', size: 4 }] } }, p = parksOf(cc)[0]
     expect(p.L).toBeGreaterThan(700)
@@ -1961,7 +2022,7 @@ describe('presses, butters and balance', () => {
   })
   it('on a rail you fall off to the side unless you steer against it, and Space hops off when let go', () => {
     const cc = { ...DEFAULTS, seed: 7 }
-    const park = parksOf(cc)[0], r = park.rails.filter((q) => q.len > 12 && !q.coping).sort((a, b) => b.len - a.len)[0]
+    const park = parksOf(cc)[0], r = park.rails.filter((q) => q.kind === 'rail').sort((a, b) => b.len - a.len)[0]
     const slide = (input) => {
       const at = railPoint(r, 0.5), p = createPlayer(cc)
       Object.assign(p, { human: true, x: at.x, z: at.z, y: at.y + 0.05, grounded: false, vy: -0.5, vx: at.tx * 5, vz: at.tz * 5, h: Math.atan2(at.tx, -at.tz) })
@@ -2937,5 +2998,45 @@ describe('clouds, colour and blur', () => {
     const calm = { gray: 0, dark: 0 }, noon = gradeFor('cinema', 0.9, calm), gold = gradeFor('cinema', 0.06, calm), storm = gradeFor('cinema', 0.9, { gray: 0.9, dark: 0.7 })
     expect(gold.high[0] - gold.high[2]).toBeGreaterThan(noon.high[0] - noon.high[2])
     expect(storm.sat).toBeLessThan(noon.sat)
+  })
+})
+
+import { startTumble, stepTumble } from '../src/tumble.js'
+describe('a wipeout', () => {
+  const run = (speed, side = 0, T = 1.2 + Math.min(1, speed / 26)) => {
+    let s = 1
+    const t = startTumble({ speed, side, rnd: () => (s = (s * 16807) % 2147483647) / 2147483647 }), dt = 1 / 60
+    let v = speed * 0.5, top = 0, over = 1
+    for (let left = T; left > 0; left -= dt) {
+      stepTumble(t, dt, v, left)
+      v *= Math.exp(-1.3 * dt)
+      top = Math.max(top, t.y)
+      over = Math.min(over, 1 - 2 * (t.q[0] ** 2 + t.q[2] ** 2))
+      expect(Number.isFinite(t.y) && Math.abs(Math.hypot(...t.q) - 1) < 1e-6).toBe(true)
+    }
+    return { t, top, over }
+  }
+  it('the board goes over and over, further the faster you were, strikes the snow, and ends flat', () => {
+    for (const side of [-1, 0, 1]) for (const v of [8, 16, 28]) {
+      const { t, top, over } = run(v, side)
+      expect(t.turned).toBeGreaterThan(Math.PI * 1.8)
+      expect(over).toBeLessThan(-0.5) // base to the sky at some point
+      expect([t.hits > 0, top > 0.2, top < 2]).toEqual([true, true, true])
+      expect(Math.abs(t.q[3])).toBeGreaterThan(0.97)
+      expect(Math.abs(t.y)).toBeLessThan(0.1)
+    }
+    expect(run(28).t.turned).toBeGreaterThan(run(8).t.turned)
+  })
+  it('a fall says how it began, and lasts longer at speed', () => {
+    const fallAt = (v) => {
+      const cc = { ...DEFAULTS, treeDensity: 0, park: 0, features: 0, pillows: 0 }, p = createPlayer(cc)
+      Object.assign(p, { vx: 0, vz: -v, vy: -3, grounded: false, y: heightAt(p.x, p.z, cc) + 0.01, spin: Math.PI / 2, human: true })
+      for (let i = 0; i < 200 && !p.fall; i++) stepPlayer(p, {}, cc, 1 / 60)
+      return p
+    }
+    const slow = fallAt(5), fast = fallAt(24)
+    expect(fast.fall).toMatchObject({ n: 1, side: 1, over: 1 })
+    expect(fast.fall.speed).toBeGreaterThan(20)
+    expect(fast.crashT).toBeGreaterThan(slow.crashT + 0.4)
   })
 })

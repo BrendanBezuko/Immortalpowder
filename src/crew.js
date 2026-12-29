@@ -5,6 +5,7 @@ import { makeRider } from './rider.js'
 import { Tracks } from './tracks.js'
 import { snowFx, trackShape } from './snow.js'
 import { createPlayer, stepPlayer, wrapPi, airLeft, startCork, corkAxisOf, STOP_YAW } from './physics.js'
+import { startTumble, stepTumble } from './tumble.js'
 import { planTrick, flyTrick } from './crewtricks.js'
 
 const SHOUTS = ['Yeeew!', 'Send it!', 'Hoooo!', 'Sick!', 'Look at that line!', 'Stomped it!', 'Pow day!']
@@ -14,7 +15,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 // Crew are AI riders running the exact same physics as the player: they carve, skid, jump cliffs,
 // pop off the snow, spin, flip, cork, grab and butter (crewtricks.js), dodge trees and rocks, and can wipe out.
 const Y = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3(), axis = new THREE.Vector3(), pivot = new THREE.Vector3()
-const q = new THREE.Quaternion(), qInv = new THREE.Quaternion()
+const q = new THREE.Quaternion(), qInv = new THREE.Quaternion(), turnQ = new THREE.Quaternion()
 export class Crew {
   constructor(scene) {
     this.group = new THREE.Group()
@@ -221,7 +222,18 @@ export class Crew {
         spin: air ? clamp(-(r.plan?.spin || 0) * 0.4 - p.corkDir * p.cork, -1, 1) : 0,
         cheer: r.cheer > 0 && r.cheer < 1.1 ? 1 : 0, crash: Math.min(1, p.crashT * 1.5), press: p.press * (p.switch ? -1 : 1),
       }, dt)
-      if (p.crashT > 0) m.rotateZ(Math.sin(this.t * 14) * 0.15 * Math.min(1, p.crashT))
+      if (p.fall && p.fall !== r.fell) { r.fell = p.fall; r.tumble = startTumble({ ...p.fall, tall: 1.25, mid: 0.5 }) }
+      if (r.tumble && p.crashT <= 0) r.tumble = null
+      if (r.tumble) { // over and over, about the middle of the body
+        const T = r.tumble, hit = stepTumble(T, dt, sp, p.crashT, p.grounded)
+        if (hit > 1.5) this.powder?.burst(p.x, p.y, p.z, Math.min(0.9, hit / 6))
+        q.setFromAxisAngle(Y, -p.fall.h)
+        q.multiply(turnQ.fromArray(T.q)).multiply(qInv.setFromAxisAngle(Y, p.fall.h))
+        pivot.copy(r.up).multiplyScalar(T.mid)
+        m.position.add(pivot)
+        m.quaternion.premultiply(q)
+        m.position.addScaledVector(Y, T.y).sub(pivot.applyQuaternion(q))
+      }
       r.tracks.mesh.visible = cfg.tracks > 0
       const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
       if (shape && !(p.surf && p.surf.deep)) r.tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
