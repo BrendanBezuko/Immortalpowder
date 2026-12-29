@@ -69,3 +69,19 @@ Most models are generated in code (`src/models.js`). The ones that are not are l
 - `creak`: tree creaking, CC0: https://opengameart.org/content/tree-creaking
 - `crowd`: crowd shouting, CC0: https://opengameart.org/sites/default/files/crowd_shouting_0.ogg
 - Storm ideas only, nothing copied: True Storms for Fallout 4, https://www.nexusmods.com/fallout4/mods/4472
+
+## Music
+Built in (`public/music/`, re-encoded and evened out in loudness): "Rock Music Pack" by Ragnar Random, CC0: https://opengameart.org/content/rock-music
+Streamed from the Internet Archive, unchanged, licences as given on each page:
+- Pure Camomile Jam, CC0: https://archive.org/details/gt427PureCamomileJam-PureCamomileJam
+- METVSE Project, CC BY 3.0: https://archive.org/details/metvse2
+- Balthasar, CC BY 3.0: https://archive.org/details/OMR002
+- Mylar Man, CC BY 3.0: https://archive.org/details/buckram017
+- Chump Change feat. Deserved, CC BY 4.0: https://archive.org/details/yarn014
+- Humdrm, CC BY 3.0: https://archive.org/details/onmp115
+- raymundo mendoza, CC BY 3.0: https://archive.org/details/unfound53
+- Risey, CC BY 3.0: https://archive.org/details/tou255
+- BLUnderwood, CC BY 3.0: https://archive.org/details/BLUnderwood_Geo_Sync_Deluxe
+- Softspace, CC BY 3.0: https://archive.org/details/mt012
+
+Park sizes (real pipes and jumps, for scale only): https://en.wikipedia.org/wiki/Superpipe, https://fivethirtyeight.com/features/how-the-winter-x-games-designs-its-courses/

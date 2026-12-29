@@ -1,5 +1,8 @@
 import { rockPoint, rockReach, rockShapeOf, rockTurnOf } from '../src/shapes.js'
 import { propHit } from '../src/solids.js'
+import { existsSync } from 'fs'
+import { STATIONS, STATION_OPTIONS, shuffle } from '../src/music.js'
+import { pipeAt, parkDig, parkSurface } from '../src/park.js'
 import { pickSnow } from '../src/pick.js'
 import { describe, it, expect, vi } from 'vitest'
 import { DEFAULTS, loadConfig, saveConfig } from '../src/config.js'
@@ -2734,5 +2737,67 @@ describe('tree models', () => {
     for (const n of ['pine1', 'pine3', 'dead1', 'gnarl1', 'bare1', 'bush', 'grass1', 'log', 'stump']) expect(names).toContain(n)
     expect(bin.length).toBeLessThan(400e3)
     expect(typeof unpackParts).toBe('function')
+  })
+})
+
+describe('the halfpipe', () => {
+  const c = { ...cfg, treeDensity: 0, crewCount: 0, weatherMode: 'clear' }, k = parksOf(c)[0], o = k.halfpipe
+  it('is extra long, and has the same clean section from end to end', () => {
+    expect(o.L).toBeGreaterThan(400)
+    const section = (a) => [-9, -7, -5, -2, 0, 2, 5, 7, 9].map((w) => parkSurface(k, a, o.v + w) - parkSurface(k, a, o.v))
+    const first = section(o.a + 60)
+    for (let a = o.a + 60; a < o.a + o.L - 60; a += 7) section(a).forEach((y, i) => expect(y).toBeCloseTo(first[i], 1))
+    expect(first[0]).toBeCloseTo(first[8], 1)
+    expect(first[0]).toBeGreaterThan(3)
+  })
+  const drop = (aim, secs) => {
+    const q = k.at(o.a + 60, o.v), p = createPlayer(c, q), out = []
+    const h = Math.atan2(k.dx, -k.dz) + aim
+    Object.assign(p, { human: true, x: q.x, z: q.z, y: heightAt(q.x, q.z, c), h, vx: Math.sin(h) * 14, vz: -Math.cos(h) * 14 })
+    for (let i = 0; i < secs * 60; i++) for (const e of stepPlayer(p, {}, c, 1 / 60)) out.push({ ...e, w: k.local(p.x, p.z).v - o.v, v: Math.hypot(p.vx, p.vz) })
+    return { p, out }
+  }
+  it('gives you air over the lip, and sets you back down on the same wall still moving', () => {
+    for (const aim of [0.9, -0.9]) {
+      const { out } = drop(aim, 5), land = out.find((e) => e.type === 'land')
+      expect(land.pipe).toBeGreaterThan(0.3)
+      expect(land.w * Math.sign(aim)).toBeGreaterThan(6)
+      expect(land.clean).toBe(true)
+      expect(land.v).toBeGreaterThan(6)
+    }
+  })
+  it('keeps you in it, wall to wall, without running away with you', () => {
+    const { p, out } = drop(0.9, 20)
+    expect(out.some((e) => e.type === 'tree' || e.type === 'fall')).toBe(false)
+    expect(pipeAt(p.x, p.z, c)).toBeTruthy()
+    expect(Math.hypot(p.vx, p.vz)).toBeLessThan(24)
+  })
+  it('the coarse mountain under it is let down, and only there', () => {
+    const q = k.at(o.a + 100, o.v + 8), far = k.at(o.a + 100, o.v + 300)
+    expect(parkDig(q.x, q.z, c, 1.8)).toBeGreaterThan(0)
+    expect(parkDig(far.x, far.z, c, 1.8)).toBe(0)
+  })
+})
+
+describe('music', () => {
+  it('every track has a title, a maker and a free licence, and is either in the game or on archive.org', () => {
+    for (const s of STATIONS) for (const t of s.tracks) {
+      expect(t.title && t.artist).toBeTruthy()
+      expect(t.licence).toMatch(/^CC(0| BY \d\.0)$/)
+      if (s.stream) expect(t.url).toMatch(/^https:\/\/archive\.org\/download\//)
+      else expect(existsSync(`public/music/${t.file}.mp3`)).toBe(true)
+    }
+    expect(STATIONS[0].stream).toBeFalsy() // nothing off the internet unless you pick it
+    expect(DEFAULTS.music).toBe(STATIONS[0].id)
+    expect(STATION_OPTIONS.map(([id]) => id)).toContain('off')
+  })
+  it('plays every track before any comes round again, and never one twice in a row', () => {
+    let last = -1
+    for (let i = 0; i < 50; i++) {
+      const a = shuffle(6, last)
+      expect([...a].sort()).toEqual([0, 1, 2, 3, 4, 5])
+      expect(a[0]).not.toBe(last)
+      last = a[5]
+    }
   })
 })

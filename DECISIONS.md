@@ -304,3 +304,13 @@ old synthesis as the fallback until they load. `scripts/make-sounds.py` cuts the
 in the repo. True Storms was used for ideas only; none of its files, sounds or art.
 **Alternatives:** Better synthesis alone (thunder and wind never sound real); streaming the sounds (would not work offline).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Park snow as its own mesh, a pipe you ride on the wall, and music
+**Decision:** Jumps, ramps and the pipe are drawn as fine meshes along the park (`parksnow.js`); the 1.25 m terrain squares
+are let down under them (`parkDig`). In the pipe the physics works on the unrolled wall (`ridePipe`), and an air is given just
+enough drift to come back down on the same wall. A little pump on the way up and extra drag keep speeds rideable; both are
+tuned, not measured. Rails and boxes are swept profiles, still merged per 90 m.
+Music: ten CC0 rock tracks ship with the game (10 MB, fetched one at a time as they play). Other stations stream CC0 and CC BY
+albums from archive.org, which is contacted only once one is picked.
+**Alternatives:** A finer terrain grid everywhere (too heavy); SomaFM (asks people not to link its streams directly).
+**Decided by:** Owner request, approach by Claude.

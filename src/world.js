@@ -15,12 +15,24 @@ import { Parties } from './partymodel.js'
 import { riverAt, lowAt } from './water.js'
 import { FORM_H, KIT_H, YOUNG, YOUNG_H } from './trees.js'
 import { surfaceAt } from './snow.js'
-import { parksOf, schoolPark, SCHOOL } from './park.js'
+import { parksOf, schoolPark, SCHOOL, parkDig, combAt } from './park.js'
+import { buildParkSnow } from './parksnow.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
 import { featurePropsInRect, icefallSize, icefallLook, caveSize, CAVE, fromFeature, turnOf, lakeRadius, SHORE } from './features.js'
 
+// What a groomer leaves: fine ridges down the hill, the way vSurf.w says, and a low seam where one pass meets the next.
+const CORDUROY = /* glsl */ `
+  vec2 corduroy(vec2 q, float nf){
+    float an = (clamp(vSurf.w, 0.5, 1.0) - 0.5) * 6.28318;
+    vec2 d = vec2(cos(an), sin(an));
+    float s = dot(q, d), far = fwidth(s);
+    float ridge = cos(s * 70.0) * 0.5 * nf * (1.0 - smoothstep(0.02, 0.06, far));
+    float m = fract(s / 5.2) - 0.5;
+    float seam = -m * exp(-m * m * 900.0) * 9.0 * (1.0 - smoothstep(0.1, 0.5, far));
+    return d * (ridge + seam);
+  }`
 const CHUNK = 40
 const SEGS = 32
 const FAR_SEGS = 20 // chunks past NEAR_RING are coarse: at that distance only the outline matters
@@ -46,7 +58,7 @@ export function snowMaterial(shared) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; attribute vec4 aSurf; varying vec4 vSurf;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz; vSurf = aSurf;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; uniform float uTime; uniform vec2 uDrift; uniform vec2 uBlow; uniform float uClouds; uniform sampler2D uSnowN; uniform sampler2D uDriftN; float snowM; float iceM; float rockH;' + NOISE_GLSL + ROCK_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vSurf; uniform float uSparkle; uniform float uTime; uniform vec2 uDrift; uniform vec2 uBlow; uniform float uClouds; uniform sampler2D uSnowN; uniform sampler2D uDriftN; float snowM; float iceM; float rockH;' + NOISE_GLSL + ROCK_GLSL + CORDUROY)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         snowM = smoothstep(0.42, 0.72, min(diffuseColor.r, diffuseColor.g));
         iceM = smoothstep(0.16, 0.3, diffuseColor.b - diffuseColor.r) * snowM;
@@ -73,7 +85,7 @@ export function snowMaterial(shared) {
           // phones: the two patterns you notice most, at a third of the noise lookups
           vec2 g = wNoiseD(q * 1.3).yz * (0.09 + 0.1 * vSurf.x + 0.12 * vSurf.z)
                  + wNoiseD(vec2(q.x * 0.8 + q.y * 0.45, q.y * 3.0 - q.x * 1.1)).yz * (0.05 + 0.2 * vSurf.y);
-          g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), max(vSurf.w, 0.0));
+          g = mix(g, corduroy(q, nf), smoothstep(0.2, 0.48, vSurf.w));
           g *= snowM;
           #else
           vec2 g = wNoiseD(vec2(q.x * 0.55 + q.y * 0.25, q.y * 2.2 - q.x * 0.5)).yz * 0.05
@@ -86,7 +98,7 @@ export function snowMaterial(shared) {
           // and the skin of real snow, photographed: crystals and settled lumps close to, drifts across the slope
           g += ((texture2D(uSnowN, q * 0.31).xy - 0.5) * 0.9 + (texture2D(uSnowN, q * 1.7 + 0.37).xy - 0.5) * 0.45) * nf * (0.45 + 0.55 * vSurf.x);
           g += (texture2D(uDriftN, q * 0.043).xy - 0.5) * (0.5 + 0.5 * vSurf.y);
-          g = mix(g, vec2(cos(q.x * 70.0) * 0.5 * nf, 0.0), max(vSurf.w, 0.0));
+          g = mix(g, corduroy(q, nf), smoothstep(0.2, 0.48, vSurf.w));
           g *= snowM; // these are the skin of snow; rock has its own
           #endif
           normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz * (0.35 + 0.65 * nf));
@@ -391,7 +403,7 @@ export class World {
       disposePark(g)
     }
     for (let k = at - 1; k <= at + 1; k++) if (!this.park.children.some((g) => g.userData.k === k)) {
-      const g = buildParkMeshes(schoolPark(k), (x, z) => heightAt(x, z, this.cfg))
+      const g = this.standPark(schoolPark(k))
       g.userData.k = k
       this.park.add(g)
     }
@@ -402,7 +414,12 @@ export class World {
       this.park.remove(g)
       disposePark(g)
     }
-    for (const p of parksOf(cfg)) this.park.add(buildParkMeshes(p, (x, z) => heightAt(x, z, cfg)))
+    for (const p of parksOf(cfg)) this.park.add(this.standPark(p))
+  }
+  standPark(p) {
+    const on = (x, z) => heightAt(x, z, this.cfg), g = buildParkMeshes(p, on)
+    g.add(buildParkSnow(p, this.cfg, this.mat, on))
+    return g
   }
 
   disposeChunk(c) {
@@ -443,12 +460,12 @@ export class World {
         const z = cz * CHUNK + (jj / segs) * CHUNK
         const o = (jj + 1) * G + kk + 1, y = hs[o], gx = (hs[o + 1] - hs[o - 1]) / (2 * step), gz = (hs[o + G] - hs[o - G]) / (2 * step)
         const il = 1 / Math.hypot(gx, 1, gz)
-        pos.set([x, (rim ? y - rimDrop : y) - drop, z], i)
+        pos.set([x, (rim ? y - rimDrop : y) - drop - (far ? 0 : parkDig(x, z, cfg, step * 1.45) * (step > 1.5 ? 1.9 : 1)), z], i)
                 nor.set([-gx * il, il, -gz * il], i)
         const steep = bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg))
         c.copy(snow)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
-        surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 1 : sf.water ? 0 : -Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26)) * 0.9)], (i / 3) * 4)
+        surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 0.5 + 0.499 * combAt(x, z, cfg) : sf.water ? 0 : -Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26)) * 0.9)], (i / 3) * 4)
         const stripe = 1
         if (sf.hard > 0.62) c.lerp(ice, Math.min(1, (sf.hard - 0.6) / 0.3) * 0.6)
         if (sf.crust > 0.15) c.lerp(crustC, Math.min(1, sf.crust) * 0.45)

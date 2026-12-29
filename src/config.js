@@ -1,3 +1,4 @@
+import { STATION_OPTIONS } from './music.js'
 // All tweakable game settings live here. The settings panel (press O) is generated from SCHEMA.
 export const DEFAULTS = {
   seed: 7,
@@ -35,6 +36,8 @@ export const DEFAULTS = {
   party: 1,
   volume: 0.5,
   stormVolume: 1,
+  music: 'rock',
+  musicVolume: 0.4,
   quality: 'high',
   viewDist: 1,
   touch: 'auto',
@@ -99,6 +102,8 @@ export const SCHEMA = [
   { key: 'snowfall', label: 'Snowfall', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'party', label: 'Parties outside the lodges (0 off)', type: 'range', min: 0, max: 1, step: 1, restart: true },
   { key: 'volume', label: 'Volume', type: 'range', min: 0, max: 1, step: 0.05 },
+  { key: 'music', label: 'Music', type: 'select', options: STATION_OPTIONS },
+  { key: 'musicVolume', label: 'Music loudness', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'stormVolume', label: 'Storm loudness', type: 'range', min: 0, max: 1.5, step: 0.05 },
   { key: 'rumble', label: 'Gamepad rumble', type: 'range', min: 0, max: 1, step: 0.05 },
 ]

@@ -38,18 +38,18 @@ const SIZE = [ // take-off length, height, table length, half width
 ]
 // Jumps as park crews build them: a transition of one even radius with the last bit cut straight, the lip standing a
 // little over a flat deck, a rounded knuckle, then a long landing at about 35 degrees that is dug in below the hill, and a
-// run-out that brings you back up to it. Small, medium, large, extra large: 23, 36, 50 and 66 feet from lip to knuckle.
+// run-out that brings you back up to it. Small, medium, large, extra large: 23, 36, 50 and 60 feet from lip to knuckle.
 // L take-off, H lip, T deck, W half width, over: lip above the deck, F length of the landing
 export const KICK = [
-  { L: 7, H: 2.1, T: 7, W: 3, over: 0.25, F: 11 }, { L: 9, H: 3.4, T: 11, W: 3.8, over: 0.45, F: 16 }, { L: 11, H: 4.5, T: 15, W: 4.6, over: 0.7, F: 21 }, { L: 13, H: 5.5, T: 20, W: 5.4, over: 0.9, F: 26 },
+  { L: 7, H: 2.1, T: 7, W: 3, over: 0.25, F: 11 }, { L: 9, H: 3.4, T: 11, W: 3.8, over: 0.45, F: 16 }, { L: 11, H: 4.5, T: 15, W: 4.6, over: 0.7, F: 21 }, { L: 13, H: 5.7, T: 18, W: 5.4, over: 0.9, F: 26 },
 ]
-const OUT = 1.1 // run-out, in lengths of the landing
+const OUT = 1.5 // run-out, in lengths of the landing
 const LAND = 0.7 // tangent of a landing, about 35 degrees: that and the hill's own pitch say how deep it is dug
 // even pitch with both ends rounded off, 0 to 1
 const eased = (t, r = 0.16) => { t = clamp(t, 0, 1); return t < r ? (t * t) / (2 * r * (1 - r)) : t > 1 - r ? 1 - ((1 - t) * (1 - t)) / (2 * r * (1 - r)) : (t - r / 2) / (1 - r) }
 export function kickHeight(u, w, { L, H, T, W, over, F }, pitch) {
   if (u <= L) return takeoff(u, L, H) * across(W, w)
-  const deck = H - over, k = L + T, dig = Math.max(0.2, clamp(LAND - pitch, 0.2, 0.42) * F * 0.84 - deck), wide = W + 2
+  const deck = H - over, k = L + T, dig = Math.max(0.2, Math.min(clamp(LAND - pitch, 0.2, 0.42) * F * 0.84 - deck, pitch * 0.4 * F * OUT)), wide = W + 2
   const side = u < k ? across(W + 1.4 * smooth(L, L + 4, u), w) : smooth(wide + 3, wide - 1, Math.abs(w))
   return side * (u < k ? deck : u < k + F ? deck - (deck + dig) * eased((u - k) / F) : -dig * (1 - smooth(k + F, k + F * (1 + OUT), u)))
 }
@@ -272,7 +272,7 @@ function groomed(H, { x0, z0, dx, dz, L, hw }, real) {
   const n = Math.floor((L + 2 * PAD) / STEP) + 1
   // never flatter than the features need, and no steeper than a park should be unless the whole hill is; it heads for where
   // the hill will be a little further on, so that the two never drift far apart
-  const lo = real ? 0.22 : 0.16, hi = !real ? 0.42 : clamp(((mean(0) - mean(n - 1)) / ((n - 1) * STEP)) * 1.15, 0.42, 0.62), look = real ? 40 : 8
+  const lo = real ? 0.22 : 0.25, hi = !real ? 0.42 : clamp(((mean(0) - mean(n - 1)) / ((n - 1) * STEP)) * 1.15, 0.42, 0.62), look = real ? 40 : 30
   let y = mean(0), pitch = clamp((y - mean(6)) / (6 * STEP), lo, hi)
   for (let i = 0; i < n; i++) {
     g.push(y)
@@ -386,7 +386,7 @@ function makePark(def, c, dem) {
         // big ones need the hill to be steep enough to reach the landing: on the flats it is rails instead
         const pitch = Math.min((p.ground(a - 14) - p.ground(a + 10)) / 24, (p.ground(a) - p.ground(a + 24)) / 24)
         if (pitch < 0.15) return false
-        big = Math.min(big, pitch < 0.2 ? 0 : pitch < 0.25 ? 1 : pitch < 0.3 ? 2 : 3)
+        big = Math.min(big, pitch < 0.2 ? 0 : pitch < 0.3 ? 1 : pitch < 0.37 ? 2 : 3)
         while (big > 0 && a + sizeOf('kicker', big) > end) big--
         if (a + sizeOf('kicker', big) > end) return false
         if (def.pipe && wide && !p.halfpipe) { // the pipe runs down beside the jumps

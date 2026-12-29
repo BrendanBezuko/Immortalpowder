@@ -28,7 +28,8 @@ import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './places.js'
 import { fallLine, steepFor, RunWatch, RUN_WORD } from './resort.js'
-import { parksOf, parkTop, parkOutline } from './park.js'
+import { parksOf, parkTop, parkOutline, pipeAt } from './park.js'
+import { Music, STATION_OPTIONS } from './music.js'
 import { boardTexture } from './gear.js'
 import { boardGeo } from './models.js'
 import { makeFirstPersonRig, makeHollowGeometry, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
@@ -184,6 +185,7 @@ let nextMilestone = 500
 const keys = new Set()
 let jumpPressed = false
 let walkPressed = false
+const lean3 = { at: 0, dx: 0, dz: -1 }, bankAxis = new THREE.Vector3() // leaned over on the wall of a halfpipe
 let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0, boardEdge = 0, walkAmt = 0, stance = 1
 
 // Crisp shadows over a wide area are a big share of the cost, so each graphics level sets its own.
@@ -207,6 +209,15 @@ function applyTouch() {
 // Upright phones are narrow: open the view up so you can still see where you are turning.
 const baseFov = () => Math.min(115, cfg.fov + (innerWidth < innerHeight ? 14 : 0))
 
+// what is playing, named at the top for a few seconds as each track starts (its makers ask for that, and it is good to know)
+let songTimer = 0
+const songSays = (title, by) => {
+  $('song').replaceChildren(Object.assign(document.createElement('b'), { textContent: title }), document.createTextNode(by))
+  $('song').className = 'show'
+  clearTimeout(songTimer)
+  songTimer = setTimeout(() => ($('song').className = ''), 6000)
+}
+const music = new Music({ onTrack: (t) => songSays('♪ ' + t.title, `${t.artist} · ${t.licence}`), onFail: (st) => songSays('Music stopped', st?.stream ? 'Cannot reach the stream. K: another station' : 'The track would not load') })
 function applyLive() {
   applyTouch()
   setShadows(qualityOf(cfg.quality))
@@ -217,6 +228,8 @@ function applyLive() {
   board.userData.deck.geometry = boardGeo(cfg.boardShape)
   accentMat.color.set(cfg.boardAccent)
   sound.setVolume(cfg.volume)
+  music.set({ volume: cfg.musicVolume * Math.min(1, cfg.volume * 2) })
+  if (music.el) music.start(cfg.music)
   weather.pace = cfg.weatherPace
   setTileCache(cfg.mapCache > 0)
   $('mini').hidden = !(cfg.minimap > 0)
@@ -435,7 +448,7 @@ let trickTimer, chatTimer
 let ridden = 0
 let flashUntil = 0
 function hud() {
-  const kmh = Math.hypot(player.vx, player.vz) * 3.6
+  const kmh = (player.wallV ?? Math.hypot(player.vx, player.vz)) * 3.6
   el.speed.textContent = Math.round(kmh)
   el.speed.style.color = speedInk(kmh)
   el.dist.textContent = Math.round(Math.hypot(player.x - origin.x, player.z - origin.z))
@@ -616,7 +629,7 @@ function handle(ev) {
       setTimeout(() => say(crew.shout('oops')), 500)
     } else if (r.good) {
       bank(r.points)
-      flash(`${r.name}  +${r.points}`)
+      flash(`${r.name}${ev.pipe > 0.8 ? ` · ${Math.round(ev.pipe * 3.28)} ft out of the pipe` : ''}  +${r.points}`)
       sound.thump(Math.min(2, ev.impact / 12))
       sound.land(Math.min(1, ev.impact / 16))
       rumble(0.45, 140, cfg.rumble)
@@ -676,8 +689,19 @@ addEventListener('keydown', (e) => {
     if (state !== 'playing') jumpPressed = false
     return
   }
+  if (e.code === 'KeyJ' && !e.repeat) return void music.next()
+  if (e.code === 'KeyK' && !e.repeat) {
+    const at = STATION_OPTIONS.findIndex(([id]) => id === cfg.music), [id, name] = STATION_OPTIONS[(at + 1) % STATION_OPTIONS.length]
+    cfg.music = id
+    saveConfig(cfg)
+    songSays(name, 'K: next station')
+    music.start(id)
+    quick.refresh()
+    return
+  }
   if (e.code === 'KeyM') {
     const muted = sound.toggleMute()
+    music.set({ muted })
     el.mute.hidden = !muted
     flash(muted ? 'Muted' : 'Sound on')
     return
@@ -850,6 +874,7 @@ fullBtn.addEventListener('click', () => {
 })
 // A phone call or app switch should not cost you the run.
 document.addEventListener('visibilitychange', () => {
+  music.hold(document.hidden)
   if (document.hidden && touchOn && state === 'playing') state = 'paused'
 })
 // Phones only let sound start inside a tap, and a mountain download can outlast the tap that began it.
@@ -860,6 +885,7 @@ addEventListener('pointerup', () => {
 function startGame() {
   sound.start()
   sound.setVolume(cfg.volume)
+  music.start(cfg.music)
   $('menu').hidden = true
   $('hud').hidden = false
   state = 'playing'
@@ -958,7 +984,7 @@ mountainSel.addEventListener('change', () => {
     refreshMenu()
   } else if (v !== 'custom') openMap(PRESETS[Number(v)])
 })
-const quick = buildQuick($('quick'), ['conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
+const quick = buildQuick($('quick'), ['music', 'conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
   if (key === 'timeOfDay') hour = cfg.timeOfDay
   if (key === 'weatherMode') weather.setMode(cfg.weatherMode)
   if (restart) newRun()
@@ -1137,7 +1163,7 @@ function frame(now) {
   wx.fogFar *= thick
   fresh = Math.min(1, Math.max(0, fresh + (wx.snow * 0.014 - 0.0015) * (state === 'playing' ? dt : 0)))
   cfg.fresh = fresh
-  sound.update(Math.hypot(p.vx, p.vz), p.skid, p.grounded, blow, p.surf ? p.surf.hard : 0.3, p.scrape)
+  sound.update(p.wallV ?? Math.hypot(p.vx, p.vz), p.skid, p.grounded, blow, p.surf ? p.surf.hard : 0.3, p.scrape)
   if ((around.wait -= dt) < 0) around = { wait: 0.4, cave: p.y - heightAt(p.x, p.z, cfg) < 6 ? inCave(p.x, p.z, cfg) : 0, trees: Math.min(1, treesInRect(p.x - 16, p.z - 16, p.x + 16, p.z + 16, cfg).length / 9) }
   sound.storm({ dt, blow, wind: wx.wind, snow: wx.snow, pelt: wx.pelt, drift: wx.drift, side: -toRight(Math.cos(windDir), Math.sin(windDir)), inside: around.cave, trees: around.trees, front: wx.front, speed: Math.hypot(p.vx, p.vz), loud: cfg.stormVolume * (state === 'playing' ? 1 : 0.4) })
   if (p.walking && p.grounded && state === 'playing') { if ((strode += Math.hypot(p.vx, p.vz) * dt) > 0.7) { strode = 0; sound.step() } }
@@ -1147,6 +1173,7 @@ function frame(now) {
   const beat = (wxTime * BPM) / 60
   partyNear = cfg.party > 0 ? nearestParty(cfg.resort?.parties, p.x, p.z, 170) : null
   const close = partyNear && state === 'playing' ? Math.max(0, 1 - Math.max(0, partyNear.far - 5) / (partyNear.p.kind === 'lodge' ? 165 : 70)) : 0
+  music.set({ duck: 1 - 0.9 * (partyNear?.p.kind === 'hut' ? 0 : close) }) // the DJ has the floor
   sound.party(partyNear?.p.kind === 'hut' ? 0 : close, beat, BPM, close > 0.8 ? close : 0)
   if (close > 0.85 && wxTime > partySaid) {
     partySaid = wxTime + 25
@@ -1245,8 +1272,24 @@ function frame(now) {
   } else {
     targetPitch = Math.atan2(p.vy, Math.hypot(p.vx, p.vz)) * 0.6 - 0.1
   }
+  // On the wall of a halfpipe you stand out from the snow, not up from the map: you and your view lean over with it, and
+  // stay leaned in the air until you are back on the same wall.
+  const P = cfg.park && !p.walking ? pipeAt(p.x, p.z, cfg) : null, inAir = p.pipeAir
+  const wallT = inAir ? inAir.side * 1.0 : P && p.grounded ? Math.atan(P.k) : P ? lean3.at * 0.98 : 0
+  lean3.at += (wallT - lean3.at) * Math.min(1, (inAir ? 3 : 14) * dt)
+  if (P || inAir) [lean3.dx, lean3.dz] = [(P || inAir.P).p.dx, (P || inAir.P).p.dz]
+  const banked = lean3.at * (calmEyes.matches ? 0.35 : 0.78), out = Math.abs(lean3.at) > 0.01
+  let yawTo = p.h
+  if (out) {
+    // the way you head on the wall itself: the map shows it foreshortened
+    const a = fx * lean3.dx + fz * lean3.dz, w = (-fx * lean3.dz + fz * lean3.dx) / Math.max(0.12, Math.cos(lean3.at))
+    yawTo = Math.atan2(lean3.dx * a - lean3.dz * w, -(lean3.dz * a + lean3.dx * w))
+    if (P && p.grounded) targetPitch = Math.atan(P.up * a / Math.hypot(a, w)) - 0.14
+    else if (inAir) targetPitch = -0.32
+  }
+  const bankYaw = Math.atan2(Math.sin(yawTo - p.h), Math.cos(yawTo - p.h))
   pitch += (targetPitch - pitch) * Math.min(1, 5 * dt)
-  const speedNow = Math.hypot(p.vx, p.vz)
+  const speedNow = p.wallV ?? Math.hypot(p.vx, p.vz)
   const fovT = baseFov() + Math.min(1, speedNow / 30) * 18 * cfg.fovKick
   if (Math.abs(camera.fov - fovT) > 0.05) {
     camera.fov += (fovT - camera.fov) * Math.min(1, 4 * dt)
@@ -1283,10 +1326,19 @@ function frame(now) {
   camera.position.set(p.x, (footY ?? p.y) + EYE - dip + Math.sin(t * 40) * 0.004 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07,
-    -(p.h + neck) + Math.PI * lookBack,
+    -(p.h + bankYaw + neck) + Math.PI * lookBack,
     roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + p.bal * 0.1 + buffet * (Math.sin(t * 2.3) * 0.022 + Math.sin(t * 7.1 + 1) * 0.009 + Math.sin(t * 17.3) * 0.003),
     'YXZ'
   )
+  if (out) { // lean about the line of the pipe, and stand out from its wall
+    bankAxis.set(lean3.dx, 0, lean3.dz)
+    camera.quaternion.premultiply(corkQ.setFromAxisAngle(bankAxis, -banked))
+    tmpV.set(0, 1, 0).applyAxisAngle(bankAxis, -banked)
+    const tall = camera.position.y - (footY ?? p.y)
+    camera.position.x += tmpV.x * tall
+    camera.position.z += tmpV.z * tall
+    camera.position.y += (tmpV.y - 1) * tall
+  }
   const corkA = p.cork + p.corkOff
   if (corkA) {
     // round an axis tipped 50 degrees off vertical, along the line of travel and a little across it
@@ -1300,7 +1352,7 @@ function frame(now) {
     const ahead = heightAt(cx + fx * 1.2, cz + fz * 1.2, cfg) + 0.4
     // a steep bank or a crouch brings the slope beside you close too: keep half a metre off it all round
     const beside = Math.max(heightAt(cx + fz * 0.6, cz - fx * 0.6, cfg), heightAt(cx - fz * 0.6, cz + fx * 0.6, cfg), heightAt(cx - fx * 0.6, cz - fz * 0.6, cfg)) + 0.25
-    camera.position.y = Math.max(camera.position.y, heightAt(cx, cz, cfg) + 0.6, Math.min(Math.max(ahead, beside), camera.position.y + 0.5))
+    if (!out) camera.position.y = Math.max(camera.position.y, heightAt(cx, cz, cfg) + 0.6, Math.min(Math.max(ahead, beside), camera.position.y + 0.5))
   }
   boardFlex.uFlex.value = Math.max(-0.6, Math.min(1.4, p.flex))
   const pressed = p.press * (p.switch ? -1 : 1) // by the board's own nose and tail

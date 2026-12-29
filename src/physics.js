@@ -137,18 +137,17 @@ function unroll(p, { p: k }, by) {
 const wallGrad = ({ p: k, k: s, c, up }) => ({ gx: k.dx * up - (k.dz * s) / c, gz: k.dz * up + (k.dx * s) / c })
 const PUMP = 0.62 // you push through the transitions as every pipe rider does: a wall costs you less than it gives back
 const PIPE_DRAG = 2.1 // and the firm snow, and all that edge, hold you to a speed you can ride
-const LIP_OUT = 1.8 // m/s up the wall at the lip: any slower and you roll out on to the deck
 // Moves you along the snow of the pipe, or off its lip. False when an ordinary move will do.
 function ridePipe(p, P, pop, cfg, dt, events) {
   const { dx, dz } = P.p, va = p.vx * dx + p.vz * dz, vw = -p.vx * dz + p.vz * dx, side = Math.sign(vw), up = Math.abs(vw) * P.c
-  const rising = side === Math.sign(P.w) && P.e > 0.6
+  const rising = side === Math.sign(P.w) && P.e > 0.3
   if (pop > 0) {
-    // let go near the lip and the pop goes into the air you get; lower down it is only a hop off the wall
-    if (rising && up > LIP_OUT && (P.lip - Math.abs(P.w)) * P.c < up * 0.4) { p.lipPop = pop; p.lipT = 0.45 }
+    // on your way up to the lip, and fast enough to get there, the pop goes into the air you get; otherwise it is only a hop
+    if (rising && Math.abs(P.k) > 0.3 && up * up > 2 * PUMP * cfg.gravity * (P.deck - p.y)) { p.lipPop = pop; p.lipT = 1.2 }
     else {
       p.grounded = false
       p.vy = vw * P.k + va * P.up + pop / P.c
-      const off = (-pop * P.k) / P.c
+      const off = (-pop * P.k) / P.c - (rising ? vw * 0.7 : 0)
       p.vx += -dz * off
       p.vz += dx * off
       p.y += 0.03
@@ -160,7 +159,7 @@ function ridePipe(p, P, pop, cfg, dt, events) {
   }
   p.lipT = Math.max(0, (p.lipT || 0) - dt)
   const x = p.x + p.vx * dt, z = p.z + p.vz * dt, w = P.w + vw * dt
-  if (Math.abs(w) >= P.lip - 0.03 && rising && up > LIP_OUT) {
+  if (Math.abs(w) >= P.lip - 0.03 && rising) {
     // out of the pipe: nearly straight up, and just enough back towards the middle to come down on the same wall
     const lip = side * (P.lip - 0.04), on = P.p.at(P.u + P.o.a + va * dt, P.o.v + lip)
     const vy = (up * Math.abs(P.k)) / P.c + (p.lipT > 0 ? p.lipPop : 0), left = (2 * vy) / cfg.gravity
@@ -177,7 +176,7 @@ function ridePipe(p, P, pop, cfg, dt, events) {
     p.lipT = 0
     const lipAt = (px, pz) => P.p.ground(P.p.local(px, pz).a), down = -side * Math.max(0.3, vy / 6)
     launch(p, events, popped)
-    p.pipeAir = { side, left, lip: lipAt, high: 0, to: Math.atan2(dx * va - dz * down, -(dz * va + dx * down)) }
+    p.pipeAir = { P, side, left, lip: lipAt, high: 0, to: Math.atan2(dx * va - dz * down, -(dz * va + dx * down)) }
     p.flipHeld = !popped
     startThrow(p, cfg, popped ? p.lipPop : undefined, events)
     return true
@@ -336,8 +335,10 @@ export function stepPlayer(p, input, cfg, dt) {
       p.vx -= (P.p.dx * down - P.p.dz * over) * dt
       p.vz -= (P.p.dz * down + P.p.dx * over) * dt
     } else {
-      p.vx -= gx * k * dt
-      p.vz -= gz * k * dt
+      // up a take-off you stand up into it, and keep more of your speed than a sack of flour would
+      const ease = sf.groomed && cfg.park && p.vx * gx + p.vz * gz > 0 && inPark(p.x, p.z, cfg) ? 0.65 : 1
+      p.vx -= gx * k * ease * dt
+      p.vz -= gz * k * ease * dt
     }
 
     const fx = Math.sin(p.h), fz = -Math.cos(p.h), rx = Math.cos(p.h), rz = Math.sin(p.h)
