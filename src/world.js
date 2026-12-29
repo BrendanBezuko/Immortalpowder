@@ -6,7 +6,8 @@ import { makeTree, makeRockGeometry } from './models.js'
 import { makeCaveRock, makeCaveIce } from './cavemodel.js'
 import { makeFallIce, makeFallRock, FALL_H } from './icefall.js'
 import { ROCK_GLSL, NOISE_GLSL } from './rock.js'
-import { addRock } from './rocktex.js'
+import { addRock, addShore } from './rocktex.js'
+import { GNARL_GLSL } from './gnarl.js'
 import { loadForest } from './forest.js'
 import { Water } from './watermesh.js'
 import { Lifts } from './liftmodels.js'
@@ -195,19 +196,20 @@ function pondMaterial(shared) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0, transparent: true })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
+    addShore(sh)
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vPond;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz; float pR = length(instanceMatrix[0].xyz); vPond = vec4(position.xz * pR, pR, instanceColor.r);')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz; float pR = length(instanceMatrix[0].xyz); vPond = vec3(position.xz * pR, pR);')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec4 vPond; uniform float uTime;' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond; uniform float uTime;' + NOISE_GLSL + GNARL_GLSL)
       .replace('#include <color_fragment>', /* glsl */ `
-        float pa = atan(vPond.y, vPond.x); // the same shoreline as lakeCove in features.js
-        float pIn = vPond.z - length(vPond.xy) - (1.5 + 0.95 * sin(3.0 * pa + vPond.w * 6.0) + 0.55 * sin(5.0 * pa + vPond.w * 11.0));
+        float pIn = vPond.z - length(vPond.xy) - lakeEdge(vWPos.xz, vPond.z - 2.0); // 2.0: SHORE
         if (pIn < -0.6) discard; // under the bank by then
         float pDeep = smoothstep(0.0, 6.0, pIn);
         diffuseColor.rgb = mix(vec3(0.10, 0.27, 0.28), vec3(0.012, 0.055, 0.085), pDeep);
         diffuseColor.a = mix(0.35, 0.94, smoothstep(-0.4, 3.5, pIn));
-        float rim = smoothstep(1.1, 0.1, pIn + 0.9 * wNoiseD(vWPos.xz * 1.3).x); // a skin of ice along the bank
+        float grown = 3.2 * smoothstep(0.45, 0.75, wNoiseD(vWPos.xz * 0.16 + 5.0).x); // ice reaches out in the still corners and is missing elsewhere
+        float rim = smoothstep(0.25, -0.1, pIn - grown + 0.8 * gnarl(vWPos.xz * 1.7)) * step(0.05, grown);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.76, 0.82), rim * 0.8);
         diffuseColor.a = max(diffuseColor.a, rim * 0.85);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
@@ -322,7 +324,6 @@ export class World {
     this.fallRocks = [0, 1, 2].map((kind) => prop(makeFallRock(kind), this.rockMat)) // the broken face each one runs down
     this.ponds = prop(new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2), pondMaterial(this.shared))
     this.ponds.receiveShadow = true
-    for (let i = 0; i < 24; i++) this.ponds.setColorAt(i, new THREE.Color(0, 0, 0)) // its shader reads this, so it has to exist from the start
     this.caves = prop(makeCaveRock(CAVE.R, CAVE.L), this.rockMat)
     this.caveIce = prop(makeCaveIce(CAVE.R, CAVE.L), iceMaterial())
     this.mat = snowMaterial(this.shared)
@@ -591,7 +592,6 @@ export class World {
       if (f.type === 'lake') { // open water: dark, still and shining
         if (nPond >= 24) continue
         const R = lakeRadius(f, this.cfg) + SHORE
-        this.ponds.setColorAt(nPond, tint.setRGB(f.r1, 0, 0)) // tells the shader which shoreline this one has
         o.position.set(f.cx, heightAt(f.cx, f.cz, this.cfg) + 0.08, f.cz)
         o.scale.set(R, 1, R)
         o.updateMatrix()
@@ -632,7 +632,6 @@ export class World {
     this.fallRocks.forEach((m, i) => { m.count = nIce[i]; m.instanceMatrix.needsUpdate = true })
     this.caves.count = this.caveIce.count = nCave
     this.caveIce.instanceMatrix.needsUpdate = true
-    if (this.ponds.instanceColor) this.ponds.instanceColor.needsUpdate = true
     this.ponds.count = nPond
     this.ponds.instanceMatrix.needsUpdate = true
     this.caves.instanceMatrix.needsUpdate = true

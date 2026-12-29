@@ -2,6 +2,7 @@
 // lowest neighbour, and where enough of the mountain has come together there is a stream, further down a river. A generated
 // mountain has creeks winding down through its forests. Above the trees it is all under the snow.
 import { fbm, hash2, procBase } from './terrain.js'
+import { gnarl, streamEdge } from './gnarl.js'
 import { SHOULDER, EVERY, LONG, alpineAt } from './alpine.js'
 
 const smooth = (a, b, x) => {
@@ -210,6 +211,7 @@ export function riverAt(x, z, c) {
   }
   if (!best || best.w < 0.25) return null
   best.y = levelOf(best, c)
+  best.w += streamEdge(x, z, best.w) // its edge wanders in and out
   return best
 }
 // it lies in a bed of its own, a little below the ground
@@ -252,8 +254,8 @@ export function openWater(x, z, c) {
 // Beside open water the snow is melted back off the stones: 0..1, how bare the ground is at (x, z).
 export function shoreAt(x, z, c) {
   const r = riverAt(x, z, c)
-  if (!r || r.d > r.w + 3.2 || c.resort?.on(x, z) > 0.12) return 0
-  const reach = 0.5 + 2.2 * fbm(x * 0.23, z * 0.23, 76, 2) * (1 - 0.5 * bankAt(r, c))
+  if (!r || r.d > r.w + 4.8 || c.resort?.on(x, z) > 0.12) return 0
+  const reach = 0.12 + (3.6 * smooth(0.34, 0.68, fbm(x * 0.19, z * 0.19, 76, 2)) + 0.5 * (1 + gnarl(z * 2.1, x * 2.1))) * (1 - 0.5 * bankAt(r, c)) // snow right to the water here, a bar of stones there
   return smooth(r.w + reach, r.w + reach * 0.4, r.d) * (1 - iceAt(x, z, r, c))
 }
 
@@ -267,10 +269,17 @@ export function stuffAlong(a, b, c) {
   if (w < 0.45) return { rocks, logs }
   const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l
   const ix = Math.round(a.x * 8), iz = Math.round(a.z * 8), R = (k) => hash2(ix + k * 7, iz - k * 13, 811)
-  const gorge = gorgeAt(a.x, a.z, c), n = Math.round((2.2 + 2.6 * R(0) + 3 * gorge) * Math.min(1.6, l / 10))
+  const gorge = gorgeAt(a.x, a.z, c), n = Math.round((4 + 4.5 * R(0) + 3 * gorge) * Math.min(1.6, l / 10))
   for (let i = 0; i < n; i++) {
-    const t = R(i * 4 + 1), off = (R(i * 4 + 2) * 2 - 1) * (w + 1.7), luck = R(i * 4 + 3)
-    rocks.push({ x: a.x + dx * t - uz * off, z: a.z + dz * t + ux * off, s: (0.2 + 0.55 * luck * luck + 0.5 * luck ** 9) * (0.75 + 0.07 * Math.min(8, w)) * (1 + 0.5 * gorge), turn: R(i * 4 + 4) * 6.283, wet: Math.abs(off) < w })
+    const t = R(i * 4 + 1)
+    let off = (R(i * 4 + 2) * 2 - 1) * (w + 1.7)
+    const luck = R(i * 4 + 3)
+    if (i % 5 < 3) { // most lie along the edge, wherever that has wandered to
+      const side = Math.sign(off) || 1, slip = (R(i * 4 + 2) * 9.7) % 1
+      for (let k = 0; k < 3; k++) off = side * (w + streamEdge(a.x + dx * t - uz * off, a.z + dz * t + ux * off, w) - 0.35 + 0.8 * slip)
+    }
+    const x = a.x + dx * t - uz * off, z = a.z + dz * t + ux * off
+    rocks.push({ x, z, s: (0.2 + 0.55 * luck * luck + 0.5 * luck ** 9) * (0.75 + 0.07 * Math.min(8, w)) * (1 + 0.5 * gorge), turn: R(i * 4 + 4) * 6.283, wet: Math.abs(off) < w + streamEdge(x, z, w) })
   }
   if (R(90) < 0.13 + 0.1 * gorge) {
     const t = R(91), lie = (R(92) - 0.5) * 1.3, co = Math.cos(lie), si = Math.sin(lie)

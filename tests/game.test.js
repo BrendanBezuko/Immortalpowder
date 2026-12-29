@@ -1371,6 +1371,7 @@ describe('companions', () => {
 })
 
 import { alpineAt, massifIn, massifAt, massifAdd, inMassif, plastered } from '../src/alpine.js'
+import { gnarl, streamEdge } from '../src/gnarl.js'
 import { makeFallIce, makeFallRock, runWater, rockFace, FALL_H } from '../src/icefall.js'
 import { FIELD_R, featurePropsInRect, fromFeature, turnOf, caveSize, icefallLook, icefallIce, creekLen, pillowCountry, lakeOpen } from '../src/features.js'
 
@@ -2093,6 +2094,25 @@ describe('real runs, lifts and parks', () => {
       expect(makeFallRock(kind).attributes.position.count).toBeGreaterThan(10000)
     }
     expect(sums.size).toBe(3)
+  })
+  it('shores wander: no lake is round, no stream is even, and nothing grows in the water', () => {
+    const cc = { ...DEFAULTS, bumpiness: 1 }, lakes = featurePropsInRect(-3000, -6000, 3000, 0, cc).filter((f) => f.type === 'lake')
+    expect(lakes.length).toBeGreaterThan(3)
+    for (const f of lakes) {
+      const reach = []
+      for (let a = 0; a < 48; a++) { // how far out the water goes, all the way round
+        let r = 0
+        while (r < 40 && surfaceAt(f.cx + Math.cos(a / 48 * 6.2832) * (r + 0.25), f.cz + Math.sin(a / 48 * 6.2832) * (r + 0.25), 0, 0, cc).pond) r += 0.25
+        reach.push(r)
+      }
+      expect(Math.max(...reach) - Math.min(...reach)).toBeGreaterThan(2)
+      expect(Math.min(...reach)).toBeGreaterThan(1.5) // still a lake
+      for (const p of plantsInRect(f.cx - 30, f.cz - 30, f.cx + 30, f.cz + 30, cc)) expect(surfaceAt(p.x, p.z, 0, 0, cc).pond).toBeFalsy()
+    }
+    for (const w of [0.5, 2, 5]) for (let i = 0; i < 300; i++) expect(w + streamEdge(i * 1.7, i * 0.9, w)).toBeGreaterThan(w * 0.49) // never pinched shut
+    const edge = Array.from({ length: 200 }, (_, i) => streamEdge(i * 0.5, 40, 3))
+    expect(Math.max(...edge) - Math.min(...edge)).toBeGreaterThan(1)
+    expect(gnarl(12.3, -45.6)).toBeCloseTo(gnarl(12.3 + 64, -45.6 - 64), 6) // the map repeats without a seam
   })
   it('some lakes are open water: lean back with speed and you skim across, otherwise you are in, cold, and swim out to walk', () => {
     const cc = { ...DEFAULTS, features: 1, pillows: 0, treeDensity: 0, bumpiness: 0, cliffs: 0, park: 0, slope: 0.3, seed: 5 }

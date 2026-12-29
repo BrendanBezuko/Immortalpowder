@@ -107,7 +107,7 @@ export function heightAt(x, z, c, coarse = false) {
   let h = y + (featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))) * still
   if (river) h = cutBed(h, river, c, x, z)
   const lake = lakeAt(x, z, c)
-  if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.6, c) + lake.bank - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
+  if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.7, c) + lake.bank - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
   return parkHeight(h, x, z, c)
 }
 
@@ -249,6 +249,8 @@ export function plantsInRect(x0, z0, x1, z1, c) {
       const patch = smoothstep(0.42, 0.62, fbm(x * 0.03, z * 0.03, c.seed + 53, 2)), grass = 0.62 * meadow * patch + 0.3 * bank * Math.max(meadow, dense), bush = 0.05 * meadow + 0.04 * dense + 0.16 * bank * Math.max(meadow, dense, 0.3)
       // little trees coming up through the snow, thickest where the old ones let the light in
       const forest = c.dem ? smoothstep(1, 0.9, up) : 1 - alpineAt(x, z, c), young = Math.min(1, c.treeDensity * 3.3) * forest * (1 - 0.75 * meadow) * (0.035 + 0.14 * smoothstep(0.52, 0.7, fbm(x * 0.022 + 5, z * 0.022, c.seed + 61, 2)))
+      const lake = lakeAt(x, z, c)
+      if (lake && lake.d < lake.R + 3) continue // nothing grows out of a lake
       if (r > grass + bush + young || nearPark(x, z, c, 0) || c.resort?.on(x, z) > 0.2 || c.resort?.under?.(x, z)) continue
       const s = hash2(ix, iz, c.seed + 54)
       if (r > grass + bush) {

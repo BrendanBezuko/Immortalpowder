@@ -18,6 +18,7 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-29 — Owner wants natural edges to be gnarled, never uniform (streams, lakes). Shoreline wander lives in src/gnarl.js, shared by physics and shaders.
 - 2026-12-29 — Owner called the ledged-plate waterfalls 'boxy'; replaced with traced streams skinned as one body (src/icefall.js). Rock is now photo-textured. Lesson: check winding of generated meshes separately from add-on parts; look at every kind on screen before shipping.
 - 2026-12-29 — Owner: 'rock geometry' feedback means frozen waterfalls and high alpine rock, NOT boulders. Wants sharp, jagged, less uniform rock and ice that flows over it. Free online assets are welcome (CC0; record in docs/references.md). Menu should stay simple. Water tricks: butters and hops while skimming.
 - 2026-12-29 — Owner feedback on terrain: wants it to look like real mountains: chaotic frozen waterfalls fed by a creek, caves that vary, pillow fields and boulders BIG and dense, open and frozen lakes. Water: lean back to skim with jet-ski spray, else fall in, view frosts, swim/walk out (stories 118-122). Lakes exist only on the generated mountain so far.

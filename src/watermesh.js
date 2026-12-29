@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 import { riversNear, riverAt, levelOf, coverAt, stuffAlong } from './water.js'
 import { heightAt } from './terrain.js'
+import { featurePropsInRect, lakeRadius, SHORE } from './features.js'
+import { GNARL_GLSL, streamAmp, lakeEdge } from './gnarl.js'
 import { makeRockGeometry } from './models.js'
 import { ROCK_GLSL, NOISE_GLSL } from './rock.js'
-import { addRock } from './rocktex.js'
+import { addRock, addShore } from './rocktex.js'
 
 // The streams and rivers: a ribbon of clear water along each, with its stony bed, the light playing on it, the current
 // and the ice along its banks all drawn in the shader, and the stones and fallen trunks that lie in it. Nothing to download.
@@ -15,12 +17,13 @@ function waterMaterial(shared) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1, metalness: 0, transparent: true })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
+    addShore(sh)
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aFlow; attribute float aIce; varying vec4 vFlow; varying float vIce; varying vec3 vWp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow; vIce = aIce; vWp = (modelMatrix * vec4(position, 1.0)).xyz;')
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
-        varying vec4 vFlow; varying float vIce; varying vec3 vWp; uniform float uTime; float foamW; float iceW; vec2 wRip;
+        varying vec4 vFlow; varying float vIce; varying vec3 vWp; uniform float uTime; float foamW; float iceW; vec2 wRip;${GNARL_GLSL}
         float wH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         vec3 wN(vec2 p){ vec2 i = floor(p), f = fract(p), u = f*f*(3.0-2.0*f), du = 6.0*f*(1.0-f);
           float a = wH(i), b = wH(i+vec2(1,0)), c = wH(i+vec2(0,1)), d = wH(i+vec2(1,1));
@@ -42,12 +45,16 @@ function waterMaterial(shared) {
       // vFlow: metres downstream, metres across from the middle, half the width, how steeply it falls
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         float wDist = length(vViewPosition);
-        float side = abs(vFlow.y) / max(vFlow.z, 0.1), fall = clamp(vFlow.w * 1.2, 0.0, 1.0);
+        float hw = max(vFlow.z + streamEdge(vWp.xz, vFlow.z), 0.1), inside = hw - abs(vFlow.y); // where the edge has wandered to
+        if (inside < -0.25) discard;
+        float side = abs(vFlow.y) / hw, fall = clamp(vFlow.w * 1.2, 0.0, 1.0);
         float run = 1.3 + 4.5 * fall + 1.2 * (1.0 - side * side); // quicker down a drop and in the middle
         // ice: a sheet grown out from the banks where the water is under one, and a thin rim of it along every edge
-        float shelf = vFlow.z * (1.05 - 1.4 * vIce);
+        float shelf = hw * (1.05 - 1.4 * vIce);
         iceW = smoothstep(shelf - 1.5, shelf - 0.5, abs(vFlow.y) + (wN(vWp.xz * 1.1).x - 0.5) * 0.9) * smoothstep(0.0, 0.12, vIce);
-        iceW = max(iceW, 0.85 * smoothstep(0.82, 0.97, side + 0.16 * (wN(vec2(vFlow.x * 1.7, 3.0)).x - 0.5)));
+        // it has grown out in the slack corners and is missing where the current runs along the bank
+        float grown = min(1.3, 0.45 * hw) * smoothstep(0.42, 0.75, wN(vWp.xz * 0.33 + 5.0).x) * (1.0 - 0.7 * fall);
+        iceW = max(iceW, 0.85 * smoothstep(0.2, -0.05, inside - grown + 0.35 * gnarl(vWp.xz * 2.3)) * step(0.05, grown));
         // the ripples on it, which also bend what you see through it
         vec2 q = vec2(vFlow.y * 1.4, vFlow.x * 0.42 - uTime * (0.5 + 1.6 * fall));
         float nearW = 1.0 - smoothstep(30.0, 160.0, wDist);
@@ -79,7 +86,7 @@ function waterMaterial(shared) {
         bed += vec3(0.05, 0.065, 0.07) * smoothstep(0.5, 0.8, streak) * (1.0 - lod); // the skin of the current, catching the light
         diffuseColor.rgb = mix(mix(bed, vec3(0.8, 0.87, 0.91), foamW), mix(bed, iceC, 0.82), iceW);
         if (vIce > 0.0 && abs(vFlow.y) > shelf + 1.5) discard; // past its edge the sheet is snow, and the ground draws that
-        diffuseColor.a = smoothstep(1.0, 0.9, side);`)
+        diffuseColor.a = smoothstep(-0.2, 0.12, inside);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, 0.75, foamW), 0.32, iceW);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(-wRip.x, 0.0, -wRip.y, 0.0)).xyz);')
       .replace('#include <opaque_fragment>', /* glsl */ `
@@ -164,12 +171,12 @@ function ribbon(pts, c) {
   const n = pts.length, pos = new Float32Array(n * 9), flow = new Float32Array(n * 12), nor = new Float32Array(n * 9), ice = new Float32Array(n * 3), idx = []
   pts.forEach((p, i) => {
     const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1
-    const y = levelOf(p, c), fall = (levelOf(a, c) - levelOf(b, c)) / l, w = p.w * 1.06 + 0.15, il = 1 / Math.hypot(1, fall), cover = coverAt(p.x, p.z, c)
+    const y = levelOf(p, c), fall = (levelOf(a, c) - levelOf(b, c)) / l, w = p.w + streamAmp(p.w) + 0.3, il = 1 / Math.hypot(1, fall), cover = coverAt(p.x, p.z, c)
     for (let k = -1; k <= 1; k++) {
       const o = i * 3 + k + 1
       pos.set([p.x + (dz / l) * w * k, y, p.z - (dx / l) * w * k], o * 3)
       nor.set([(dx / l) * fall * il, il, (dz / l) * fall * il], o * 3)
-      flow.set([p.s, w * k, w, fall], o * 4)
+      flow.set([p.s, w * k, p.w, fall], o * 4)
       ice[o] = cover
     }
     if (i) for (let k = 0; k < 2; k++) { const o = (i - 1) * 3 + k; idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4) } // wound so that its face is the side you see from above
@@ -263,6 +270,25 @@ export class Water {
       }
     }
     o.rotation.order = 'XYZ'
+    // and round the open lakes: stones in clusters along the shore, some in the shallows
+    if (!c.school) for (const f of featurePropsInRect(px - STUFF, pz - STUFF, px + STUFF, pz + STUFF, c)) {
+      if (f.type !== 'lake') continue
+      const R = lakeRadius(f, c), y0 = heightAt(f.cx, f.cz, c) + 0.08, H = (k) => { const v = Math.sin(f.ix * 12.9 + f.iz * 78.2 + k * 37.7) * 43758.5453; return v - Math.floor(v) }
+      for (let k = 0; k < R * 7; k++) {
+        const g = Math.floor(k / 7), a = (H(g) + (H(k + 200) - 0.5) * 0.06) * 6.283, luck = H(k + 400)
+        let r = R
+        for (let q = 0; q < 4; q++) r = R + SHORE - lakeEdge(f.cx + Math.cos(a) * r, f.cz + Math.sin(a) * r, R)
+        r += (H(k + 600) - 0.6) * 1.8
+        const x = f.cx + Math.cos(a) * r, z = f.cz + Math.sin(a) * r, s = 0.16 + 0.35 * luck * luck + 0.45 * luck ** 8, pick = k % 4
+        if (n[pick] >= ROCKS) continue
+        o.position.set(x, heightAt(x, z, c) - 0.25 * s, z)
+        o.scale.set(s, s * (0.6 + 0.3 * H(k + 800)), s)
+        o.rotation.set(0, H(k + 900) * 6.283, 0)
+        o.updateMatrix()
+        this.stones[pick].setMatrixAt(n[pick], o.matrix)
+        this.stones[pick].setColorAt(n[pick]++, this.tint.setRGB((y0 - o.position.y) / o.scale.y, H(k + 950), s > 0.42 ? 1 : 0))
+      }
+    }
     this.stones.forEach((m, i) => {
       m.count = n[i]
       m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true

@@ -264,3 +264,10 @@ Caves (`src/cavemodel.js`) keep `caveRadius` as the shape the physics uses. Lake
 features.js and in the pond shader in world.js; change both together.
 **Alternatives:** A ready-made ice model (one shape repeated, no fit to the rock); more detail on the old sheets (still flat).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — One shoreline map for ground, physics and shaders
+**Decision:** `src/gnarl.js` holds a repeating 64 m map of edge wander. `riverAt` adds it to the width, `lakeAt` to the
+distance, and the water shaders read the same bytes as a texture, so the drawn edge is the edge you fall in at. It
+replaces `lakeCove` (two sine waves, written twice). Lakes are cut slightly deeper into the slope to make room.
+**Alternatives:** Noise computed separately in JS and GLSL (drifts apart at large coordinates); a finely cut water mesh (heavy).
+**Decided by:** Owner request ("way too uniform"), approach by Claude.

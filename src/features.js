@@ -8,6 +8,7 @@ import { pillowTops } from './pillows.js'
 import { nearPark } from './park.js'
 import { lieAt } from './relief.js'
 import { riverAt } from './water.js'
+import { lakeEdge } from './gnarl.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -207,10 +208,9 @@ export const fromFeature = (f, v, w) => ({ x: f.cx - w * f.fx - v * f.fz, z: f.c
 // how its model is turned to stand that way
 export const turnOf = (f) => Math.atan2(-f.fx, -f.fz)
 // A lake is level, so on a steep face a wide one would stand out of it like a shelf: the steeper, the smaller.
-export const lakeRadius = (f, c) => Math.min(14 + f.r1 * 14, Math.max(6, 11 / Math.max(0.1, c.slope)))
-// The shore is not a circle: how far it comes in at angle a (0 to about 3 m). SHORE: the water's edge, metres past R.
+export const lakeRadius = (f, c) => Math.min(14 + f.r1 * 14, Math.max(7, 13 / Math.max(0.1, c.slope)))
+// The water's edge, metres past R, before the shore wanders in from it (lakeEdge).
 export const SHORE = 2
-export const lakeCove = (f, a) => 1.5 + 0.95 * Math.sin(3 * a + f.r1 * 6) + 0.55 * Math.sin(5 * a + f.r1 * 11)
 // Half the lakes are frozen over; the others are open water, to skim across or fall into (physics.js).
 export const lakeOpen = (f) => (f.r2 * 7.9 + f.r1 * 3.3) % 1 < 0.5
 export const GARDEN_R = 30
@@ -230,7 +230,7 @@ export function lakeAt(x, z, c) {
   const f = naturalAt(x, z, c)
   if (!f || f.type !== 'lake') return null
   const R = lakeRadius(f, c)
-  const d = Math.hypot(x - f.cx, z - f.cz) + lakeCove(f, Math.atan2(z - f.cz, x - f.cx)), open = lakeOpen(f)
+  const d = Math.hypot(x - f.cx, z - f.cz) + lakeEdge(x, z, R), open = lakeOpen(f)
   const m = 1 - smooth(R + 2.7, R + 15.4, d)
   // d: metres from the middle with the bays taken out. An open one has a low bank all round, so the water is held in.
   return m > 0 ? { m, d, cx: f.cx, cz: f.cz, R, open, bank: open ? 0.35 * smooth(R + SHORE - 0.8, R + SHORE + 0.7, d) : 0 } : null
