@@ -252,6 +252,14 @@ export function keepClear(x, z, c) {
   return false
 }
 
+// 0 in the open .. 1 deep in a cave, out of the wind.
+export function inCave(x, z, c) {
+  const f = naturalAt(x, z, c)
+  if (f?.type !== 'cave') return 0
+  const k = caveSize(f), du = Math.abs(downOf(f, x, z)), half = (CAVE.L / 2) * k.sz
+  return Math.abs(acrossOf(f, x, z)) < CAVE.R * k.sx ? smooth(half + 3, half * 0.4, du) : 0
+}
+
 // Features that need a model drawn at them (frozen waterfalls, cave arches), within a rectangle.
 export function featurePropsInRect(x0, z0, x1, z1, c) {
   const out = []

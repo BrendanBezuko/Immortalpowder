@@ -295,3 +295,12 @@ vertex shader, one draw call per dance move. Props are solid, people step aside.
 `audio.js`. Partygoers follow the "Crew look" setting and wear ordinary ski gear; no sexualised characters.
 **Alternatives:** A live skinned rider per person (about 15 draw calls each); downloaded characters (would not match the crew).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Storms with a front, and recorded sound
+**Decision:** Fair weather turning to a storm goes through `arrive()` in `weather.js` (lull, wall, hit) instead of a plain
+blend; `stormNow()` adds surges. The wall is one shaded cylinder (`front.js`). The push on the rider is capped at 24 m/s
+however hard it sounds. `audio.js` plays 19 recordings (2.7 MB, mp3 because every browser decodes it) in layers, with the
+old synthesis as the fallback until they load. `scripts/make-sounds.py` cuts them from the originals, which are not kept
+in the repo. True Storms was used for ideas only; none of its files, sounds or art.
+**Alternatives:** Better synthesis alone (thunder and wind never sound real); streaming the sounds (would not work offline).
+**Decided by:** Owner request, approach by Claude.

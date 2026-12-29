@@ -34,6 +34,7 @@ export const DEFAULTS = {
   snowfall: 0.6,
   party: 1,
   volume: 0.5,
+  stormVolume: 1,
   quality: 'high',
   viewDist: 1,
   touch: 'auto',
@@ -81,7 +82,7 @@ export const SCHEMA = [
   { key: 'dayLength', label: 'Day length (min, 0 = frozen)', type: 'range', min: 0, max: 240, step: 10 },
   { key: 'headlamp', label: 'Night headlamp', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'Weather' },
-  { key: 'weatherMode', label: 'Weather', type: 'select', options: [['dynamic', 'Dynamic (changes over time)'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['cloudSea', 'Above the clouds'], ['diamond', 'Diamond dust (glittering cold)'], ['overcast', 'Overcast'], ['fog', 'Fog'], ['lightSnow', 'Light snow'], ['snowfall', 'Snowfall'], ['bigFlakes', 'Huge soft flakes'], ['heavySnow', 'Heavy snow'], ['squall', 'Snow squall'], ['thunder', 'Thundersnow'], ['blizzard', 'Blizzard'], ['spindrift', 'Ground blizzard']] },
+  { key: 'weatherMode', label: 'Weather', type: 'select', options: [['dynamic', 'Dynamic (changes over time)'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['cloudSea', 'Above the clouds'], ['diamond', 'Diamond dust (glittering cold)'], ['overcast', 'Overcast'], ['fog', 'Fog'], ['lightSnow', 'Light snow'], ['snowfall', 'Snowfall'], ['bigFlakes', 'Huge soft flakes'], ['heavySnow', 'Heavy snow'], ['squall', 'Snow squall'], ['thunder', 'Thundersnow'], ['blizzard', 'Blizzard'], ['whiteout', 'Whiteout'], ['graupel', 'Graupel (hard pellets)'], ['spindrift', 'Ground blizzard']] },
   { key: 'weatherPace', label: 'Weather change speed', type: 'range', min: 0.25, max: 4, step: 0.25 },
   { group: 'View & sound' },
   { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['low', 'Low (faster)'], ['mobile', 'Phone (low resolution)']], restart: true },
@@ -98,6 +99,7 @@ export const SCHEMA = [
   { key: 'snowfall', label: 'Snowfall', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'party', label: 'Parties outside the lodges (0 off)', type: 'range', min: 0, max: 1, step: 1, restart: true },
   { key: 'volume', label: 'Volume', type: 'range', min: 0, max: 1, step: 0.05 },
+  { key: 'stormVolume', label: 'Storm loudness', type: 'range', min: 0, max: 1.5, step: 0.05 },
   { key: 'rumble', label: 'Gamepad rumble', type: 'range', min: 0, max: 1, step: 0.05 },
 ]
 

@@ -263,9 +263,10 @@ describe('rocks', () => {
 import { Tracks } from '../src/tracks.js'
 import { Group } from 'three'
 
-import { Weather, TYPES, MODES, Lightning, pickNext, blend, gustAt, flashAt, inSea, SEA_DEEP } from '../src/weather.js'
+import { Weather, TYPES, MODES, Lightning, pickNext, blend, gustAt, flashAt, inSea, SEA_DEEP, STORMS, HITS, arrive, surgeAt, stormNow } from '../src/weather.js'
 import { planParties, partySolids, nearestParty, MOVES } from '../src/party.js'
 import { SCHEMA } from '../src/config.js'
+import { stormMix, thunderOf } from '../src/audio.js'
 
 describe('weather', () => {
   it('blends smoothly between two types', () => {
@@ -340,6 +341,59 @@ describe('the wilder weather', () => {
     expect(under.light).toBeCloseTo(TYPES.overcast.light, 5)
     for (let u = 100; u > -150; u -= 0.5) expect(Math.abs(inSea(TYPES.cloudSea, u).fogFar - inSea(TYPES.cloudSea, u - 0.5).fogFar)).toBeLessThan(4)
     expect(inSea(TYPES.clear, -5)).toBe(TYPES.clear)
+  })
+})
+
+describe('storms', () => {
+  it('come at you: calm and dark, a wall closing in, then all at once, with no jump in anything', () => {
+    for (const name of STORMS) {
+      let last = arrive(TYPES.partly, TYPES[name], 0), wall = 0
+      expect(last.fogFar).toBeCloseTo(TYPES.partly.fogFar, 5)
+      for (let t = 0.001; t <= 1; t += 0.001) {
+        const w = arrive(TYPES.partly, TYPES[name], t)
+        expect(w.front).toBeLessThanOrEqual(last.front)
+        for (const k of ['fogFar', 'light', 'cloud', 'snow', 'wind', 'dark']) expect(Math.abs(w[k] - last[k]), `${name} ${k} ${t}`).toBeLessThan((k === 'fogFar' || k === 'wind' ? 2.2 : 0.03))
+        wall = Math.max(wall, w.wall)
+        last = w
+      }
+      const eve = arrive(TYPES.partly, TYPES[name], HITS - 0.05), end = arrive(TYPES.partly, TYPES[name], 1)
+      expect(eve.wind).toBeLessThan(2) // the lull before it
+      expect(eve.label).toBe(TYPES[name].label + ' coming')
+      expect(wall).toBeCloseTo(1, 2)
+      for (const k of ['fogFar', 'wind', 'snow', 'dark']) expect(end[k]).toBeCloseTo(TYPES[name][k], 5)
+      expect([end.blast, end.wall]).toEqual([0, 0].map((v) => expect.closeTo(v, 3)))
+    }
+  })
+  it('swell and slacken once they are here, never past their full strength, and fair weather does not', () => {
+    let lo = 1, hi = 0
+    for (let t = 0; t < 600; t += 0.5) { const s = surgeAt(t, 1); lo = Math.min(lo, s); hi = Math.max(hi, s) }
+    expect(lo).toBeLessThan(0.5)
+    expect(hi).toBeGreaterThan(0.95)
+    expect(hi).toBeLessThanOrEqual(1)
+    expect(stormNow(TYPES.clear, 40)).toBe(TYPES.clear)
+    for (let t = 0; t < 200; t += 3) { const w = stormNow(TYPES.whiteout, t); expect(w.wind).toBeLessThanOrEqual(TYPES.whiteout.wind + 1e-9); expect(w.fogFar).toBeGreaterThanOrEqual(TYPES.whiteout.fogFar - 1e-9) }
+  })
+  it('weather that turns stormy on its own arrives as a front', () => {
+    const w = new Weather({ mode: 'blizzard' })
+    w.forceType('partly')
+    w.setMode('blizzard')
+    expect(w.coming).toBe(true)
+    let nearest = Infinity
+    for (let i = 0; i < 80; i++) nearest = Math.min(nearest, w.update(0.5).front)
+    expect(nearest).toBe(0)
+    for (let i = 0; i < 40; i++) w.update(0.5)
+    expect([w.coming, w.params.label]).toEqual([false, 'Blizzard'])
+  })
+  it('sound follows: every layer grows with the wind, a front is heard before it hits, thunder dulls with distance', () => {
+    const calm = stormMix({ blow: 2 }), gale = stormMix({ blow: 30, snow: 1, drift: 1 })
+    for (const k of ['gale', 'roar', 'howl', 'hiss']) expect(gale[k]).toBeGreaterThan(calm[k] + 0.05)
+    expect(stormMix({ blow: 1, front: 300 }).roar).toBeGreaterThan(0.4)
+    expect(stormMix({ blow: 1 }).roar).toBe(0)
+    for (let b = 0; b < 60; b++) for (const v of Object.values(stormMix({ blow: b, snow: 1, pelt: 1, drift: 1, speed: 40 }))) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThan(2.2) }
+    expect([200, 1500, 5000].map((d) => thunderOf(d).kind)).toEqual(['near', 'mid', 'far'])
+    expect(thunderOf(300).cut).toBeGreaterThan(thunderOf(3000).cut * 5)
+    expect(thunderOf(300).loud).toBeGreaterThan(thunderOf(5000).loud)
+    for (const f of ['wind', 'gale', 'carve', 'fire', 'crowd', 'thunder_near', 'thunder_mid', 'thunder_far1', 'thunder_far2', 'thunder_far3', 'thunder_far4', 'slide', 'creak', 'step1', 'step6']) expect(existsSync(new URL(`../public/sounds/${f}.mp3`, import.meta.url)), f).toBe(true)
   })
 })
 

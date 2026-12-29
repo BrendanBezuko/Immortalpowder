@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import './style.css'
 import { DEFAULTS, loadConfig, saveConfig, isPhone } from './config.js'
-import { heightAt, gradAt, bareRock } from './terrain.js'
+import { heightAt, gradAt, bareRock, treesInRect } from './terrain.js'
 import { plastered } from './alpine.js'
 import { MiniMap, insideDem } from './mini.js'
 import { pickSnow } from './pick.js'
@@ -17,9 +17,11 @@ import { Sound } from './audio.js'
 import { Powder } from './particles.js'
 import { Snowfall } from './snowfall.js'
 import { CloudSea } from './cloudsea.js'
+import { Front } from './front.js'
+import { inCave } from './features.js'
 import { nearestParty } from './party.js'
 import { BPM } from './partymodel.js'
-import { Weather, TYPES, Lightning, gustAt, inSea } from './weather.js'
+import { Weather, TYPES, Lightning, gustAt, inSea, stormNow } from './weather.js'
 import { FarTerrain } from './far.js'
 import { MidTerrain, fogFor } from './mid.js'
 import { buildSettings, buildQuick } from './settings.js'
@@ -161,6 +163,8 @@ const grab = { lift: 0, rx: 0, ry: 0, rz: 0, hold: [0, 0] } // where the board a
 const corkAxis = new THREE.Vector3(), corkQ = new THREE.Quaternion()
 const snowfall = new Snowfall(scene)
 const cloudSea = new CloudSea(scene)
+const stormFront = new Front(scene)
+let buffet = 0, around = { cave: 0, trees: 0, wait: 0 }, strode = 0 // how the wind shoves you; what stands round you; metres walked since a step
 const skyDome = new Sky(scene)
 const sound = new Sound()
 const tracks = new Tracks(scene)
@@ -614,6 +618,7 @@ function handle(ev) {
       bank(r.points)
       flash(`${r.name}  +${r.points}`)
       sound.thump(Math.min(2, ev.impact / 12))
+      sound.land(Math.min(1, ev.impact / 16))
       rumble(0.45, 140, cfg.rumble)
       if (partyNear && partyNear.far < 45) { // you landed it in front of everyone
         sound.roar(1)
@@ -621,6 +626,7 @@ function handle(ev) {
       } else if (r.big || Math.random() < 0.5) say(crew.shout('cheer'))
     } else if (ev.impact > 8) {
       sound.thump(ev.impact / 20)
+      sound.land(ev.impact / 24)
       rumble(0.25, 80, cfg.rumble)
     }
   }
@@ -1001,7 +1007,7 @@ function rollDice(startNow = false) {
   cfg.features = +r(0.5, 1).toFixed(2)
   cfg.pillows = +r(0.45, 1).toFixed(2)
   cfg.conditions = pick(['auto', 'powder', 'packed', 'icy', 'crust', 'thin', 'spring', 'mixed'])
-  cfg.weatherMode = pick(['dynamic', 'dynamic', 'clear', 'partly', 'overcast', 'lightSnow', 'snowfall', 'heavySnow', 'blizzard', 'fog', 'bigFlakes', 'squall', 'thunder', 'spindrift', 'diamond', 'cloudSea'])
+  cfg.weatherMode = pick(['dynamic', 'dynamic', 'clear', 'partly', 'overcast', 'lightSnow', 'snowfall', 'heavySnow', 'blizzard', 'fog', 'bigFlakes', 'squall', 'thunder', 'whiteout', 'graupel', 'spindrift', 'diamond', 'cloudSea'])
   cfg.timeOfDay = Math.round(r(6.5, 17) * 4) / 4
   cfg.boardColor = '#' + new THREE.Color().setHSL(Math.random(), 0.85, 0.55).getHexString()
   saveConfig(cfg)
@@ -1114,12 +1120,16 @@ function frame(now) {
     mini.update(player, dt)
   } else if (state === 'scout') mini.update(player, dt)
   // ---------- weather ----------
-  const wx = (wxNow = inSea(state === 'playing' ? weather.update(dt) : weather.params, cloudSea.level == null ? 999 : camera.position.y - cloudSea.level))
   wxTime += dt
-  const windDir = 0.9, gust = gustAt(wxTime, wx.gust), blow = wx.wind * gust
-  cfg.wind = { x: Math.cos(windDir) * blow, z: Math.sin(windDir) * blow }
+  const wx = (wxNow = stormNow(inSea(state === 'playing' ? weather.update(dt) : weather.params, cloudSea.level == null ? 999 : camera.position.y - cloudSea.level), wxTime))
+  const windDir = 0.9, gust = gustAt(wxTime, wx.gust), blow = Math.min(46, wx.wind * gust), push = Math.min(24, blow) // it can howl past what it is fair to be shoved by
+  cfg.wind = { x: Math.cos(windDir) * push, z: Math.sin(windDir) * push }
   blown = (blown + blow * 0.75 * dt) % 40000
-  for (const b of storm.update(state === 'playing' ? dt : 0, wx.bolts)) sound.thunder(b.far)
+  const cm = camera.matrixWorld.elements, toRight = (x, z) => x * cm[0] + z * cm[2] // how far round to your right a direction is, -1..1
+  for (const b of storm.update(state === 'playing' ? dt : 0, wx.bolts, wx.sheet)) {
+    if (b.far < 5500) sound.thunder(b.far, toRight(Math.cos(b.dir), Math.sin(b.dir))) // further than that you only see it
+    if (b.far < 900) { shake = Math.max(shake, 0.35 * (1 - b.far / 900)); rumble(0.5, 500, cfg.rumble) }
+  }
   const strike = storm.flash * (calmEyes.matches ? 0.2 : 1)
   // a gust picks the snow up and takes the view with it
   const thick = 1 - Math.max(0, gust - 1) * 0.45 * Math.min(1, wx.snow + wx.drift * 0.4)
@@ -1128,7 +1138,11 @@ function frame(now) {
   fresh = Math.min(1, Math.max(0, fresh + (wx.snow * 0.014 - 0.0015) * (state === 'playing' ? dt : 0)))
   cfg.fresh = fresh
   sound.update(Math.hypot(p.vx, p.vz), p.skid, p.grounded, blow, p.surf ? p.surf.hard : 0.3, p.scrape)
-  sound.gust(wx.wind, gust)
+  if ((around.wait -= dt) < 0) around = { wait: 0.4, cave: p.y - heightAt(p.x, p.z, cfg) < 6 ? inCave(p.x, p.z, cfg) : 0, trees: Math.min(1, treesInRect(p.x - 16, p.z - 16, p.x + 16, p.z + 16, cfg).length / 9) }
+  sound.storm({ dt, blow, wind: wx.wind, snow: wx.snow, pelt: wx.pelt, drift: wx.drift, side: -toRight(Math.cos(windDir), Math.sin(windDir)), inside: around.cave, trees: around.trees, front: wx.front, speed: Math.hypot(p.vx, p.vz), loud: cfg.stormVolume * (state === 'playing' ? 1 : 0.4) })
+  if (p.walking && p.grounded && state === 'playing') { if ((strode += Math.hypot(p.vx, p.vz) * dt) > 0.7) { strode = 0; sound.step() } }
+  // a real gale shoves you about
+  buffet += ((calmEyes.matches || around.cave > 0.5 ? 0 : Math.min(1, Math.max(0, blow - 13) / 24)) - buffet) * Math.min(1, dt * 2)
   // ---------- the parties outside the lodges ----------
   const beat = (wxTime * BPM) / 60
   partyNear = cfg.party > 0 ? nearestParty(cfg.resort?.parties, p.x, p.z, 170) : null
@@ -1149,8 +1163,7 @@ function frame(now) {
   }
   powder.update(dt)
   powder.setView(renderer.domElement.clientHeight || innerHeight, camera.fov)
-  const cm = camera.matrixWorld.elements
-  snowfall.update(dt, camera.position, Math.min(1, wx.snow * cfg.snowfall * 1.3), cfg.wind, { flake: wx.flake, dust: wx.dust * Math.min(1, skyAt(hour).si), right: { x: cm[0], z: cm[2] } })
+  snowfall.update(dt, camera.position, Math.min(1, wx.snow * cfg.snowfall * 1.3), cfg.wind, { flake: wx.flake, pelt: wx.pelt, dust: wx.dust * Math.min(1, skyAt(hour).si), right: { x: cm[0], z: cm[2] } })
 
   // ---------- day / night ----------
   const sky = skyAt(hour)
@@ -1160,8 +1173,9 @@ function frame(now) {
     const l = rgb[0] * 0.3 + rgb[1] * 0.55 + rgb[2] * 0.15
     return rgb.map((c) => c + (l * 0.9 - c) * g)
   }
+  const brood = (rgb, k) => rgb.map((c, i) => c * (1 - wx.dark * (k + [0.02, 0, -0.02][i]))) // a storm sky is dark, and a little cold
   const SKY_GAIN = 1.3 // the palette is authored for display; lift it so it lands there after tone mapping
-  const skyW = { ...sky, top: grayMix(sky.top, wx.gray), hor: grayMix(sky.hor, wx.gray), gain: SKY_GAIN }
+  const skyW = { ...sky, top: brood(grayMix(sky.top, wx.gray), 0.72), hor: brood(grayMix(sky.hor, wx.gray), 0.58), gain: SKY_GAIN }
   scene.fog.color.setRGB(skyW.hor[0], skyW.hor[1], skyW.hor[2], THREE.SRGBColorSpace).multiplyScalar(SKY_GAIN)
   if (strike > 0.01) scene.fog.color.lerp(tmpC.set(0xcfdcff), strike * 0.45)
   const air = fogFor(wx, viewScale(), mid.on)
@@ -1174,6 +1188,7 @@ function frame(now) {
   hemi.color.setRGB(...skyW.top, THREE.SRGBColorSpace).lerp(tmpC.set(0xffffff), 0.25 + 0.5 * wx.gray)
   hemi.groundColor.setRGB(...skyW.hor, THREE.SRGBColorSpace).lerp(tmpC.set(0xffffff), 0.5).multiplyScalar(0.85)
   hemi.intensity = sky.hi * (0.62 + (1 - direct) * 1.25 * wx.light + (1 - wx.light) * 0.35)
+  hemi.intensity *= 1 - wx.dark * 0.42
   hemi.intensity += strike * 2.6
   sun.color.setRGB(...sky.sun, THREE.SRGBColorSpace)
   sun.intensity = sky.si * 2.3 * direct
@@ -1186,7 +1201,7 @@ function frame(now) {
   world.shared.uBlow.value.set(Math.cos(windDir), Math.sin(windDir))
   world.shared.uClouds.value = light.moon ? 0 : Math.max(0, 1 - Math.abs(wx.cloud - 0.5) / 0.38) // only a broken sky throws shadows
   // spray and powder clouds take the light that is actually falling on the slope (white at noon, orange at dusk, dim at night)
-  const bright = Math.min(1, sky.hi / 1.5) * (0.55 + 0.45 * wx.light)
+  const bright = Math.min(1, sky.hi / 1.5) * (0.55 + 0.45 * wx.light) * (1 - wx.dark * 0.45)
   tmpC.copy(sun.color).multiplyScalar((sun.intensity / Math.PI) * 0.45).add(tmpC2.copy(hemi.color).multiplyScalar((hemi.intensity / Math.PI) * 1.05))
   powder.setTint(Math.min(1, tmpC.r), Math.min(1, tmpC.g), Math.min(1, tmpC.b))
   snowfall.tint.setRGB(Math.min(1.5, tmpC.r * 1.7), Math.min(1.5, tmpC.g * 1.7), Math.min(1.5, tmpC.b * 1.7))
@@ -1195,7 +1210,8 @@ function frame(now) {
   sun.target.position.set(p.x, p.y, p.z)
   sun.position.set(p.x + light.dir[0] * 120, p.y + light.dir[1] * 120, p.z + light.dir[2] * 120)
   lamp.intensity = cfg.headlamp * Math.max(0, (sky.stars - 0.25) / 0.75) * 130
-  skyDome.update(camera.position, skyW, light, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir, aurora: wx.aurora, dust: wx.dust, flash: strike, bolt: storm.bolt })
+  skyDome.update(camera.position, skyW, light, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir, aurora: wx.aurora, dust: wx.dust, flash: strike, bolt: storm.bolt, dark: wx.dark })
+  stormFront.update(wx.front, wx.wall, camera.position, { x: Math.cos(windDir), z: Math.sin(windDir) }, wxTime, scene.fog.color, strike)
 
   if (state === 'menu' || state === 'map') {
     el.look.hidden = true
@@ -1268,7 +1284,7 @@ function frame(now) {
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07,
     -(p.h + neck) + Math.PI * lookBack,
-    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + p.bal * 0.1,
+    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + p.bal * 0.1 + buffet * (Math.sin(t * 2.3) * 0.022 + Math.sin(t * 7.1 + 1) * 0.009 + Math.sin(t * 17.3) * 0.003),
     'YXZ'
   )
   const corkA = p.cork + p.corkOff
@@ -1413,5 +1429,5 @@ function frame(now) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, storm, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, crew, camera, world, mid, far, scene }
+if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, storm, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, crew, camera, world, mid, far, scene }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

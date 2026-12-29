@@ -5,7 +5,7 @@ import * as THREE from 'three'
 const FRAG = /* glsl */ `
   uniform vec3 top; uniform vec3 hor; uniform float cover; uniform float uTime; uniform vec2 uWind;
   uniform vec3 cloudLight; uniform vec3 cloudDark; uniform vec3 uSunDir; uniform vec3 uSunCol;
-  uniform float uSunAmt; uniform float uMoonAmt; uniform float uAurora; uniform float uFlash; uniform vec4 uBolt; uniform float uDust;
+  uniform float uSunAmt; uniform float uMoonAmt; uniform float uAurora; uniform float uFlash; uniform vec4 uBolt; uniform float uFork; uniform float uDust; uniform float uDark;
   varying vec3 vP;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -53,7 +53,12 @@ const FRAG = /* glsl */ `
     float toward = fbm(uv + normalize(uSunDir.xz + vec2(0.0001)) * 0.22) * 0.74 + 0.13;
     float lit = clamp(0.55 + (n - toward) * 3.2, 0.0, 1.0);
     vec3 cc = mix(cloudDark, cloudLight, lit * (1.0 - 0.45 * smoothstep(thr + 0.15, thr + 0.6, n)));
-    cc += uSunCol * pow(mu, 8.0) * 0.5 * (1.0 - c * 0.8); // silver lining near the sun
+    // a storm's cloud hangs: bruised dark bellies with ragged paler seams between them
+    if (uDark > 0.01) {
+      float belly = fbm(uv * 0.55 + 9.0) * 0.72 + noise(uv * 2.6 - uWind * uTime * 0.03) * 0.28;
+      cc = mix(cc, cc * mix(vec3(0.1, 0.12, 0.145), vec3(0.62, 0.66, 0.68), smoothstep(0.34, 0.7, belly)), uDark);
+    }
+    cc += uSunCol * (1.0 - uDark) * pow(mu, 8.0) * 0.5 * (1.0 - c * 0.8); // silver lining near the sun
     float cAmt = c * (0.4 + 0.6 * cover);
 
     float sunDisc = smoothstep(0.99972, 0.99988, mu) * uSunAmt;
@@ -66,7 +71,7 @@ const FRAG = /* glsl */ `
       cc += vec3(0.75, 0.82, 1.0) * uFlash * (0.25 + 1.9 * by) * (0.5 + n);
     }
     col = mix(col, cc, cAmt);
-    if (uFlash > 0.01 && dot(d.xz, uBolt.xy) > 0.0) { // and the bolt itself, forking down to the ridge
+    if (uFlash > 0.01 && uFork > 0.5 && dot(d.xz, uBolt.xy) > 0.0) { // and the bolt itself, forking down to the ridge
       float x = dot(d.xz, vec2(-uBolt.y, uBolt.x)), y = d.y, seed = uBolt.z;
       float path = (noise(vec2(y * 9.0, seed)) - 0.5) * 0.16 + (noise(vec2(y * 34.0, seed + 3.0)) - 0.5) * 0.045;
       float fork = path + max(0.24 - y, 0.0) * 0.55 * (noise(vec2(y * 20.0, seed + 8.0)) - 0.15);
@@ -93,7 +98,7 @@ export class Sky {
           cover: { value: 0.1 }, uTime: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0) },
           cloudLight: { value: new THREE.Color(1, 1, 1) }, cloudDark: { value: new THREE.Color(0.6, 0.65, 0.72) },
           uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
-          uSunAmt: { value: 1 }, uMoonAmt: { value: 0 }, uAurora: { value: 0 }, uFlash: { value: 0 }, uBolt: { value: new THREE.Vector4(1, 0, 0, 200) }, uDust: { value: 0 },
+          uSunAmt: { value: 1 }, uMoonAmt: { value: 0 }, uAurora: { value: 0 }, uFlash: { value: 0 }, uBolt: { value: new THREE.Vector4(1, 0, 0, 200) }, uDust: { value: 0 }, uFork: { value: 1 }, uDark: { value: 0 },
         },
         vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
         fragmentShader: FRAG,
@@ -129,6 +134,8 @@ export class Sky {
     u.uAurora.value = (wx.aurora || 0) * sky.stars
     u.uDust.value = (wx.dust || 0) * (light.moon ? 0.25 : 1)
     u.uFlash.value = wx.flash || 0
+    u.uDark.value = wx.dark || 0
+    u.uFork.value = wx.bolt?.sheet ? 0 : 1
     if (wx.bolt) u.uBolt.value.set(Math.cos(wx.bolt.dir), Math.sin(wx.bolt.dir), wx.bolt.seed, 130 + wx.bolt.far * 0.08)
     u.uWind.value.set(Math.cos(wx.windDir) * Math.max(1, wx.wind * 0.4), Math.sin(wx.windDir) * Math.max(1, wx.wind * 0.4))
     const set = (c, rgb) => c.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace)

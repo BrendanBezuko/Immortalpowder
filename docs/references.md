@@ -58,3 +58,14 @@ Most models are generated in code (`src/models.js`). The ones that are not are l
 
 ## Rock faces (Poly Haven, CC0)
 - `public/textures/rock_a.jpg`, `rock_b.jpg`, `rock_c.jpg` (1024 px, channels packed; see `src/rock.js`): tone, height and normals of rock_face_03 (polyhaven.com/a/rock_face_03) and cliff_side (polyhaven.com/a/cliff_side). The colour is set in the shader.
+
+## Sounds (public domain and CC0), cut by `scripts/make-sounds.py` into `public/sounds/`
+- `thunder_far1-4`: "Thunder and birds", Yellowstone sound library, National Park Service, public domain: https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm
+- `thunder_mid`: thunder, and `slide`: Denali avalanche, National Park Service sound gallery, public domain: https://www.nps.gov/subjects/sound/gallery.htm
+- `wind`, `gale`: Storm Arwen 2022, CC0: https://opengameart.org/content/storm-arwen-2022
+- `thunder_near`: rain, long thunder, CC0: https://opengameart.org/content/rain-long-thunder
+- `carve`, `step1-6`: 42 snow and gravel footsteps, CC0: https://opengameart.org/content/42-snow-and-gravel-footsteps
+- `fire`: fireplace sound loop, CC0: https://opengameart.org/content/fireplace-sound-loop
+- `creak`: tree creaking, CC0: https://opengameart.org/content/tree-creaking
+- `crowd`: crowd shouting, CC0: https://opengameart.org/sites/default/files/crowd_shouting_0.ogg
+- Storm ideas only, nothing copied: True Storms for Fallout 4, https://www.nexusmods.com/fallout4/mods/4472

@@ -28,12 +28,12 @@ const VERT = `
     gl_Position = projectionMatrix * mv;
   }`
 const FRAG = `
-  varying vec2 vQ; varying float vA; varying float vSoft; varying float vTurn; varying float vRun; uniform vec3 uTint; uniform float uAlpha; uniform float uDust;
+  varying vec2 vQ; varying float vA; varying float vSoft; varying float vTurn; varying float vRun; uniform vec3 uTint; uniform float uAlpha; uniform float uDust; uniform float uPelt;
   void main() {
     float d = length(vQ);
     // one close enough to see is a clump of crystals with ragged arms; one against your face is a blur
     float arm = 0.72 + 0.28 * cos(6.0 * (atan(vQ.y, vQ.x) + vTurn));
-    float a = mix(smoothstep(1.0, 0.35, d / mix(arm, 1.0, max(0.55, vRun))), pow(max(0.0, 1.0 - d), 1.5) * 0.4, vSoft) * vA * uAlpha;
+    float a = mix(smoothstep(1.0, 0.35, d / mix(arm, 1.0, max(max(0.55, vRun), uPelt))), pow(max(0.0, 1.0 - d), 1.5) * 0.4, vSoft) * vA * uAlpha;
     if (uDust > 0.5) a = pow(max(0.0, 1.0 - d), 2.0) * vA * uAlpha;
     if (a < 0.004) discard;
     gl_FragColor = vec4(uTint, a);
@@ -74,6 +74,7 @@ export class Snowfall {
     this.vel = new THREE.Vector3()
     this.move = new THREE.Vector3()
     this.time = { value: 0 }
+    this.pelt = { value: 0 }
     const layer = ({ n, box, size }, dust) => {
       const g = new THREE.InstancedBufferGeometry(), seed = new Float32Array(n * 4)
       g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3))
@@ -84,7 +85,7 @@ export class Snowfall {
         vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, blending: dust ? THREE.AdditiveBlending : THREE.NormalBlending,
         uniforms: {
           uCam: { value: this.cam }, uMove: { value: dust ? new THREE.Vector3() : this.move }, uVel: { value: dust ? new THREE.Vector3() : this.vel }, uBox: { value: new THREE.Vector3(...box) }, uTime: this.time,
-          uSize: { value: size }, uFlutter: { value: 0.3 }, uStretch: { value: 0.013 }, uDust: { value: dust ? 1 : 0 }, uTint: { value: dust ? this.dustTint : this.tint }, uAlpha: { value: 0.9 },
+          uSize: { value: size }, uFlutter: { value: 0.3 }, uStretch: { value: 0.013 }, uDust: { value: dust ? 1 : 0 }, uPelt: this.pelt, uTint: { value: dust ? this.dustTint : this.tint }, uAlpha: { value: 0.9 },
         },
       })
       const m = new THREE.Mesh(g, mat)
@@ -110,9 +111,10 @@ export class Snowfall {
   }
 
   // amount 0..1 and flake: how much snow and how big. wind: { x, z } m/s. dust 0..1. right: the way that is to your right
-  update(dt, cam, amount, wind, { flake = 1, dust = 0, right = { x: 1, z: 0 } } = {}) {
+  update(dt, cam, amount, wind, { flake = 1, dust = 0, pelt = 0, right = { x: 1, z: 0 } } = {}) {
     this.time.value = (this.time.value + dt) % 3600
-    const on = amount > 0.01, fall = (1.5 + amount * 1.4) / Math.sqrt(flake), blow = 0.8
+    this.pelt.value = pelt
+    const on = amount > 0.01, fall = (1.5 + amount * 1.4) / Math.sqrt(flake) + pelt * 6, blow = 0.8
     const w = { x: wind.x * blow, y: -fall - Math.hypot(wind.x, wind.z) * 0.06, z: wind.z * blow }
     this.move.x += w.x * dt; this.move.y += w.y * dt; this.move.z += w.z * dt
     // what matters to the eye is how it goes past you
