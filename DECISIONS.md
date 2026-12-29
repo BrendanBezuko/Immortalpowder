@@ -321,3 +321,12 @@ up. Below that `knock()` in `physics.js` turns you aside (`slip`), and for a few
 the dip round the tree, unless you brake. Before, any touch cost 1.2 s of control and gravity rolled you straight back in.
 **Alternatives:** Letting riders pass through trees after a crash (looks wrong); relying on the rescue offer alone (4 s wait).
 **Decided by:** Owner request, approach and numbers by Claude.
+
+### 2026-12-29 — Water seated in the ground, and a pause that stops
+**Decision:** A stream's level comes from the lower of its two banks (`seat` in `water.js`), side streams meet the main one level,
+and the drawn strip takes its height from the same function that cuts the bed. Ground squares by nearby water are 0.83 m
+instead of 1.25 m. The strip is drawn only over the detailed ground; further off the coarse squares show it as a colour.
+Trunks rest on their two highest contact points (`restOn`). Paused, the frame's time step is 0 for everything but the menus.
+Measured on three generated mountains: stream edge more than 15 cm above the ground in about 8-9% of places before, under 2% after.
+**Alternatives:** A finer grid everywhere (too heavy); a separate bed mesh as for the parks (more code, little more to gain).
+**Decided by:** Owner request, approach by Claude.

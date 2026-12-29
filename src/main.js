@@ -1072,7 +1072,8 @@ const tmpV = new THREE.Vector3()
 function frame(now) {
   requestAnimationFrame(frame)
   clockT.update(now)
-  const dt = Math.min(clockT.getDelta(), 1 / 30)
+  // Paused is stopped: no time passes, for the snow and the clouds or for the shake in your view. (real: for the menus)
+  const real = Math.min(clockT.getDelta(), 1 / 30), dt = state === 'paused' ? 0 : real
   t += dt
   const p = player
   touch.show(touchOn && state === 'playing')
@@ -1146,7 +1147,7 @@ function frame(now) {
     showAir(player)
     if (cfg.showKeys > 0 || touchOn) help.update(player, keys, touchOn)
     if (cfg.showGrabs > 0 && !touchOn) grabHelp.update(player.grabName)
-    mini.update(player, dt)
+    mini.update(player, real)
   } else if (state === 'scout') mini.update(player, dt)
   // ---------- weather ----------
   wxTime += dt
@@ -1298,7 +1299,7 @@ function frame(now) {
     camera.fov += (fovT - camera.fov) * Math.min(1, 4 * dt)
     camera.updateProjectionMatrix()
   }
-  lookBack += ((lookHeld ? 1 : 0) - lookBack) * Math.min(1, 9 * dt)
+  lookBack += ((lookHeld ? 1 : 0) - lookBack) * Math.min(1, 9 * real)
   el.look.hidden = lookBack < 0.45
   // you lean into a carve with the board, and sit back against the edge in a stop
   roll += (-p.steerVis * 0.24 * Math.min(1, speedNow / 12) - roll) * Math.min(1, 6 * dt)

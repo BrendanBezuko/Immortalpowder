@@ -9,7 +9,7 @@ import { ROCK_GLSL, NOISE_GLSL } from './rock.js'
 import { addRock, addShore } from './rocktex.js'
 import { GNARL_GLSL } from './gnarl.js'
 import { loadForest } from './forest.js'
-import { Water } from './watermesh.js'
+import { Water, restOn } from './watermesh.js'
 import { Lifts } from './liftmodels.js'
 import { Parties } from './partymodel.js'
 import { riverAt, lowAt } from './water.js'
@@ -35,6 +35,7 @@ const CORDUROY = /* glsl */ `
   }`
 const CHUNK = 40
 const SEGS = 32
+const WET_SEGS = 48 // and close to a stream, whose bed and banks are finer than the ordinary squares can show
 const FAR_SEGS = 20 // chunks past NEAR_RING are coarse: at that distance only the outline matters
 const NEAR_RING = 3 // default; phones use fewer full-detail rings
 const CAP = 2500
@@ -521,9 +522,16 @@ export class World {
     return mesh
   }
 
+  // is there a stream or its banks in this square
+  wetChunk(cx, cz) {
+    const r = riverAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK, this.cfg)
+    return !!r && r.d - r.w < 32
+  }
+
   update(px, pz, budget = 3) {
     if (this.cfg.school) this.updateSchool(pz)
     this.water.update(px, pz)
+    this.water.near.value.set((Math.floor(px / CHUNK) - this.radius) * CHUNK, (Math.floor(pz / CHUNK) - this.radius) * CHUNK, (Math.floor(px / CHUNK) + this.radius + 1) * CHUNK, (Math.floor(pz / CHUNK) + this.radius + 1) * CHUNK)
     this.lifts.update(px, pz)
     const R = this.radius
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK)
@@ -537,12 +545,13 @@ export class World {
       const key = cx + ',' + cz
       const have = this.chunks.get(key)
       // one ring of slack before a chunk swaps detail level, so riding along a boundary doesn't rebuild every frame
-      const segs = have ? (ring <= this.near ? SEGS : ring > this.near + 1 ? FAR_SEGS : have.userData.segs) : ring <= this.near ? SEGS : FAR_SEGS
+      const wet = this.near > 1 && ring <= (have?.userData.segs === WET_SEGS ? 2 : 1) && this.wetChunk(cx, cz)
+      const segs = wet ? WET_SEGS : have && have.userData.segs !== WET_SEGS ? (ring <= this.near ? SEGS : ring > this.near + 1 ? FAR_SEGS : have.userData.segs) : ring <= this.near ? SEGS : FAR_SEGS
       if (have && have.userData.segs === segs) continue
       if (built >= budget || late()) continue
       if (have) this.disposeChunk(have)
       this.chunks.set(key, this.buildChunk(cx, cz, segs))
-      built += segs === SEGS ? 1 : 0.2
+      built += segs === WET_SEGS ? 3 : segs === SEGS ? 1 : 0.2
     }
     for (const [key, ch] of this.chunks) {
       const [cx, cz] = key.split(',').map(Number)
@@ -590,10 +599,10 @@ export class World {
       const G = Math.min(RANGE, 150)
       for (const l of logsInRect(px - G, pz - G, px + G, pz + G, this.cfg)) {
         // a trunk lies along the ground it fell on, most of it above the snow on one side
-        const e = l.half * 0.95, y = (k) => heightAt(l.x + l.dx * e * k, l.z + l.dz * e * k, this.cfg), a = y(-1), b = y(1)
-        o.position.set(l.x, l.look === 'stump' ? y(0) - 0.35 : (a + b) / 2 + (l.look === 'log' ? -0.12 : 0.08 * l.s), l.z)
+        const g = (x, z) => heightAt(x, z, this.cfg), lie = l.half ? restOn(l.x, l.z, l.dx, l.dz, l.half * 0.95, g) : null
+        o.position.set(l.x, !lie || l.look === 'stump' ? g(l.x, l.z) - 0.35 : lie.y + (l.look === 'log' ? -0.12 : 0.02 * l.s), l.z)
         o.scale.setScalar(l.s)
-        o.rotation.set(0, -Math.atan2(l.dz, l.dx), l.half ? Math.atan2(b - a, 2 * e) : 0, 'YXZ')
+        o.rotation.set(0, -Math.atan2(l.dz, l.dx), lie ? Math.atan(lie.tilt) : 0, 'YXZ')
         o.updateMatrix()
         stand(this.sorts[l.look], o.matrix)
       }

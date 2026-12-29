@@ -18,6 +18,7 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-29 — Water seating (`seat`, `ribbon`, `WET_SEGS`, `restOn`) and full freeze on pause (dt 0 in `frame`). Checked in the browser on the generated mountain; real-map streams only on a made-up elevation map.
 - 2026-12-29 — Collisions: `CRASH_IN` (7.5 m/s into it) in physics.js decides crash or slide; `slip` and `shuffleOut` get you round and out of tree wells.
 - 2026-12-29 — Park rebuilt: `parksnow.js` skins over lowered terrain, `ridePipe` in physics.js, `KICK` jump table in park.js, swept rails and printed boxes in `parkmodels.js`, leaned pipe camera in main.js. Music in `music.js` (J next, K station). Checked in the browser on the generated mountain, not on a real resort; tracks were never listened to.
 - 2026-12-29 — Storm fronts (`arrive`, `stormNow` in `weather.js`; wall in `front.js`) and recorded sound (`audio.js`, `scripts/make-sounds.py`). Claude cannot hear: levels were checked by meter only, so the owner's ears decide. To measure a level, clear `__game.storm.bolts` and wait 30 s first, or thunder still on its way spoils it.

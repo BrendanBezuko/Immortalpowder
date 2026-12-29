@@ -1,5 +1,6 @@
 import { rockPoint, rockReach, rockShapeOf, rockTurnOf } from '../src/shapes.js'
 import { propHit } from '../src/solids.js'
+import { ribbon, restOn } from '../src/watermesh.js'
 import { existsSync } from 'fs'
 import { STATIONS, STATION_OPTIONS, shuffle } from '../src/music.js'
 import { pipeAt, parkDig, parkSurface } from '../src/park.js'
@@ -2850,3 +2851,30 @@ describe('running into things', () => {
   })
 })
 
+describe('water sits in the mountain', () => {
+  it('the drawn edge of a stream never hangs over the ground, nor does the ground come up through it', () => {
+    const c = { ...DEFAULTS }
+    let n = 0, hang = 0, worst = 0
+    for (const { pts } of riversNear(0, -800, c, 500)) {
+      const p = ribbon(pts, c).attributes.position, M = 5
+      for (let i = M * 6; i < p.count - M * 6; i += M) for (const [e, k] of [[i, i + 1], [i + 4, i + 3]]) {
+        // just past the edge of the strip, which is itself past the last of the water
+        const x = p.getX(e) * 1.02 - p.getX(k) * 0.02, z = p.getZ(e) * 1.02 - p.getZ(k) * 0.02, gap = p.getY(e) - heightAt(x, z, c)
+        n++
+        if (gap > 0.1) hang++
+        worst = Math.max(worst, gap)
+      }
+    }
+    expect(n).toBeGreaterThan(500)
+    expect(hang / n).toBeLessThan(0.02)
+    expect(worst).toBeLessThan(0.8)
+  })
+  it('a trunk rests on the ground: never through it, and always touching either side of its middle', () => {
+    const ground = (x) => Math.sin(x * 1.3) * 0.6 + x * 0.4
+    for (let x = 0; x < 20; x += 0.7) {
+      const lie = restOn(x, 0, 1, 0, 3, ground), gaps = Array.from({ length: 17 }, (_, i) => { const d = ((i - 8) / 8) * 3; return [d, lie.y + lie.tilt * d - ground(x + d)] })
+      for (const side of [gaps.slice(0, 9), gaps.slice(8)]) expect(Math.min(...side.map((g) => g[1]))).toBeLessThan(0.02)
+      expect(Math.min(...gaps.map((g) => g[1]))).toBeGreaterThan(-0.02)
+    }
+  })
+})

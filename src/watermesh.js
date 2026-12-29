@@ -13,17 +13,18 @@ const REACH = 1400 // metres of a generated mountain's creeks to keep built
 const STUFF = 170 // metres around you that have their stones and logs
 const ROCKS = 420, LOGS = 90 // the most of each shape to draw
 
-function waterMaterial(shared) {
+function waterMaterial(shared, near) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1, metalness: 0, transparent: true })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
+    sh.uniforms.uNear = near
     addShore(sh)
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aFlow; attribute float aIce; varying vec4 vFlow; varying float vIce; varying vec3 vWp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow; vIce = aIce; vWp = (modelMatrix * vec4(position, 1.0)).xyz;')
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
-        varying vec4 vFlow; varying float vIce; varying vec3 vWp; uniform float uTime; float foamW; float iceW; vec2 wRip;${GNARL_GLSL}
+        varying vec4 vFlow; varying float vIce; varying vec3 vWp; uniform vec4 uNear; uniform float uTime; float foamW; float iceW; vec2 wRip;${GNARL_GLSL}
         float wH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         vec3 wN(vec2 p){ vec2 i = floor(p), f = fract(p), u = f*f*(3.0-2.0*f), du = 6.0*f*(1.0-f);
           float a = wH(i), b = wH(i+vec2(1,0)), c = wH(i+vec2(0,1)), d = wH(i+vec2(1,1));
@@ -44,6 +45,8 @@ function waterMaterial(shared) {
           return c * (0.42 + 0.72 * (1.0 - smoothstep(0.0, 0.7, v.x))) * mix(0.22, 1.0, smoothstep(0.02, 0.22, v.y - v.x)) * (0.8 + 0.4 * wN(p * 5.0).x); }`)
       // vFlow: metres downstream, metres across from the middle, half the width, how steeply it falls
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        // only over the ground its bed is cut into: the coarse squares further off have no bed, and show it as a colour
+        if (vWp.x < uNear.x || vWp.z < uNear.y || vWp.x > uNear.z || vWp.z > uNear.w) discard;
         float wDist = length(vViewPosition);
         float hw = max(vFlow.z + streamEdge(vWp.xz, vFlow.z), 0.1), inside = hw - abs(vFlow.y); // where the edge has wandered to
         if (inside < -0.25) discard;
@@ -167,19 +170,26 @@ function logGeometry() {
   return g
 }
 
-function ribbon(pts, c) {
-  const n = pts.length, pos = new Float32Array(n * 9), flow = new Float32Array(n * 12), nor = new Float32Array(n * 9), ice = new Float32Array(n * 3), idx = []
+const ACROSS = 4 // squares across the water
+export function ribbon(coarse, c) {
+  // a row every 3 metres or so, each point at the level its bed was cut for: that way it also lies right round a bend
+  const pts = []
+  coarse.forEach((b, i) => {
+    const a = coarse[i - 1], m = a ? Math.max(1, Math.round((b.s - a.s) / 3.3)) : 1
+    for (let k = a ? 1 : m; k <= m; k++) { const t = k / m, f = (q) => (a ? a[q] + (b[q] - a[q]) * t : b[q]); pts.push({ x: f('x'), z: f('z'), y: f('y'), w: f('w'), s: f('s') }) }
+  })
+  const n = pts.length, M = ACROSS + 1, pos = new Float32Array(n * M * 3), flow = new Float32Array(n * M * 4), nor = new Float32Array(n * M * 3), ice = new Float32Array(n * M), idx = []
   pts.forEach((p, i) => {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1
-    const y = levelOf(p, c), fall = (levelOf(a, c) - levelOf(b, c)) / l, w = p.w + streamAmp(p.w) + 0.3, il = 1 / Math.hypot(1, fall), cover = coverAt(p.x, p.z, c)
-    for (let k = -1; k <= 1; k++) {
-      const o = i * 3 + k + 1
-      pos.set([p.x + (dz / l) * w * k, y, p.z - (dx / l) * w * k], o * 3)
+    const a = pts[Math.max(0, i - 2)], b = pts[Math.min(n - 1, i + 2)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1
+    const own = levelOf(p, c), fall = (levelOf(a, c) - levelOf(b, c)) / l, w = p.w + streamAmp(p.w) + 0.3, il = 1 / Math.hypot(1, fall), cover = coverAt(p.x, p.z, c)
+    for (let j = 0; j < M; j++) {
+      const o = i * M + j, k = (j / ACROSS) * 2 - 1, x = p.x + (dz / l) * w * k, z = p.z - (dx / l) * w * k, r = k ? riverAt(x, z, c) : null
+      pos.set([x, r && Math.abs(r.y - own) < 1.5 ? r.y : own, z], o * 3) // (further off than that is another stream's)
       nor.set([(dx / l) * fall * il, il, (dz / l) * fall * il], o * 3)
       flow.set([p.s, w * k, p.w, fall], o * 4)
       ice[o] = cover
     }
-    if (i) for (let k = 0; k < 2; k++) { const o = (i - 1) * 3 + k; idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4) } // wound so that its face is the side you see from above
+    if (i) for (let k = 0; k < ACROSS; k++) { const o = (i - 1) * M + k; idx.push(o, o + M, o + 1, o + 1, o + M, o + M + 1) } // wound so that its face is the side you see from above
   })
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
@@ -190,11 +200,25 @@ function ribbon(pts, c) {
   return g
 }
 
+// How a straight trunk comes to rest on uneven ground: on the two places, one either side of its middle, that hold it up
+// the highest. half: half its length. Returns { y (the ground line at its middle), tilt (rise per metre along dx, dz) }.
+export function restOn(x, z, dx, dz, half, ground) {
+  const N = 8, h = (k) => ground(x + (dx * half * k) / N, z + (dz * half * k) / N), a = [], b = []
+  for (let k = 1; k <= N; k++) { a.push(h(-k)); b.push(h(k)) }
+  let y = -Infinity, tilt = 0
+  for (let i = 1; i <= N; i++) for (let j = 1; j <= N; j++) {
+    const t = ((b[j - 1] - a[i - 1]) / (i + j)), mid = a[i - 1] + t * i
+    if (mid > y) { y = mid; tilt = (t * N) / half }
+  }
+  return { y: Math.max(y, h(0)), tilt }
+}
+
 export class Water {
   constructor(scene, shared) {
     this.group = new THREE.Group()
     scene.add(this.group)
-    this.mat = waterMaterial(shared)
+    this.near = { value: new THREE.Vector4(0, 0, 0, 0) }
+    this.mat = waterMaterial(shared, this.near)
     this.mat.side = THREE.DoubleSide
     this.made = new Map()
     const many = (geo, mat, cap) => {
@@ -260,11 +284,11 @@ export class Water {
       for (const l of stuff.logs) {
         const near = riverAt(l.x, l.z, c)
         if (logs >= LOGS || !near || c.resort?.on(l.x, l.z) > 0.12) continue
-        // it rests on the two banks, clear of the water
-        const ya = heightAt(l.x - l.dx * l.half, l.z - l.dz * l.half, c), yb = heightAt(l.x + l.dx * l.half, l.z + l.dz * l.half, c)
-        o.position.set(l.x, Math.max((ya + yb) / 2 + l.r * 0.5, near.y + l.r + 0.12), l.z)
+        // it rests on whatever is highest under it on either side, clear of the water
+        const lie = restOn(l.x, l.z, l.dx, l.dz, l.half, (x, z) => heightAt(x, z, c))
+        o.position.set(l.x, Math.max(lie.y + l.r * 0.55, near.y + l.r + 0.12), l.z)
         o.scale.set(l.half * 2, l.r, l.r)
-        o.rotation.set(0, -Math.atan2(l.dz, l.dx), Math.atan2(yb - ya, 2 * l.half), 'YXZ')
+        o.rotation.set(0, -Math.atan2(l.dz, l.dx), Math.atan(lie.tilt), 'YXZ')
         o.updateMatrix()
         this.logs.setMatrixAt(logs++, o.matrix)
       }

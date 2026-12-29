@@ -300,3 +300,5 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 139. As a rider, jumps are built like real ones: a curved take-off with a crisp lip, a flat deck, and a steep landing that is long enough to come down on, bigger where the hill is steep enough to carry me over.
 140. As a rider, rails and boxes look like the real things: bent steel on uprights with feet, tubes with bolted flanges, boxes with printed tops and steel edges, and long enough to do something on.
 141. As a rider, I only crash into a tree, a boulder or anything else solid when I hit it with real speed. Slower than that I slide round it and ride on, and I am never knocked down over and over by the same one.
+142. As a rider, a paused game is completely still: my view, the snow and the clouds all stop, and carry on from there.
+143. As a rider, water sits in the mountain: streams and lakes lie in their beds with no edge hanging in the air and no ground poking through, near or far, and fallen trunks rest on the ground.

@@ -2,7 +2,8 @@
 // lowest neighbour, and where enough of the mountain has come together there is a stream, further down a river. A generated
 // mountain has creeks winding down through its forests. Above the trees it is all under the snow.
 import { fbm, hash2, procBase } from './terrain.js'
-import { gnarl, streamEdge } from './gnarl.js'
+import { gnarl, streamEdge, streamAmp } from './gnarl.js'
+import { demHeight } from './dem.js'
 import { SHOULDER, EVERY, LONG, alpineAt } from './alpine.js'
 
 const smooth = (a, b, x) => {
@@ -24,6 +25,21 @@ const leanAt = (x, z, c) => smooth(0.36, 0.64, fbm(x * 0.021 + 50, z * 0.021, se
 export const coverAt = (x, z, c) => smooth(0.52, 0.72, fbm(x * 0.017 + 9, z * 0.017, seedOf(c) + 73, 2))
 // pools and narrows: what to multiply the width by
 const poolAt = (x, z, seed) => 0.72 + 0.62 * fbm(x * 0.031, z * 0.031 + 20, seed + 74, 2)
+// Water lies in the lowest of the ground across it. Its level is set by the lower of its two banks, not by its middle, and
+// between one point and the next it never stands above a dip, so no edge of it is ever left hanging over a slope.
+// ground(x, z): the mountain before the water cut into it. pts: { x, z, y, w }, from the top down. drop: the least it falls.
+function seat(pts, ground, drop) {
+  const low = (x, z, ux, uz, w) => {
+    const k = w + streamAmp(w) + 1.2
+    return Math.min(ground(x, z), ground(x - uz * k, z + ux * k), ground(x + uz * k, z - ux * k))
+  }
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / l, uz = (b.z - a.z) / l
+    p.y = Math.min(p.y, low(p.x, p.z, ux, uz, p.w) - (p.gorge || 0))
+    if (!i) continue
+    p.y = Math.min(p.y, a.y - drop, 2 * (low((p.x + a.x) / 2, (p.z + a.z) / 2, ux, uz, p.w) - (p.gorge || 0)) - a.y)
+  }
+}
 export const GORGE = 2.4 // metres a gorge is cut below the ground it runs through
 
 // ---------- where it runs on a real mountain ----------
@@ -111,25 +127,34 @@ function trace(dem) {
     if (join) for (const p of pts) p.y = Math.max(p.y, join.y)
     q = head
     for (const p of pts) { if (!done.has(q)) done.set(q, p); q = to[q] }
-    rivers.push(finish(pts))
+    rivers.push(finish(pts, dem, join))
   }
   return rivers
 }
 // Points closer together along a smooth line, and how far down it each one is.
-function finish(pts) {
+function finish(pts, dem, join) {
   const out = []
   let s = 0
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[Math.min(pts.length - 1, i + 2)]
+    b.at = out.length
     const m = Math.max(1, Math.round(Math.hypot(c.x - b.x, c.z - b.z) / 10))
     for (let k = 0; k < m; k++) {
       const t = k / m, f = (p) => 0.5 * (2 * b[p] + (c[p] - a[p]) * t + (2 * a[p] - 5 * b[p] + 4 * c[p] - d[p]) * t * t + (3 * b[p] - a[p] - 3 * c[p] + d[p]) * t * t * t)
       out.push({ x: f('x'), z: f('z'), y: b.y + (c.y - b.y) * t, w: b.w + (c.w - b.w) * t })
     }
   }
+  pts[pts.length - 1].at = out.length
   out.push({ ...pts[pts.length - 1] })
   out.forEach((p, i) => (p.s = i ? (s += Math.hypot(p.x - out[i - 1].x, p.z - out[i - 1].z)) : 0))
   for (const p of out) p.w *= smooth(-5, 60, p.s) // it comes out from under the snow
+  for (const p of out) p.gorge = GORGE * gorgeAt(p.x, p.z, { dem })
+  seat(out, (x, z) => demHeight(dem, x, z), 0)
+  if (join) { // it comes down to the river it runs into, and meets it level
+    for (const p of out) p.y = Math.max(p.y, join.y)
+    out[out.length - 1].y = join.y
+  }
+  for (const p of pts) p.y = out[p.at].y // for those that will run into this one
   return out
 }
 
@@ -168,9 +193,10 @@ function creek(lane, stretch, c) {
   pts = []
   for (let a = from; a <= to; a += 10) {
     const x = (lane + 0.5) * LANE + (fbm(a * 0.006, lane * 9.7, c.seed + 90, 2) - 0.5) * 190 + 7 * Math.sin(a * 0.05 + lane)
-    const on = (a - from) / (to - from), y = procBase(x, -a, c, 1) - GORGE * gorgeAt(x, -a, c), last = pts[pts.length - 1]
-    pts.push({ x, z: -a, y: last ? Math.min(last.y - 0.4, y) : y, w: (1 + 3.6 * on) * poolAt(x, -a, c.seed) * smooth(0, 0.06, on) * smooth(1, 0.95, on), s: last ? last.s + Math.hypot(x - last.x, 10) : 0 })
+    const on = (a - from) / (to - from), y = 1e9, last = pts[pts.length - 1]
+    pts.push({ x, z: -a, y, gorge: GORGE * gorgeAt(x, -a, c), w: (1 + 3.6 * on) * poolAt(x, -a, c.seed) * smooth(0, 0.06, on) * smooth(1, 0.95, on), s: last ? last.s + Math.hypot(x - last.x, 10) : 0 })
   }
+  seat(pts, (x, z) => Math.min(procBase(x, z, c, 1), procBase(x, z, c, 0)), 0.4)
   made.map.set(k, pts)
   return pts
 }
@@ -241,7 +267,8 @@ export function cutBed(h, r, c, x, z) {
   // a shelving bank starts behind a bar of stones and takes its time; a cut bank stands straight up out of the water
   const from = r.w + 0.25 + (1 - steep) * (1.15 + 2.2 * (1 - gorgeAt(r.cx, r.cz, c)))
   const wide = (0.9 + Math.min(4.5, 0.42 * rise)) * steep + (3.6 + Math.min(34, 1.5 * rise)) * (1 - steep)
-  let deep = r.y - 0.06 - (BED - 0.06) * smooth(r.w * 1.02, r.w * 0.6, r.d) // it shelves up to the edge
+  // it shelves up to the edge, and just past that the stones stand clear of the water, all the way round
+  let deep = r.y - 0.06 - (BED - 0.06) * smooth(r.w * 1.02, r.w * 0.6, r.d) + 0.15 * smooth(r.w, r.w + 0.6, r.d)
   const ice = iceAt(x, z, r, c)
   if (ice > 0) deep += (r.y + ICE_TOP - deep) * ice
   return deep + (h - deep) * smooth(from, from + wide, r.d)
