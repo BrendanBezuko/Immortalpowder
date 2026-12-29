@@ -1,7 +1,7 @@
 // Streams and rivers (pure, no three.js). On a real mountain the water goes where it really would: every spot drains to its
 // lowest neighbour, and where enough of the mountain has come together there is a stream, further down a river. A generated
 // mountain has creeks winding down through its forests. Above the trees it is all under the snow.
-import { fbm, procBase } from './terrain.js'
+import { fbm, hash2, procBase } from './terrain.js'
 import { SHOULDER, EVERY, LONG, alpineAt } from './alpine.js'
 
 const smooth = (a, b, x) => {
@@ -10,6 +10,20 @@ const smooth = (a, b, x) => {
 }
 const STREAM = 0.22 // square km of mountain it takes to feed one
 const CELL = 48, REACH = 62 // metres either side of the water that know about it
+
+// ---------- what each stretch of it is like ----------
+// All read off the place itself, so the ground, the water drawn on it and the snow beside it always agree.
+const clamp01 = (v) => Math.min(1, Math.max(0, v))
+const seedOf = (c) => (c.dem ? 0 : c.seed ?? 0)
+// 1 where it has cut down between steep banks, 0 where it runs level with the ground beside it
+export const gorgeAt = (x, z, c) => smooth(0.5, 0.66, fbm(x * 0.011, z * 0.011, seedOf(c) + 71, 2))
+// which bank the current is cutting into: 1 the left one looking downstream, -1 the right
+const leanAt = (x, z, c) => smooth(0.36, 0.64, fbm(x * 0.021 + 50, z * 0.021, seedOf(c) + 72, 2)) * 2 - 1
+// how far a sheet of snow-covered ice has grown out from the banks: 0 none, 1 right across
+export const coverAt = (x, z, c) => smooth(0.52, 0.72, fbm(x * 0.017 + 9, z * 0.017, seedOf(c) + 73, 2))
+// pools and narrows: what to multiply the width by
+const poolAt = (x, z, seed) => 0.72 + 0.62 * fbm(x * 0.031, z * 0.031 + 20, seed + 74, 2)
+export const GORGE = 2.4 // metres a gorge is cut below the ground it runs through
 
 // ---------- where it runs on a real mountain ----------
 // Floods the map from its edge inwards, always over the lowest rim, which finds the way out of every hollow.
@@ -87,6 +101,11 @@ function trace(dem) {
       pts[i].x = (pts[i - 1].x + 2 * pts[i].x + pts[i + 1].x) / 4
       pts[i].z = (pts[i - 1].z + 2 * pts[i].z + pts[i + 1].z) / 4
     }
+    for (const p of pts) if (!p.cut) { // here and there it has cut itself a gorge
+      p.y -= GORGE * gorgeAt(p.x, p.z, { dem })
+      p.w *= poolAt(p.x, p.z, 0)
+      p.cut = 1
+    }
     for (let i = 1; i < pts.length; i++) pts[i].y = Math.min(pts[i].y, pts[i - 1].y) // water never runs uphill
     if (join) for (const p of pts) p.y = Math.max(p.y, join.y)
     q = head
@@ -148,8 +167,8 @@ function creek(lane, stretch, c) {
   pts = []
   for (let a = from; a <= to; a += 10) {
     const x = (lane + 0.5) * LANE + (fbm(a * 0.006, lane * 9.7, c.seed + 90, 2) - 0.5) * 190 + 7 * Math.sin(a * 0.05 + lane)
-    const on = (a - from) / (to - from), y = procBase(x, -a, c, 1), last = pts[pts.length - 1]
-    pts.push({ x, z: -a, y: last ? Math.min(last.y - 0.4, y) : y, w: (1 + 3.6 * on) * smooth(0, 0.06, on) * smooth(1, 0.95, on), s: last ? last.s + Math.hypot(x - last.x, 10) : 0 })
+    const on = (a - from) / (to - from), y = procBase(x, -a, c, 1) - GORGE * gorgeAt(x, -a, c), last = pts[pts.length - 1]
+    pts.push({ x, z: -a, y: last ? Math.min(last.y - 0.4, y) : y, w: (1 + 3.6 * on) * poolAt(x, -a, c.seed) * smooth(0, 0.06, on) * smooth(1, 0.95, on), s: last ? last.s + Math.hypot(x - last.x, 10) : 0 })
   }
   made.map.set(k, pts)
   return pts
@@ -167,7 +186,8 @@ export function riversNear(x, z, c, far) {
 }
 const flows = (c) => !c.school && (c.water ?? 1) > 0 && (c.features ?? 0) > 0
 
-// The nearest water to a point: d metres to the middle of it, w half its width, y how high it stands. Null when far away.
+// The nearest water to a point: d metres to the middle of it, w half its width, y how high it stands, (cx, cz) the
+// nearest point of its middle and side which bank you are on (1 left looking downstream). Null when far away.
 export function riverAt(x, z, c) {
   if (!flows(c)) return null
   let segs = null
@@ -185,7 +205,7 @@ export function riverAt(x, z, c) {
     const d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t), w = a.w + (b.w - a.w) * t
     if (d - w < least) {
       least = d - w
-      best = { d, w, y: a.y + (b.y - a.y) * t }
+      best = { d, w, y: a.y + (b.y - a.y) * t, cx: a.x + dx * t, cz: a.z + dz * t, side: dx * (z - a.z) - dz * (x - a.x) < 0 ? 1 : -1 }
     }
   }
   if (!best || best.w < 0.25) return null
@@ -196,15 +216,68 @@ export function riverAt(x, z, c) {
 export const levelOf = (p, c) => p.y * (c.dem ? c.relief ?? 1 : 1) - 0.9 - 0.14 * p.w
 export const BED = 0.45 // how deep you stand in it
 
-// Cuts the bed and its banks into the ground at height h.
-export function cutBed(h, r) {
-  const bank = 5 + Math.min(34, 1.5 * Math.abs(h - r.y)), deep = r.y - 0.06 - (BED - 0.06) * smooth(r.w * 1.02, r.w * 0.6, r.d) // it shelves up to the edge
-  return deep + (h - deep) * smooth(r.w + 1.4, r.w + bank, r.d)
+// How steep the bank on this side is: 0 a shelving one you can ride down to the water, 1 a cut bank.
+export function bankAt(r, c) {
+  const lean = leanAt(r.cx, r.cz, c) * r.side, gorge = gorgeAt(r.cx, r.cz, c)
+  return clamp01(gorge * (1 + 0.6 * lean) + 0.7 * smooth(0.5, 0.95, lean))
 }
-// Is there open water to ride into at (x, z)? Runs and parks have a snow bridge over it.
+// How solid a sheet of ice with snow on it lies over the water at (x, z): 0 open water, 1 it will carry you. It grows out
+// from the banks with a ragged edge, and in places it has closed right over.
+export function iceAt(x, z, r, c) {
+  const cover = coverAt(r.cx, r.cz, c)
+  if (cover <= 0 || r.d > r.w + 2) return 0
+  const edge = r.w * (1.05 - 1.4 * cover) + (fbm(x * 0.4, z * 0.4, 75, 2) - 0.5) * 1.4 // metres from the middle to where it ends
+  return smooth(edge - 0.1, edge + 0.9, r.d) * smooth(0, 0.12, cover)
+}
+export const ICE_TOP = 0.14 // metres the snow on the ice stands above the water
+const FAR_BANK = 44 // metres past the water's edge where no bank reaches
+
+// Cuts the bed and its banks into the ground at height h.
+export function cutBed(h, r, c, x, z) {
+  if (r.d >= r.w + FAR_BANK) return h
+  const steep = bankAt(r, c), rise = Math.abs(h - r.y)
+  // a shelving bank starts behind a bar of stones and takes its time; a cut bank stands straight up out of the water
+  const from = r.w + 0.25 + (1 - steep) * (1.15 + 2.2 * (1 - gorgeAt(r.cx, r.cz, c)))
+  const wide = (0.9 + Math.min(4.5, 0.42 * rise)) * steep + (3.6 + Math.min(34, 1.5 * rise)) * (1 - steep)
+  let deep = r.y - 0.06 - (BED - 0.06) * smooth(r.w * 1.02, r.w * 0.6, r.d) // it shelves up to the edge
+  const ice = iceAt(x, z, r, c)
+  if (ice > 0) deep += (r.y + ICE_TOP - deep) * ice
+  return deep + (h - deep) * smooth(from, from + wide, r.d)
+}
+// Is there open water to ride into at (x, z)? Runs and parks have a snow bridge over it, and ice carries you.
 export function openWater(x, z, c) {
   const r = riverAt(x, z, c)
-  return r && r.d < r.w && !(c.resort?.on(x, z) > 0.12) ? r : null
+  return r && r.d < r.w && !(c.resort?.on(x, z) > 0.12) && iceAt(x, z, r, c) < 0.5 ? r : null
+}
+// Beside open water the snow is melted back off the stones: 0..1, how bare the ground is at (x, z).
+export function shoreAt(x, z, c) {
+  const r = riverAt(x, z, c)
+  if (!r || r.d > r.w + 3.2 || c.resort?.on(x, z) > 0.12) return 0
+  const reach = 0.5 + 2.2 * fbm(x * 0.23, z * 0.23, 76, 2) * (1 - 0.5 * bankAt(r, c))
+  return smooth(r.w + reach, r.w + reach * 0.4, r.d) * (1 - iceAt(x, z, r, c))
+}
+
+// ---------- what lies in it ----------
+// Stones in the water and along its edge, and trunks fallen across it, for the stretch between two points of a stream.
+// rocks: { x, z, s (metres), turn, wet (it stands in the water) }. logs: { x, z, dx, dz (which way it lies), half (its
+// half length), r (how thick) }.
+export function stuffAlong(a, b, c) {
+  const rocks = [], logs = []
+  const w = (a.w + b.w) / 2
+  if (w < 0.45) return { rocks, logs }
+  const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l
+  const ix = Math.round(a.x * 8), iz = Math.round(a.z * 8), R = (k) => hash2(ix + k * 7, iz - k * 13, 811)
+  const gorge = gorgeAt(a.x, a.z, c), n = Math.round((2.2 + 2.6 * R(0) + 3 * gorge) * Math.min(1.6, l / 10))
+  for (let i = 0; i < n; i++) {
+    const t = R(i * 4 + 1), off = (R(i * 4 + 2) * 2 - 1) * (w + 1.7), luck = R(i * 4 + 3)
+    rocks.push({ x: a.x + dx * t - uz * off, z: a.z + dz * t + ux * off, s: (0.2 + 0.55 * luck * luck + 0.5 * luck ** 9) * (0.75 + 0.07 * Math.min(8, w)) * (1 + 0.5 * gorge), turn: R(i * 4 + 4) * 6.283, wet: Math.abs(off) < w })
+  }
+  if (R(90) < 0.13 + 0.1 * gorge) {
+    const t = R(91), lie = (R(92) - 0.5) * 1.3, co = Math.cos(lie), si = Math.sin(lie)
+    // across the water, more or less
+    logs.push({ x: a.x + dx * t, z: a.z + dz * t, dx: -uz * co + ux * si, dz: ux * co + uz * si, half: Math.min(8, w + 1.8 + 2.4 * R(93)), r: 0.13 + 0.14 * R(94) })
+  }
+  return { rocks, logs }
 }
 
 // ---------- the lower mountain ----------

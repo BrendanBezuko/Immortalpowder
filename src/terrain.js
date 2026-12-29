@@ -78,13 +78,13 @@ export function heightAt(x, z, c, coarse = false) {
     const y = demHeight(c.dem, x, z) * (c.relief ?? 1), own = shapedAt(x, z, c), river = run > 0.9 ? riverAt(x, z, c) : null
     const still = river ? smoothstep(river.w + 1, river.w + 30, river.d) : 1 // nothing juts out into the water
     const h = y + (fine + rough + featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))) * run * still
-    return parkHeight(river ? cutBed(h, river) : h, x, z, c)
+    return parkHeight(river ? cutBed(h, river, c, x, z) : h, x, z, c)
   }
   if (c.school) return parkHeight(schoolBase(x, z, c.seed), x, z, c)
   const y = procBase(x, z, c, plastered(x, z, c)), own = shapedAt(x, z, c), river = riverAt(x, z, c)
   const still = river ? smoothstep(river.w + 1, river.w + 30, river.d) : 1
   let h = y + (featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))) * still
-  if (river) h = cutBed(h, river)
+  if (river) h = cutBed(h, river, c, x, z)
   const lake = lakeAt(x, z, c)
   if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.6, c) - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
   return parkHeight(h, x, z, c)

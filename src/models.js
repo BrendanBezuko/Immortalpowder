@@ -107,8 +107,8 @@ export function makePineGeometry() {
 
 // Boulder: a lump split along flat planes, the way rock breaks, with crisp edges between the faces. Colour, cracks
 // and the snow on top come from the shader (rock.js). shape picks which way it broke.
-export function makeRockGeometry(shape = 0) {
-  let g = new THREE.IcosahedronGeometry(1, 9)
+export function makeRockGeometry(shape = 0, detail = 9) {
+  let g = new THREE.IcosahedronGeometry(1, detail)
   const p = g.attributes.position
   for (let i = 0; i < p.count; i++) p.setXYZ(i, ...rockPoint(shape, p.getX(i), p.getY(i), p.getZ(i)))
   g.deleteAttribute('uv')

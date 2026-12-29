@@ -1318,6 +1318,7 @@ function frame(now) {
     camera.updateMatrixWorld()
     markSpot(spotUnder(mouse.x, mouse.y))
   } else pickMark.visible = false
+  if (import.meta.env.DEV && window.__view) { const v = window.__view; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]) } // dev: look at a spot from anywhere
   post.render(glare)
 }
 frame()

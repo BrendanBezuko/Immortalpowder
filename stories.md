@@ -266,3 +266,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 105. As a rider, each area has the trees that really grow there (pine, spruce, larch, tamarack, maple, poplar, Douglas fir, fir, sequoia), with snow on them and at their real size, so some are massive.
 106. As a rider, the ground is gnarled like real terrain, with logs, stumps and little saplings sticking out of the snow.
 107. As a player, I can see who made the free models in the game.
+108. As a rider, streams look like real ones: crystal clear water over a bed of stones, steep cut banks in some places and gentle ones I can ride down in others, rocks and fallen logs with moss on them, and sheets of snow-covered ice I can ride across.

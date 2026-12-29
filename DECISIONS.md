@@ -163,3 +163,14 @@ mountain would be many gigabytes. Saved tiles reveal where someone has looked, h
 **Alternatives:** Self-hosted map extracts for a few chosen mountains (possible later, needs approval and hosting).
 **Decided by:** Owner request, approach by Claude.
 
+
+### 2026-12-29 — Streams: everything about a stretch is read off its place
+**Decision:** Whether a stretch of stream is a gorge, which bank is cut, how far ice has grown over it and where its stones
+and logs lie are all noise sampled at the nearest point of its centre line (`water.js`). The ground, the snow, the water
+shader and the scenery each ask the same functions. A full ice sheet is the terrain itself, raised just above the water
+and drawn as snow; the water ribbon draws only the bare ice at its edge. The bed of stones is painted in the water shader.
+**Rationale:** Owner asked for natural-looking water: steep banks only sometimes, clear water, rocks, logs, moss, ice
+sheets. Sampling by place needs no ids per river and no stored state, and keeps physics and picture in agreement.
+**Alternatives:** Real refraction of the terrain under the water (rejected: a second render pass, and the bed is only
+1.25 m squares). Solid stream stones and logs (not done: they are small and stand in or over open water).
+**Decided by:** Owner request, approach by Claude.

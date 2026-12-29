@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { heightAt, bareRock, treesInRect, rocksInRect, plantsInRect, logsInRect } from './terrain.js'
 import { plastered, alpineAt } from './alpine.js'
 import { makeTree, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
-import { ROCK_GLSL } from './rock.js'
+import { ROCK_GLSL, NOISE_GLSL } from './rock.js'
 import { loadForest } from './forest.js'
 import { Water } from './watermesh.js'
 import { riverAt, lowAt } from './water.js'
@@ -21,16 +21,6 @@ const FAR_SEGS = 20 // chunks past NEAR_RING are coarse: at that distance only t
 const NEAR_RING = 3 // default; phones use fewer full-detail rings
 const CAP = 2500
 const NEAR_TREES = 80 // metres within which trees have all their boughs
-
-const NOISE_GLSL = /* glsl */ `
-  float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-  float wHash3(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }
-  // value noise that also returns its slope, so bumps can tilt the normal without a texture
-  vec3 wNoiseD(vec2 p){
-    vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f), du=6.0*f*(1.0-f);
-    float a=wHash(i), b=wHash(i+vec2(1.0,0.0)), c=wHash(i+vec2(0.0,1.0)), d=wHash(i+vec2(1.0,1.0));
-    return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*vec2(b-a+(a-b-c+d)*u.y, c-a+(a-b-c+d)*u.x));
-  }`
 
 // Snow and rock in one material. Nothing is textured: wind ripples, grain, rock strata and the glitter of
 // ice crystals are computed from world position, so there is no tiling and no download.
@@ -322,6 +312,7 @@ export class World {
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
     const pines = new THREE.Color(0x3b4a40), river = new THREE.Color(0x2b4c58)
     const lakeIce = new THREE.Color(0x3f7fa8)
+    const gravel = new THREE.Color(0x4a4a44), moss = new THREE.Color(0x2c3d14)
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
     const c = new THREE.Color()
@@ -361,6 +352,12 @@ export class World {
           c.lerp(pines, Math.min(0.74, cfg.treeDensity * 2.2) * Math.min(1, room * 1.6) * (1 + 0.25 * low.dense) * (1 - 0.8 * low.meadow) * (0.8 + 0.2 * Math.sin(x * 0.013) * Math.cos(z * 0.017)))
         }
         if (!sf.water) c.lerp(rock, steep)
+        if (!far) {
+          // by the water: wet stones in its bed and along its edge, and moss on the banks that stand over it
+          const r = riverAt(x, z, cfg)
+          if (sf.river) { c.copy(gravel); surf[(i / 3) * 4 + 3] = -0.95 }
+          else if (r && r.d < r.w + 9) c.lerp(moss, 0.85 * Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26))) * Math.min(1, (r.w + 9 - r.d) / 5) * (0.55 + 0.45 * Math.sin(x * 1.7) * Math.cos(z * 1.3)))
+        }
         if (far) {
           // squares too wide to show a stream's bed still show the water in it
           const r = riverAt(x, z, cfg)

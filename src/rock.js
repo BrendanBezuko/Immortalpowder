@@ -1,3 +1,14 @@
+// Noise shared by every shader that draws stone or snow.
+export const NOISE_GLSL = /* glsl */ `
+  float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+  float wHash3(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }
+  // value noise that also returns its slope, so bumps can tilt the normal without a texture
+  vec3 wNoiseD(vec2 p){
+    vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f), du=6.0*f*(1.0-f);
+    float a=wHash(i), b=wHash(i+vec2(1.0,0.0)), c=wHash(i+vec2(0.0,1.0)), d=wHash(i+vec2(1.0,1.0));
+    return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*vec2(b-a+(a-b-c+d)*u.y, c-a+(a-b-c+d)*u.x));
+  }`
+
 // Rock, computed from position in the world: beds of strata bent by folding, sets of straight
 // joints that split the rock into blocks, grain, iron stains and lichen. Shared by boulders and cliff faces, so both are the same mountain.
 export const ROCK_GLSL = /* glsl */ `

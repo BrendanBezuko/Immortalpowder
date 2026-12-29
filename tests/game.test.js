@@ -2102,7 +2102,7 @@ describe('the tutorial', () => {
 })
 
 import { SPECIES, FORM_H, regionOf, floraOf, speciesAt, treelineAt } from '../src/trees.js'
-import { riversNear, riverAt, levelOf, lowAt, openWater } from '../src/water.js'
+import { riversNear, riverAt, levelOf, lowAt, openWater, bankAt, iceAt, shoreAt, stuffAlong, ICE_TOP } from '../src/water.js'
 import { plantsInRect, logsInRect, trunkOf } from '../src/terrain.js'
 import { carve } from '../src/relief.js'
 import { unpackParts } from '../src/forest.js'
@@ -2126,7 +2126,9 @@ describe('a real mountain', () => {
       const p = pts[i]
       if (i % 9 || p.w < 1 || Math.abs(p.x) > H || Math.abs(p.z) > H) continue
       wet++
-      if (!openWater(p.x, p.z, c) || heightAt(p.x, p.z, c) > riverAt(p.x, p.z, c).y) over++
+      // open water lies below its level; where a sheet of ice has closed over it, the snow on that stands just above
+      const r = riverAt(p.x, p.z, c), ice = iceAt(p.x, p.z, r, c), y = heightAt(p.x, p.z, c)
+      if (ice < 0.5 ? !openWater(p.x, p.z, c) || y > r.y : openWater(p.x, p.z, c) || y > r.y + ICE_TOP + 1e-6) over++
     }
     expect([up, over]).toEqual([0, 0])
     expect(wet).toBeGreaterThan(20)
@@ -2137,6 +2139,42 @@ describe('a real mountain', () => {
     expect(all.length).toBeGreaterThan(2)
     for (const { pts } of all) for (let i = 1; i < pts.length; i++) expect(pts[i].y).toBeLessThan(pts[i - 1].y)
     expect(riversNear(0, 0, { ...g, school: true }, 900)).toHaveLength(0)
+  })
+  it('banks are cut steep in places and shelve gently in others, with ice sheets, stones and fallen trunks', () => {
+    const g = { ...DEFAULTS }, n = { steep: 0, gentle: 0, iced: 0, open: 0, rocks: 0, wet: 0, logs: 0, bare: 0 }, rise = { steep: [], gentle: [] }
+    for (const { pts } of riversNear(0, -1500, g, 900)) for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], p = pts[i], l = Math.hypot(p.x - a.x, p.z - a.z), ux = (p.x - a.x) / l, uz = (p.z - a.z) / l
+      if (p.w < 1.2) continue
+      const at = (d) => [p.x - uz * d, p.z + ux * d], r = riverAt(...at(p.w + 0.5), g), steep = bankAt(r, g), kind = steep > 0.8 ? 'steep' : steep < 0.1 ? 'gentle' : null
+      // how far the ground climbs in the first three metres back from the water
+      if (kind) { n[kind]++; rise[kind].push(heightAt(...at(p.w + 3.3), g) - heightAt(...at(p.w + 0.3), g) - (heightAt(...at(p.w + 13), g) - heightAt(...at(p.w + 10), g))) }
+      const mid = riverAt(p.x, p.z, g)
+      if (iceAt(p.x, p.z, mid, g) > 0.95) {
+        n.iced++
+        expect(openWater(p.x, p.z, g)).toBeNull()
+        expect(heightAt(p.x, p.z, g)).toBeCloseTo(mid.y + ICE_TOP, 1)
+        expect(surfaceAt(p.x, p.z, 0, 0, g).kind).not.toBe('water')
+      } else if (openWater(p.x, p.z, g)) {
+        n.open++
+        if (shoreAt(...at(p.w + 0.3), g) > 0.5) n.bare++
+      }
+      const stuff = stuffAlong(a, p, g)
+      expect(stuffAlong(a, p, g)).toEqual(stuff)
+      n.rocks += stuff.rocks.length
+      n.wet += stuff.rocks.filter((k) => k.wet).length
+      n.logs += stuff.logs.length
+      for (const k of stuff.logs) expect(Math.abs(k.dx * ux + k.dz * uz)).toBeLessThan(0.65) // they lie across it, not along it
+    }
+    const mean = (v) => v.reduce((x, y) => x + y, 0) / v.length
+    expect(n.steep).toBeGreaterThan(40)
+    expect(n.gentle).toBeGreaterThan(n.steep) // most of it you can ride down to
+    expect(mean(rise.steep)).toBeGreaterThan(mean(rise.gentle) + 0.8)
+    expect(n.iced).toBeGreaterThan(20)
+    expect(n.open).toBeGreaterThan(n.iced * 2)
+    expect(n.bare).toBeGreaterThan(n.open * 0.3)
+    expect(n.wet).toBeGreaterThan(n.rocks * 0.25)
+    expect(n.rocks).toBeGreaterThan(n.logs * 8)
+    expect(n.logs).toBeGreaterThan(10)
   })
   it('the forest is thickest low on the mountain and opens into meadows at the bottom', () => {
     const n = { high: [0, 0], dense: [0, 0], meadow: [0, 0] }

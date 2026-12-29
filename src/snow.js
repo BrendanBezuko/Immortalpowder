@@ -73,7 +73,8 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   depth += fresh * 0.25
   hard -= fresh * 0.45
   crust *= 1 - fresh * 0.8
-  return fin({ depth: clamp(depth), hard: clamp(hard), crust: clamp(crust), wet: B.wet })
+  const shore = shoreAt(x, z, c) // melted back off the stones at the water's edge
+  return fin({ depth: clamp(depth) * (1 - 0.85 * shore), hard: clamp(hard), crust: clamp(crust), wet: B.wet })
 }
 
 function fin(s) {
@@ -172,4 +173,4 @@ export function surfaceNoise(x, z, seed) {
 import { inPark } from './park.js'
 import { lakeAt, naturalAt, moundAdd } from './features.js'
 import { plastered } from './alpine.js'
-import { openWater } from './water.js'
+import { openWater, shoreAt } from './water.js'

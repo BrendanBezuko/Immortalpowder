@@ -18,6 +18,7 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-29 — Streams: gorges and gentle banks (`bankAt`, `gorgeAt`), snow-covered ice sheets (`iceAt`, terrain raised over the water), clear water over a painted bed of stones, mossy stones and logs (`stuffAlong`, drawn in `watermesh.js`). Dev hook `window.__view = [ex, ey, ez, tx, ty, tz]` fixes the camera for checking scenery.
 - 2026-12-22 — Powder sink is physical (`p.sinkD`, board clipped at the snow line), walk mode on F (`stepWalk`), Walk button on touch, X on gamepad.
 - 2026-12-22 — Hockey stop on Z/X (`p.stop`, `STOP_YAW`), board rolls onto its edge in carves and stops, snow wall spray.
 - 2026-12-22 — Artificially steep (45° default, to 58°), powder mounds everywhere (`pillows` setting, `moundAdd`), snow holds on steep faces, launches use arrival velocity, landings judged by speed into the slope.
