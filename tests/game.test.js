@@ -311,7 +311,7 @@ describe('tracks', () => {
   })
 })
 
-import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeRockGeometry, makeHollowGeometry, STRIPE_GEO, flexAt } from '../src/models.js'
+import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeTree, makeRockGeometry, makeHollowGeometry, STRIPE_GEO, flexAt } from '../src/models.js'
 
 describe('models', () => {
   it('every generated geometry is valid (a null geometry crashes the renderer)', () => {
@@ -1195,7 +1195,7 @@ describe('nothing sticks out of the mountain', () => {
       }
     }
     expect(lakes).toBeGreaterThan(5)
-    expect(worst).toBeLessThan(10) // was over 20
+    expect(worst).toBeLessThan(11) // was over 20; a couloir has a cornice over its mouth
   })
   it('overlapping piles of snow stop growing at about head height', () => {
     expect(settlePile(1.5)).toBe(1.5)
@@ -2098,5 +2098,123 @@ describe('the tutorial', () => {
     vi.unstubAllGlobals()
     expect(kept).toMatchObject({ features: 0.8, crewCount: 5, weatherMode: 'fog', volume: 0.2 })
     expect([kept.school, kept.own]).toEqual([undefined, undefined])
+  })
+})
+
+import { SPECIES, FORM_H, regionOf, floraOf, speciesAt, treelineAt } from '../src/trees.js'
+import { riversNear, riverAt, levelOf, lowAt, openWater } from '../src/water.js'
+import { plantsInRect, logsInRect, trunkOf } from '../src/terrain.js'
+import { carve } from '../src/relief.js'
+import { unpackParts } from '../src/forest.js'
+import { PRESETS as PLACES } from '../src/places.js'
+import fs from 'node:fs'
+
+describe('a real mountain', () => {
+  // two valleys running down between three ridges, onto a flat
+  const size = 192, res = 30, data = new Float32Array(size * size)
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) data[j * size + i] = 1900 + Math.max(0, 1500 - j * 10) + Math.abs(Math.sin((i / size) * Math.PI * 2)) * 420 * Math.max(0.05, 1 - j / 170)
+  const at = (lat, lon) => ({ ...DEFAULTS, relief: 1, dem: { data, size, res, big: 1, px0: size / 2, pz0: size / 2, lat, lon, treeline: 3000 } })
+  const c = at(43.6, -110.8), H = (size * res) / 2 - 200
+  const spots = (n) => Array.from({ length: n }, (_, i) => [(((i * 0.7548) % 1) * 2 - 1) * H, (((i * 0.5698) % 1) * 2 - 1) * H])
+
+  it('water runs down the valleys, never uphill, in a bed below its banks', () => {
+    const rivers = riversNear(0, 0, c, 1)
+    expect(rivers.length).toBeGreaterThan(1)
+    let up = 0, wet = 0, over = 0
+    for (const { pts } of rivers) for (let i = 1; i < pts.length; i++) {
+      if (pts[i].y > pts[i - 1].y + 1e-6) up++
+      const p = pts[i]
+      if (i % 9 || p.w < 1 || Math.abs(p.x) > H || Math.abs(p.z) > H) continue
+      wet++
+      if (!openWater(p.x, p.z, c) || heightAt(p.x, p.z, c) > riverAt(p.x, p.z, c).y) over++
+    }
+    expect([up, over]).toEqual([0, 0])
+    expect(wet).toBeGreaterThan(20)
+    expect(levelOf({ y: 100, w: 5 }, c)).toBeLessThan(100)
+  })
+  it('a generated mountain has creeks too, clear of the park, and the tutorial has none', () => {
+    const g = { ...DEFAULTS }, all = riversNear(0, -1500, g, 900)
+    expect(all.length).toBeGreaterThan(2)
+    for (const { pts } of all) for (let i = 1; i < pts.length; i++) expect(pts[i].y).toBeLessThan(pts[i - 1].y)
+    expect(riversNear(0, 0, { ...g, school: true }, 900)).toHaveLength(0)
+  })
+  it('the forest is thickest low on the mountain and opens into meadows at the bottom', () => {
+    const n = { high: [0, 0], dense: [0, 0], meadow: [0, 0] }
+    for (const [x, z] of spots(260)) {
+      const y = heightAt(x, z, c, true), low = lowAt(x, z, y, 0.15, c), k = low.meadow > 0.7 ? 'meadow' : low.dense > 0.8 ? 'dense' : low.up > 0.75 ? 'high' : null
+      if (k) { n[k][0]++; n[k][1] += treesInRect(x, z, x + 48, z + 48, c).length }
+    }
+    const [high, dense, meadow] = ['high', 'dense', 'meadow'].map((k) => n[k][1] / n[k][0])
+    expect(dense).toBeGreaterThan(high * 1.3)
+    expect(dense).toBeGreaterThan(meadow * 2)
+  })
+  it('each region has its own trees', () => {
+    const kinds = (lat, lon) => {
+      const s = new Set()
+      for (const [x, z] of spots(160)) for (const t of treesInRect(x, z, x + 60, z + 60, at(lat, lon))) s.add(t.sp)
+      return s
+    }
+    const has = (s, ...l) => { for (const k of l) expect([...s]).toContain(k) }
+    has(kinds(43.6, -110.8), 'lodgepole', 'subalpineFir', 'engelmann', 'innerDouglas')
+    has(kinds(51.1, -115.8), 'westernLarch')
+    has(kinds(50.06, -122.95), 'douglas', 'silverFir')
+    has(kinds(39.2, -120.3), 'sequoia', 'ponderosa')
+    has(kinds(53.56, -113.4), 'poplar', 'tamarack', 'whiteSpruce', 'jackPine')
+    has(kinds(44.5, -72.8), 'maple', 'tamarack', 'balsamFir')
+    has(kinds(46.5, 9.8), 'norway', 'larch')
+    for (const p of PLACES) expect(floraOf({ dem: { lat: p.lat, lon: p.lon } }), p.name).toBeTruthy()
+    expect([regionOf({ dem: { lat: 43, lon: 141 } }), regionOf({ dem: { lat: -36.4, lon: 148.4 } })]).toEqual(['japan', 'australia'])
+  })
+  it('trees come in every size up to their real one, giants stand apart, and the big ones are solid', () => {
+    const all = spots(300).flatMap(([x, z]) => treesInRect(x, z, x + 60, z + 60, at(39.2, -120.3)))
+    for (const t of all) expect(t.h).toBeLessThanOrEqual(SPECIES[t.sp].h[1] + 1e-6)
+    const h = all.map((t) => t.h).sort((a, b) => a - b), q = (f) => h[Math.floor(h.length * f)]
+    expect(q(0.9)).toBeGreaterThan(q(0.1) * 3)
+    const giants = all.filter((t) => t.sp === 'sequoia')
+    expect(Math.max(...giants.map((t) => t.h))).toBeGreaterThan(65)
+    expect(Math.max(...giants.map(trunkOf))).toBeGreaterThan(2)
+    const g = giants[0]
+    expect(treeHit(g.x + trunkOf(g) * 0.8, g.z, 0.3, at(39.2, -120.3))).toBeTruthy()
+  })
+  it('the tree line is where it is in that part of the world', () => {
+    for (const [lat, lon, m] of [[43.6, -110.8, 3000], [39.5, -106, 3500], [50.1, -122.9, 1850], [46.5, 9.8, 2200], [42.8, 140.7, 1500], [61, -149, 700], [-45, 168.8, 1250]]) expect(Math.abs(treelineAt(lat, lon) - m)).toBeLessThan(120)
+  })
+  it('species mix by height, and never fail to give one', () => {
+    for (const p of PLACES) for (let up = -0.2; up < 1.3; up += 0.1) for (const r of [0, 0.5, 0.9999]) for (const bank of [true, false]) expect(SPECIES[speciesAt(floraOf({ dem: p }), up, bank, r)]).toBeTruthy()
+  })
+  it('logs lie about and saplings stick out of the snow', () => {
+    let logs = 0, young = 0
+    for (const [x, z] of spots(120)) { logs += logsInRect(x, z, x + 60, z + 60, c).length; young += plantsInRect(x, z, x + 60, z + 60, c).filter((p) => p.young).length }
+    expect(logs).toBeGreaterThan(20)
+    expect(young).toBeGreaterThan(60)
+  })
+  it('the ground is broken up, but not on the runs of the tutorial', () => {
+    let rough = 0
+    for (const [x, z] of spots(200)) rough += Math.abs(carve(x, z, heightAt(x, z, c, true), c))
+    expect(rough / 200).toBeGreaterThan(0.25) // metres, flats and river banks included
+    expect(carve(0, -500, 0, { ...DEFAULTS, school: true })).toBe(0)
+  })
+})
+
+describe('tree models', () => {
+  it('every form is built at its real height, and light from afar', () => {
+    for (const form of Object.keys(FORM_H)) {
+      if (form === 'gnarl' || form === 'juhyo') continue
+      const [old, far, young] = ['old', 'far', 'young'].map((s) => makeTree(form, s))
+      for (const g of [old, far, young]) {
+        g.computeBoundingBox()
+        expect(g.attributes.position.array.every(Number.isFinite), form).toBe(true)
+      }
+      expect(Math.abs(old.boundingBox.max.y / FORM_H[form] - 1), form).toBeLessThan(0.15)
+      expect(young.boundingBox.max.y, form).toBeLessThan(6.5)
+      expect(far.attributes.position.count).toBeLessThan(old.attributes.position.count / 4)
+    }
+  })
+  it('the packed free models are all there and whole', () => {
+    const list = JSON.parse(fs.readFileSync('public/models/forest.json')), bin = fs.readFileSync('public/models/forest.bin')
+    const names = Object.keys(list.models || list)
+    for (const n of ['pine1', 'pine3', 'dead1', 'gnarl1', 'bare1', 'bush', 'grass1', 'log', 'stump']) expect(names).toContain(n)
+    expect(bin.length).toBeLessThan(400e3)
+    expect(typeof unpackParts).toBe('function')
   })
 })

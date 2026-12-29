@@ -73,11 +73,12 @@ export function parkDefs(place, data) {
 export function layResort(data, place, dem) {
   if (!data) return null
   const t = lonLatToTile(place.lon, place.lat, dem.z)
+  const big = dem.big || 1
   const ox = (t.x * 256 - dem.gx) * dem.res, oz = (t.y * 256 - dem.gy) * dem.res
   const x0 = -dem.px0 * dem.res, z0 = -dem.pz0 * dem.res, n = Math.ceil((dem.size * dem.res) / CELL)
   const near = new Uint8Array(n * n), id = new Uint16Array(n * n) // how much of a run is here, and which
   const inside = (q) => { const i = (q.x - x0) / CELL, j = (q.z - z0) / CELL; return i > 2 && j > 2 && i < n - 3 && j < n - 3 }
-  const place1 = (list) => (list || []).map((e) => ({ name: e.n, d: e.d, kind: e.k, area: !!e.a, pts: unpack(e.p).map((q) => ({ x: q.x + ox, z: q.z + oz })).filter(inside) })).filter((e) => e.pts.length > 1)
+  const place1 = (list) => (list || []).map((e) => ({ name: e.n, d: e.d, kind: e.k, area: !!e.a, pts: unpack(e.p).map((q) => ({ x: q.x * big + ox, z: q.z * big + oz })).filter(inside) })).filter((e) => e.pts.length > 1)
   const H = (q) => demHeight(dem, q.x, q.z)
   const put = (i, j, w, k) => {
     if (i < 0 || j < 0 || i >= n || j >= n) return
@@ -102,8 +103,22 @@ export function layResort(data, place, dem) {
       }
     }
   })
-  const out = { runs, lifts: place1(data.lifts), parks: parkDefs(place, data).map((p) => (p.at ? { ...p, at: { x: p.at.x + ox, z: p.at.z + oz } } : p)) }
-  out.blue = blueGrade(runs, H)
+  const out = { runs, lifts: place1(data.lifts), parks: parkDefs(place, data).map((p) => (p.at ? { ...p, at: { x: p.at.x * big + ox, z: p.at.z * big + oz } } : p)) }
+  out.blue = blueGrade(runs, H) * big // as it really is
+  // 1 on a run and right beside it .. 0 some 50 m away: a wild mountainside eases into a run instead of ending at its edge
+  const M = 4, m = Math.ceil(n / M), far = new Float32Array(m * m).fill(99)
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (near[j * n + i] > 60) far[Math.floor(j / M) * m + Math.floor(i / M)] = 0
+  const least = (o, q, d) => { if (far[q] + d < far[o]) far[o] = far[q] + d }
+  for (let j = 1; j < m; j++) for (let i = 1; i < m - 1; i++) { const o = j * m + i; least(o, o - 1, 1); least(o, o - m, 1); least(o, o - m - 1, 1.41); least(o, o - m + 1, 1.41) }
+  for (let j = m - 2; j >= 0; j--) for (let i = m - 2; i > 0; i--) { const o = j * m + i; least(o, o + 1, 1); least(o, o + m, 1); least(o, o + m + 1, 1.41); least(o, o + m - 1, 1.41) }
+  out.by = (x, z) => {
+    const u = (x - x0) / (CELL * M) - 0.5, v = (z - z0) / (CELL * M) - 0.5, i = Math.floor(u), j = Math.floor(v)
+    if (i < 0 || j < 0 || i > m - 2 || j > m - 2) return 0
+    const o = j * m + i, f = u - i, g = v - j
+    const d = (far[o] * (1 - f) + far[o + 1] * f) * (1 - g) + (far[o + m] * (1 - f) + far[o + m + 1] * f) * g
+    const t = Math.min(1, Math.max(0, (2.4 - d) / 1.9))
+    return t * t * (3 - 2 * t)
+  }
   // 0 off the runs .. 1 on one, easing over the last few metres
   out.on = (x, z) => {
     const u = (x - x0) / CELL, v = (z - z0) / CELL, i = Math.floor(u), j = Math.floor(v)

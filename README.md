@@ -19,5 +19,6 @@ Original first-person backcountry snowboard game (Three.js + Vite). Inspired by 
 ## License and credits
 - Game code: [MIT](LICENSE) (c) 2026 Brendan Bezuko. Use it, change it, sell it, just keep the license notice.
 - Dependencies: [three.js](https://threejs.org) (MIT), [Leaflet](https://leafletjs.com) (BSD-2-Clause).
+- Models in `public/models/` (all CC0): [Stylized Nature MegaKit](https://quaternius.com/packs/stylizednaturemegakit.html) by Quaternius (trees, bushes, grass); [dead_tree_trunk](https://polyhaven.com/a/dead_tree_trunk) and [tree_stump_01](https://polyhaven.com/a/tree_stump_01) by Rob Tuytel, Poly Haven. Packed with `scripts/build-trees.mjs`.
 - Runs, lifts and terrain parks in `public/resorts/`: (c) OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Refresh with `node scripts/fetch-resorts.mjs`.
 - Map data (only if you open the map): (c) OpenStreetMap contributors, SRTM, OpenTopoMap (CC-BY-SA); elevation from AWS Open Data Terrain Tiles.

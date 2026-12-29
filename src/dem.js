@@ -1,3 +1,4 @@
+import { treelineAt } from './trees.js'
 // Real-world elevation: AWS "Terrarium" terrain tiles (public, no key, CORS-enabled).
 // Only tile coordinates are requested. No identity, no cookies, nothing stored remotely.
 import { tileBlob } from './tiles.js'
@@ -28,8 +29,7 @@ export const decodeTerrarium = (r, g, b) => r * 256 + g + b / 256 - 32768
 
 // The tree line on the mountain as it is ridden: it goes up with everything else when the height is stretched.
 export const treeLine = (c) => c.dem.treeline * (c.relief ?? 1)
-// Rough tree line (metres) by latitude. Approximation only; used for forest/rock placement.
-export const treelineAt = (lat) => Math.max(300, 2000 + (60 - Math.abs(lat)) * 40)
+export { treelineAt }
 
 // Pixels of one tile: { data, bpp }. Decoded from the file itself (see png.js); the canvas is only a last resort.
 async function loadTile(z, x, y) {
@@ -109,11 +109,11 @@ async function loadGrid(lon, lat, z, radius, onProgress = () => {}) {
   await Promise.all(jobs)
   if (z > 11) despike(data, size) // at the coarse scale a real peak is that sharp
   return {
-    data, size, res: metersPerPixel(lat, z), lat, lon, z,
+    data, size, res: metersPerPixel(lat, z) * BIGGER, big: BIGGER, lat, lon, z,
     gx: t.x * 256, gy: t.y * 256, // pick position on the whole web map, in pixels at zoom z
     px0: (t.x - (tx - radius)) * 256, // pick position inside the mosaic, in pixels
     pz0: (t.y - (ty - radius)) * 256,
-    treeline: treelineAt(lat),
+    treeline: treelineAt(lat, lon),
   }
 }
 
@@ -122,12 +122,19 @@ export function isSeaLevel(dem, limit = 20) {
   return demHeight(dem, 0, 0) < limit
 }
 
+// Real mountains are made this much bigger, in every direction, than they are: the slopes keep their angle and last longer.
+export const BIGGER = 1.25
+
+// A smooth surface through the points of the map (Catmull-Rom), so no flat facets and no creases between them.
 export function demHeight(dem, x, z) {
   const fx = Math.min(dem.size - 1.001, Math.max(0, x / dem.res + dem.px0))
   const fz = Math.min(dem.size - 1.001, Math.max(0, z / dem.res + dem.pz0))
   const ix = Math.floor(fx), iz = Math.floor(fz)
   const u = fx - ix, v = fz - iz
   const d = dem.data, s = dem.size
-  const a = d[iz * s + ix], b = d[iz * s + ix + 1], c = d[(iz + 1) * s + ix], e = d[(iz + 1) * s + ix + 1]
-  return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v
+  const x0 = ix ? ix - 1 : 0, x2 = ix + 1, x3 = ix < s - 2 ? ix + 2 : ix + 1
+  const u2 = u * u, u3 = u2 * u, p0 = (2 * u2 - u3 - u) / 2, p1 = (3 * u3 - 5 * u2 + 2) / 2, p2 = (4 * u2 - 3 * u3 + u) / 2, p3 = (u3 - u2) / 2
+  const row = (j) => { const o = j * s; return d[o + x0] * p0 + d[o + ix] * p1 + d[o + x2] * p2 + d[o + x3] * p3 }
+  const v2 = v * v, v3 = v2 * v
+  return (row(iz ? iz - 1 : 0) * (2 * v2 - v3 - v) + row(iz) * (3 * v3 - 5 * v2 + 2) + row(iz + 1) * (4 * v2 - 3 * v3 + v) + row(iz < s - 2 ? iz + 2 : iz + 1) * (v3 - v2)) / 2
 }

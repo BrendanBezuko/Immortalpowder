@@ -47,6 +47,7 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   if (lake && lake.m > 0.55) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
   const nf = c.dem ? null : naturalAt(x, z, c)
   if (nf && nf.type === 'icefall' && Math.abs(x - nf.cx) < 9 && Math.abs(z - nf.cz) < 2.5) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
+  if (openWater(x, z, c)) return fin({ depth: 0.5, hard: 0.3, crust: 0, wet: 0, river: true })
   const n1 = fbm(x * 0.012, z * 0.012, c.seed + 31, 3)
   const n2 = fbm(x * 0.07, z * 0.07, c.seed + 32, 2)
   const steep = Math.hypot(gx, gz)
@@ -79,7 +80,8 @@ function fin(s) {
   s.depth = clamp(s.depth)
   s.hard = clamp(s.hard)
   let kind
-  if (s.depth < 0.28) kind = 'thin'
+  if (s.river) kind = 'water'
+  else if (s.depth < 0.28) kind = 'thin'
   else if (s.wet > 0.5) kind = 'slush'
   else if (s.hard > 0.78) kind = 'ice'
   else if (s.crust > 0.5) kind = 'crust'
@@ -92,7 +94,7 @@ function fin(s) {
 }
 
 export const KIND_LABEL = {
-  thin: 'Low snow cover', slush: 'Spring slush', ice: 'Blue ice', crust: 'Wind crust',
+  water: 'Open water',   thin: 'Low snow cover', slush: 'Spring slush', ice: 'Blue ice', crust: 'Wind crust',
   groomed: 'Groomed corduroy', packed: 'Hardpack', powder: 'Perfect powder', crud: 'Chopped crud',
 }
 
@@ -108,6 +110,8 @@ export function surfaceParams(s, speed) {
   // drag: deep soft snow makes you plane up (sink at low speed), slush and bare ground drag hard
   const plane = Math.max(0, 1 - speed / 16)
   const drag = soft * (0.1 + 0.55 * plane) + s.wet * 0.45 + Math.max(0, 0.3 - s.depth) / 0.3 * 0.55
+  // water: at speed you skim across it, slow down and it has you
+  if (s.kind === 'water') return { grip: 0.35, drag: 0.22 + 0.9 * clamp(1 - speed / 11), chatter: 0, catchRate: 0, soft: 0.6, settle: 0, landSoft: 0.6, sprayMul: 1.3, cloudMul: 0.3, chunky: false, scrape: 0 }
   const pw = clamp((0.44 - s.hard) / 0.26), powdery = pw * pw * (3 - 2 * pw)
   return {
     grip, drag,
@@ -127,6 +131,8 @@ export function surfaceParams(s, speed) {
 // Track: depth of the trench (0 a scratch .. 1 knee deep), berm (snow piled on the rims), ragged (broken edges),
 // floor (colour of the compacted bottom, linear RGB). Spray: multipliers on the base plume, plus its look.
 export const SNOW_FX = {
+  // a stream: a tall clear sheet of it, gone as soon as it is up, and no mark left behind
+  water:   { depth: 0, berm: 0, ragged: 0, floor: [0.2, 0.3, 0.36], spray: { rate: 1.8, size: 0.7, life: 0.8, up: 1.6, grav: 14, alpha: 0.6, shade: [0.8, 0.95, 1.05], hard: 0.4, cloud: 0.4, wake: 1, faceShot: 0 } },
   // bottomless and dry: a deep clean trench, a tall slow plume that hangs in the air, face shots at speed
   powder:  { depth: 1, berm: 1, ragged: 0.12, floor: [0.76, 0.82, 0.94], spray: { rate: 1.5, size: 1.4, life: 1.35, up: 1.3, grav: 4.5, alpha: 0.7, shade: [1, 1, 1], hard: 0, cloud: 1.7, wake: 1, faceShot: 1 } },
   // tracked-out powder: lumpy, uneven, throws clods as well as dust
@@ -166,3 +172,4 @@ export function surfaceNoise(x, z, seed) {
 import { inPark } from './park.js'
 import { lakeAt, naturalAt, moundAdd } from './features.js'
 import { plastered } from './alpine.js'
+import { openWater } from './water.js'

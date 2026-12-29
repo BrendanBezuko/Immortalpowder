@@ -20,14 +20,19 @@ export const ROCK_GLSL = /* glsl */ `
     float fold = rN(p * 0.33);
     float rough = rN(p * 1.9 + 7.0);
     float bed = p.y * 2.3 + p.x * 0.5 + fold * 3.0;
-    float strata = rN(vec3(p.x * 0.35, bed, p.z * 0.35));
-    float grain = rN(p * 9.0);
+    // from afar the thin beds and the grain run together; what is left are the thick beds and the big breaks
+    float away = smoothstep(18.0, 90.0, dist);
+    float thick = rN(vec3(p.x * 0.09, bed * 0.2, p.z * 0.09) + 5.0);
+    float strata = mix(rN(vec3(p.x * 0.35, bed, p.z * 0.35)), thick, away * 0.85);
+    float grain = mix(rN(p * 9.0), 0.5, away);
     float wob = fold * 0.9 + rough * 0.16 + grain * 0.03;
     vec2 j1 = rJoint(p, vec3(0.86, 0.22, 0.46), 0.75, wob, 0.03, dist);
     vec2 j2 = rJoint(p, vec3(-0.42, 0.18, 0.89), 0.6, wob * 1.2, 0.028, dist);
     vec2 j3 = rJoint(p, vec3(0.16, 0.97, 0.1), 1.15, wob, 0.04, dist); // bedding planes
     float cr = max(max(j1.x, j2.x), j3.x) * smoothstep(0.28, 0.5, rough + 0.12);
-    float slab = (j1.y + j2.y + j3.y) / 3.0; // every block weathers a little differently
+    vec2 b1 = rJoint(p, vec3(0.8, 0.12, 0.58), 0.13, fold * 0.9 + rough * 0.05, 0.035, dist), b2 = rJoint(p, vec3(-0.5, 0.2, 0.84), 0.11, fold * 0.8 + rough * 0.05, 0.03, dist), b3 = rJoint(p, vec3(0.2, 0.96, 0.12), 0.2, fold * 0.7, 0.03, dist);
+    cr = max(cr, max(max(b1.x, b2.x), b3.x) * 0.9); // clefts and ledges metres apart
+    float slab = mix((j1.y + j2.y + j3.y) / 3.0, (b1.y + b2.y + b3.y) / 3.0, 0.35 + 0.5 * away); // every block weathers a little differently
     float fine = 0.5, near = 0.0;
     #ifndef LITE
       near = 1.0 - smoothstep(10.0, 40.0, dist);

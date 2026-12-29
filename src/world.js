@@ -1,9 +1,13 @@
 import { treeLine } from './dem.js'
 import * as THREE from 'three'
-import { heightAt, gradAt, bareRock, treesInRect, rocksInRect } from './terrain.js'
+import { heightAt, bareRock, treesInRect, rocksInRect, plantsInRect, logsInRect } from './terrain.js'
 import { plastered, alpineAt } from './alpine.js'
-import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
+import { makeTree, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
 import { ROCK_GLSL } from './rock.js'
+import { loadForest } from './forest.js'
+import { Water } from './watermesh.js'
+import { riverAt, lowAt } from './water.js'
+import { FORM_H, KIT_H, YOUNG, YOUNG_H } from './trees.js'
 import { surfaceAt } from './snow.js'
 import { parksOf, schoolPark, SCHOOL } from './park.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
@@ -16,6 +20,7 @@ const SEGS = 32
 const FAR_SEGS = 20 // chunks past NEAR_RING are coarse: at that distance only the outline matters
 const NEAR_RING = 3 // default; phones use fewer full-detail rings
 const CAP = 2500
+const NEAR_TREES = 80 // metres within which trees have all their boughs
 
 const NOISE_GLSL = /* glsl */ `
   float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -49,7 +54,7 @@ export function snowMaterial(shared) {
           // snow lodges in the joints and on the ledges of a face, so where it thins out it breaks along the rock
           float shows = smoothstep(0.3, 0.7, bare + (0.09 - rk.a) * 2.5);
           rockH = rk.a * shows;
-          diffuseColor.rgb = mix(max(diffuseColor.rgb, vec3(0.7, 0.74, 0.8)), mix(rk.rgb, diffuseColor.rgb * rk.rgb * 9.0, 0.35), shows);
+          diffuseColor.rgb = mix(mix(max(diffuseColor.rgb, vec3(0.7, 0.74, 0.8)), diffuseColor.rgb, smoothstep(250.0, 700.0, wDist)), mix(rk.rgb, diffuseColor.rgb * rk.rgb * 9.0, 0.35), shows);
           snowM = 1.0 - shows;
         }
         // faint large-scale drifts so open snowfields are not one flat tone
@@ -157,7 +162,7 @@ function propMaterial(shared) {
         vBough = aBough;
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
-          float bend = position.y * position.y * 0.0005 * uWind;
+          float bend = min(position.y * 0.0005, 0.006) * position.y * uWind; // the big ones hardly move
           transformed.x += sin(uTime * 1.1 + ph) * bend + sin(uTime * 3.7 + ph * 2.0 + position.z) * bend * 0.25;
           transformed.z += cos(uTime * 0.9 + ph * 1.3) * bend * 0.6;
           // boughs bend out of your way as you brush past, instead of passing through your head
@@ -202,7 +207,25 @@ export class World {
       this.group.add(m)
       return m
     }
-    this.kinds = [mk(makePineGeometry()), mk(makeSpruceGeometry()), mk(makeAspenGeometry()), mk(makeJuhyoGeometry())]
+    // each form of tree, grown, young and seen from afar, built when a mountain first has one
+    this.kinds = {}
+    const bark = propMaterial(this.shared)
+    this.kind = (form, size) => {
+      const k = form + ' ' + size
+      if (!this.kinds[k]) {
+        this.kinds[k] = mk(makeTree(form, size), size === 'far' ? 5000 : CAP, bark)
+        this.kinds[k].castShadow = size !== 'far' // they stand past the end of the shadows
+      }
+      return this.kinds[k]
+    }
+    this.water = new Water(this.group, this.shared)
+    // the free models: until they are here, or if they cannot be had, our own trees stand in for them
+    this.sorts = {}
+    this.forest = loadForest(this.shared).then((all) => {
+      for (const [name, m] of Object.entries(all)) this.sorts[name] = mk(m.geometry, /grass/.test(name) ? 1500 : 700, m.material)
+      for (const n of ['grass1', 'grass2', 'bush']) this.sorts[n].castShadow = false
+      this.treeCenter = null // put them in
+    }).catch((e) => console.warn('tree models', e.message))
     this.park = new THREE.Group()
     this.group.add(this.park)
     this.rockMat = rockMaterial()
@@ -251,6 +274,7 @@ export class World {
     this.chunks.clear()
     this.cfg = cfg
     this.treeCenter = null
+    this.water.rebuild(cfg)
     this.buildPark(cfg)
   }
 
@@ -296,11 +320,14 @@ export class World {
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x4f4f52)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
-    const pines = new THREE.Color(0x3b4a40)
+    const pines = new THREE.Color(0x3b4a40), river = new THREE.Color(0x2b4c58)
     const lakeIce = new THREE.Color(0x3f7fa8)
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
     const c = new THREE.Color()
+    // every height once, one point past the edge all round: the slope at a point is read off its neighbours
+    const step = CHUNK / segs, G = segs + 3, hs = new Float32Array(G * G)
+    for (let j = 0; j < G; j++) for (let k = 0; k < G; k++) hs[j * G + k] = heightAt(cx * CHUNK + (k - 1) * step, cz * CHUNK + (j - 1) * step, cfg, far ? (far.size > 200 ? 2 : 1) : 0)
     let i = 0
     for (let j = 0; j < n; j++)
       for (let k = 0; k < n; k++) {
@@ -308,8 +335,7 @@ export class World {
         const rim = skirt && (k === 0 || j === 0 || k === n - 1 || j === n - 1)
         const x = cx * CHUNK + (kk / segs) * CHUNK
         const z = cz * CHUNK + (jj / segs) * CHUNK
-        const y = heightAt(x, z, cfg)
-        const { gx, gz } = gradAt(x, z, cfg, CHUNK / segs / 2)
+        const o = (jj + 1) * G + kk + 1, y = hs[o], gx = (hs[o + 1] - hs[o - 1]) / (2 * step), gz = (hs[o + G] - hs[o - G]) / (2 * step)
         const il = 1 / Math.hypot(gx, 1, gz)
         pos.set([x, (rim ? y - rimDrop : y) - drop, z], i)
                 nor.set([-gx * il, il, -gz * il], i)
@@ -325,15 +351,21 @@ export class World {
         if (sf.depth < 0.34) c.lerp(cfg.dem && y > treeLine(cfg) ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
         if (cfg.dem) {
           const low = Math.min(1, Math.max(0, (treeLine(cfg) - 500 - y) / 600))
-          c.lerp(forest, low * 0.55 * (0.6 + 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13)))
+          c.lerp(forest, low * 0.55 * (0.6 + (far ? 0 : 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13))))
         }
         if (far && far.size > 200 && !cfg.resort?.on(x, z)) {
           // too far for trees one by one: the forest is a tone, and the runs show as cuts through it
           const room = cfg.dem ? Math.min(1, Math.max(0, (treeLine(cfg) - y) / 500)) : 1 - 0.93 * alpineAt(x, z, cfg)
           if (room > 0.05 && steep < 0.5) surf[(i / 3) * 4 + 3] = 0 // thin snow under trees is not bare rock
-          c.lerp(pines, Math.min(0.62, cfg.treeDensity * 1.7) * room * (0.8 + 0.2 * Math.sin(x * 0.013) * Math.cos(z * 0.017)))
+          const low = lowAt(x, z, y, Math.hypot(gx, gz), cfg)
+          c.lerp(pines, Math.min(0.74, cfg.treeDensity * 2.2) * Math.min(1, room * 1.6) * (1 + 0.25 * low.dense) * (1 - 0.8 * low.meadow) * (0.8 + 0.2 * Math.sin(x * 0.013) * Math.cos(z * 0.017)))
         }
         if (!sf.water) c.lerp(rock, steep)
+        if (far) {
+          // squares too wide to show a stream's bed still show the water in it
+          const r = riverAt(x, z, cfg)
+          if (r && r.d < r.w + step * 0.35 && !(cfg.resort?.on(x, z) > 0.1)) { c.lerp(river, Math.min(0.85, r.w / (step * 0.5))); surf[(i / 3) * 4 + 3] = 0 }
+        }
         const v = (0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)) * stripe
         col.set([c.r * v, c.g * v, c.b * v], i)
         i += 3
@@ -362,6 +394,7 @@ export class World {
 
   update(px, pz, budget = 3) {
     if (this.cfg.school) this.updateSchool(pz)
+    this.water.update(px, pz)
     const R = this.radius
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK)
     const want = []
@@ -369,13 +402,14 @@ export class World {
       for (let dx = -R; dx <= R; dx++) want.push([pcx + dx, pcz + dz, dx * dx + dz * dz, Math.max(Math.abs(dx), Math.abs(dz))])
     want.sort((a, b) => a[2] - b[2])
     let built = 0
+    const began = performance.now(), late = () => budget < Infinity && built > 0 && performance.now() - began > 6 // ms: the rest can wait for the next frame
     for (const [cx, cz, , ring] of want) {
       const key = cx + ',' + cz
       const have = this.chunks.get(key)
       // one ring of slack before a chunk swaps detail level, so riding along a boundary doesn't rebuild every frame
       const segs = have ? (ring <= this.near ? SEGS : ring > this.near + 1 ? FAR_SEGS : have.userData.segs) : ring <= this.near ? SEGS : FAR_SEGS
       if (have && have.userData.segs === segs) continue
-      if (built >= budget) continue
+      if (built >= budget || late()) continue
       if (have) this.disposeChunk(have)
       this.chunks.set(key, this.buildChunk(cx, cz, segs))
       built += segs === SEGS ? 1 : 0.2
@@ -394,26 +428,50 @@ export class World {
     const RANGE = this.range
     this.treeCenter = { x: px, z: pz }
     const o = this.tmp
-    const trees = treesInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)
-    const counts = [0, 0, 0, 0]
+    const trees = treesInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg), used = new Map()
+    const stand = (m, matrix) => {
+      const n = used.get(m) || 0
+      if (!m || n >= m.instanceMatrix.count) return false
+      m.setMatrixAt(n, matrix)
+      used.set(m, n + 1)
+      return true
+    }
     for (const t of trees) {
-      const m = this.kinds[t.kind]
-      const n = counts[t.kind]
-      if (n >= CAP) continue
+      const near = Math.max(Math.abs(t.x - px), Math.abs(t.z - pz)) < NEAR_TREES, young = t.h < YOUNG && t.form !== 'juhyo'
+      const model = near && t.look ? this.sorts[t.look] : null, tall = model ? KIT_H[t.look] : young ? YOUNG_H : FORM_H[t.form], s = t.h / tall
       o.position.set(t.x, heightAt(t.x, t.z, this.cfg) - 0.2, t.z)
-      o.scale.setScalar(t.s)
+      o.scale.set(s * t.w, s, s * t.w)
       o.rotation.set(0, t.x * 3.1, 0)
       o.updateMatrix()
-      m.setMatrixAt(n, o.matrix)
-      const tint = 0.85 + ((t.x * 7.3 + t.z * 3.1) % 1 + 1) % 1 * 0.25
-      m.setColorAt(n, this.color.setRGB(tint, tint, tint))
-      counts[t.kind]++
+      if (model && stand(model, o.matrix)) continue
+      const form = t.form === 'gnarl' ? 'pine' : t.form
+      if (t.form === 'gnarl') { o.scale.multiplyScalar(young ? 1 : FORM_H.gnarl / FORM_H.pine); o.updateMatrix() }
+      stand(this.kind(form, young ? 'young' : near ? 'old' : 'far'), o.matrix)
     }
-    this.kinds.forEach((m, i) => {
-      m.count = counts[i]
+    if (this.sorts.grass1) {
+      const P = Math.min(RANGE, 85)
+      for (const q of plantsInRect(px - P, pz - P, px + P, pz + P, this.cfg)) {
+        o.position.set(q.x, heightAt(q.x, q.z, this.cfg) - 0.06, q.z)
+        o.scale.setScalar(q.s)
+        o.rotation.set(0, q.x * 5.7, 0)
+        o.updateMatrix()
+        stand(q.young ? this.kind(q.young === 'gnarl' ? 'pine' : q.young, 'young') : this.sorts[q.look], o.matrix)
+      }
+      for (const l of logsInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)) {
+        // a trunk lies along the ground it fell on, most of it above the snow on one side
+        const e = 2.4 * l.s, y = (k) => heightAt(l.x + l.dx * e * k, l.z + l.dz * e * k, this.cfg), a = y(-1), b = y(1)
+        o.position.set(l.x, l.look === 'log' ? (a + b) / 2 - 0.12 : y(0) - 0.35, l.z)
+        o.scale.setScalar(l.s)
+        o.rotation.set(0, -Math.atan2(l.dz, l.dx), l.look === 'log' ? Math.atan2(b - a, 2 * e) : 0, 'YXZ')
+        o.updateMatrix()
+        stand(this.sorts[l.look], o.matrix)
+      }
+      o.rotation.order = 'XYZ'
+    }
+    for (const m of [...Object.values(this.kinds), ...Object.values(this.sorts)]) {
+      m.count = used.get(m) || 0
       m.instanceMatrix.needsUpdate = true
-      if (m.instanceColor) m.instanceColor.needsUpdate = true
-    })
+    }
     const rocks = rocksInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)
     const nr = [0, 0, 0, 0]
     for (const r of rocks) {

@@ -8,7 +8,8 @@ const LEVELS = [
   { size: 160, segs: 20, drop: 1.1, skirt: 9 }, // 8 m between points
   { size: 640, segs: 24, drop: 4.5, skirt: 34 }, // 27 m
 ]
-const NONE = [0, 0, 0, 0]
+const NONE = [0, 0, 0, 0], GREEN = new THREE.Color(1, 1, 1), BARE = new THREE.Color(0, 1, 1) // no red: twigs, see the shader
+const WIDE = { spruce: 0.68, fir: 0.6, douglas: 0.66, sequoia: 0.65, slimPine: 0.5, pine: 0.78, larch: 0.62, juhyo: 1.3 } // how broad each stands, against the simple tree
 
 // Cuts everything inside a square (metres: x0, z0, x1, z1) out of a material.
 export function cutOut(mat, hole) {
@@ -75,6 +76,7 @@ export class MidTerrain {
       sh.uniforms.uHole = this.treeHole
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uHole;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec2 at = instanceMatrix[3].xz;\nif (at.x > uHole.x && at.x < uHole.z && at.y > uHole.y && at.y < uHole.w) transformed = vec3(0.0);')
+        .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nif (instanceColor.r < 0.5) vColor.rgb = mix(vec3(0.1, 0.075, 0.055), vec3(0.42, 0.4, 0.4), color.g);\n#endif')
     }
   }
 
@@ -152,8 +154,10 @@ export class MidTerrain {
     if (!list.length) return null
     const m = new THREE.InstancedMesh(this.treeGeo, this.treeMat, list.length), o = new THREE.Object3D()
     list.forEach((t, i) => {
-      o.position.set(t.x, heightAt(t.x, t.z, this.cfg) - 1.2, t.z)
-      o.scale.set(t.s * (t.kind === 1 ? 0.75 : 1), t.s, t.s * (t.kind === 1 ? 0.75 : 1))
+      o.position.set(t.x, heightAt(t.x, t.z, this.cfg, true) - 1.2, t.z)
+      const s = t.h / 10.4, w = s * t.w * (WIDE[t.form] || 0.6)
+      o.scale.set(w, s, w)
+      m.setColorAt(i, t.bare ? BARE : GREEN)
       o.rotation.y = t.x
       o.updateMatrix()
       m.setMatrixAt(i, o.matrix)

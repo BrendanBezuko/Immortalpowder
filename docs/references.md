@@ -1,6 +1,16 @@
 # Look-and-feel references and asset candidates
 
-Nothing here is bundled yet: current models are generated in code (`src/models.js`). Verify each license on the download page before adding files.
+Most models are generated in code (`src/models.js`). The ones that are not are listed next. Verify each license on the download page before adding files.
+
+## Bundled in `public/models` (packed by `scripts/build-trees.mjs`)
+- Stylized Nature MegaKit by Quaternius, CC0 (pines, dead, twisted and broadleaf trees, bush, grass): https://quaternius.com/packs/stylizednaturemegakit.html, https://opengameart.org/content/stylized-nature-megakit
+- dead_tree_trunk and tree_stump_01 by Rob Tuytel, Poly Haven, CC0: https://polyhaven.com/a/dead_tree_trunk, https://polyhaven.com/a/tree_stump_01
+
+## Trees (`src/trees.js`)
+- Heights and trunk widths of the North American species: Silvics of North America, USDA Forest Service, https://research.fs.usda.gov/silvics (one page per species, e.g. https://research.fs.usda.gov/silvics/giant-sequoia). The others, which species stand where, and the tree line of each region are approximate and written by hand.
+
+## Streams (`src/water.js`)
+- Worked out from the elevation data (where water would collect), not taken from a map of rivers, so they can differ from the real ones.
 
 ## CC0 / open model packs (candidates for later swap-in)
 - Quaternius, 150 lowpoly nature models (CC0): https://quaternius.itch.io/150-lowpoly-nature-models

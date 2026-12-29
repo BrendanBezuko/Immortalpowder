@@ -215,7 +215,7 @@ const runWatch = new RunWatch()
 function fitRelief() {
   if (!cfg.dem) return void (cfg.resort = cfg.place = null)
   cfg.runLength = Math.max(cfg.resort?.longest || 0, fallLine(cfg.dem).len)
-  cfg.relief = cfg.stretch > 0 ? cfg.stretch : steepFor(cfg.resort?.blue, cfg.runLength)
+  cfg.relief = (cfg.dem.big || 1) * (cfg.stretch > 0 ? cfg.stretch : steepFor(cfg.resort?.blue, cfg.runLength))
 }
 const viewScale = () => qualityOf(cfg.quality).view
 function newRun() {

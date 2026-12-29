@@ -259,3 +259,10 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 98. As a rider, terrain parks are laid out like real ones: sections of rails side by side, then lines of jumps that get bigger, a pipe beside them, each in the manner of a real park (Freeway, Park Lane, Absolut Park, Laax, The Stash, an Olympic slopestyle course).
 99. As a player, real terrain parks are marked on the world map with their names. I click one and start at the top of it.
 100. As a rider, terrain parks and the rails and boxes in them are longer than in real life, and the hill is shaped so that every feature rides well.
+101. As a rider, the mountains feel real: boulder gullies, rocks, pillows, tree wells and cliffs, more couloirs, pillowy snow-covered peaks, cornices in the saddles and over the chutes, huge rock wells in the alpine, and flat spots here and there.
+102. As a rider, every mountain is a bit bigger, and its slopes are as steep as its topo map says a blue run should be.
+103. As a rider, the forest gets very dense and rocky on the lower mountain, then opens into meadows at the very bottom.
+104. As a rider, there are real streams and rivers with water flowing in them.
+105. As a rider, each area has the trees that really grow there (pine, spruce, larch, tamarack, maple, poplar, Douglas fir, fir, sequoia), with snow on them and at their real size, so some are massive.
+106. As a rider, the ground is gnarled like real terrain, with logs, stumps and little saplings sticking out of the snow.
+107. As a player, I can see who made the free models in the game.

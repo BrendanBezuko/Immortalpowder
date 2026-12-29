@@ -1,8 +1,9 @@
 import * as THREE from 'three'
+import { FORM_H, YOUNG_H } from './trees.js'
 import { hash, rockPoint, caveRadius, CAVE_SINK, CAVE_FLAT } from './shapes.js'
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
-// All models are generated in code: no external assets, no licensing questions, fully editable.
+// Everything in here is generated in code. The trees that come from free packs are in forest.js.
 
 // mergeGeometries returns null unless every part is indexed (or none is), which would crash the render loop.
 function merge(parts) {
@@ -42,16 +43,18 @@ const SNOW = new THREE.Color(0.86, 0.9, 0.96)
 // Conifer built the way the real tree grows: whorls of boughs around the trunk, each whorl a star of drooping
 // lobes, short at the top and long at the bottom. Snow loads the outer, upper side of each bough; the inside
 // stays dark. The underside is darkened in the tree shader, so from below you see needles, not snow.
-function conifer({ height, radius, tiers, lobes, droop, trunkR, trunkH, taper, inner, tip, snow, seed }) {
+// fine: points per bough and rings along it. gap: how thin the boughs are. top: crown stays wide to the top (0) or comes to a spire (1).
+function conifer({ height, radius, tiers, lobes, droop, trunkR, trunkH, taper, inner, tip, snow, seed, seg = 3, rings = 3, gap = 0.7, top = 1, bark = [0.085, 0.06, 0.045], flare = 0 }) {
   const parts = []
   const trunk = new THREE.CylinderGeometry(trunkR * 0.3, trunkR, height * 0.94, 8, 5)
   trunk.translate(0, height * 0.47, 0)
-  parts.push(paint(trunk, (c, x, y) => c.setRGB(0.085, 0.06, 0.045).multiplyScalar(0.65 + 0.7 * hash(Math.round(y * 6), seed))))
-  const SEG = lobes * 3, RINGS = 3
+  if (flare) for (let i = 0, p = trunk.attributes.position; i < p.count; i++) { const k = 1 + flare * Math.exp(-p.getY(i) / 2.5); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k) }
+  parts.push(paint(trunk, (c, x, y) => c.setRGB(...bark).multiplyScalar(0.65 + 0.7 * hash(Math.round(y * 6), seed))))
+  const SEG = lobes * seg, RINGS = rings
   const cIn = new THREE.Color(...inner), cTip = new THREE.Color(...tip), c = new THREE.Color()
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1) // 0 lowest whorl, 1 top
-    const R = radius * Math.pow(1 - t * 0.94, taper) * (0.86 + 0.28 * hash(i, seed + 3))
+    const R = radius * (Math.pow(1 - t * 0.94, taper) * top + (1 - top) * Math.sin(Math.PI * (0.2 + 0.74 * t))) * (0.86 + 0.28 * hash(i, seed + 3))
     const yc = trunkH + (height - trunkH) * Math.pow(t, 0.9) * 0.97
     const twist = hash(i, seed + 5) * Math.PI * 2
     const pos = [], col = [], idx = [], bough = []
@@ -60,7 +63,7 @@ function conifer({ height, radius, tiers, lobes, droop, trunkR, trunkH, taper, i
       for (let k = 0; k < SEG; k++) {
         const ph = (k / SEG) * lobes
         const li = Math.round(ph) % lobes
-        const lobe = Math.pow(Math.abs(Math.cos(ph * Math.PI)), 0.7) // 1 along a bough, 0 in the gap between two
+        const lobe = Math.pow(Math.abs(Math.cos(ph * Math.PI)), gap) // 1 along a bough, 0 in the gap between two
         const len = 0.7 + 0.3 * hash(li + i * 13, seed + 7)
         const r = R * (0.04 + 0.96 * q * (0.4 + 0.6 * lobe) * len)
         const a = (k / SEG) * Math.PI * 2 + twist
@@ -87,9 +90,9 @@ function conifer({ height, radius, tiers, lobes, droop, trunkR, trunkH, taper, i
     g.computeVertexNormals()
     parts.push(g)
   }
-  const top = new THREE.ConeGeometry(radius * 0.07, height * 0.09, 6)
-  top.translate(0, height * 0.985, 0)
-  parts.push(paint(top, (cc) => cc.copy(cTip).lerp(SNOW, 0.5)))
+  const tipOf = new THREE.ConeGeometry(radius * 0.07, height * 0.09, 6)
+  tipOf.translate(0, height * 0.985, 0)
+  parts.push(paint(tipOf, (cc) => cc.copy(cTip).lerp(SNOW, 0.5)))
   return merge(parts)
 }
 const smoothstep = (a, b, x) => {
@@ -330,6 +333,81 @@ export function makeFirstPersonRig(boardMat, accentMat) {
 // Tall, narrow subalpine spruce: many short whorls that droop hard, shaped to shed snow.
 export function makeSpruceGeometry() {
   return conifer({ height: 10.4, radius: 1.75, tiers: 18, lobes: 6, droop: 0.95, trunkR: 0.28, trunkH: 0.9, taper: 0.9, inner: [0.008, 0.024, 0.02], tip: [0.025, 0.07, 0.05], snow: 0.5, seed: 29 })
+}
+
+// The forms our own trees come in, at their real size in metres (heights: FORM_H in trees.js).
+const RED = [0.17, 0.075, 0.04], GREY = [0.1, 0.085, 0.07]
+const CONIFERS = {
+  spruce: { radius: 3.1, tiers: 24, lobes: 7, droop: 0.95, trunkR: 0.38, trunkH: 2.2, taper: 0.85, inner: [0.008, 0.024, 0.02], tip: [0.025, 0.07, 0.05], snow: 0.55, seed: 29 },
+  fir: { radius: 2.3, tiers: 25, lobes: 7, droop: 0.72, trunkR: 0.3, trunkH: 1.2, taper: 0.95, inner: [0.01, 0.03, 0.02], tip: [0.03, 0.08, 0.055], snow: 0.68, seed: 53 },
+  douglas: { radius: 5.4, tiers: 26, lobes: 8, droop: 0.6, trunkR: 0.75, trunkH: 14, taper: 0.75, inner: [0.01, 0.028, 0.014], tip: [0.045, 0.085, 0.04], snow: 0.5, seed: 71, bark: GREY, flare: 0.4 },
+  sequoia: { radius: 7.6, tiers: 22, lobes: 9, droop: 0.5, trunkR: 2.6, trunkH: 31, taper: 0.8, top: 0.3, inner: [0.012, 0.035, 0.016], tip: [0.05, 0.105, 0.045], snow: 0.45, seed: 83, bark: RED, flare: 0.55 },
+  slimPine: { radius: 1.9, tiers: 16, lobes: 6, droop: 0.4, trunkR: 0.19, trunkH: 9, taper: 0.7, top: 0.6, inner: [0.014, 0.032, 0.014], tip: [0.055, 0.095, 0.04], snow: 0.5, seed: 11 },
+  pine: { radius: 4.2, tiers: 15, lobes: 7, droop: 0.32, trunkR: 0.5, trunkH: 11, taper: 0.7, top: 0.35, inner: [0.014, 0.034, 0.016], tip: [0.05, 0.1, 0.045], snow: 0.55, seed: 17, bark: [0.16, 0.085, 0.05], flare: 0.25 },
+  larch: { radius: 3.4, tiers: 32, lobes: 7, droop: 0.42, trunkR: 0.45, trunkH: 5, taper: 0.85, gap: 1.9, inner: [0.06, 0.04, 0.026], tip: [0.24, 0.155, 0.075], snow: 0.3, seed: 97, bark: [0.13, 0.08, 0.055] },
+}
+const LEAFLESS = {
+  poplar: { height: 26, trunkR: 0.42, base: 0.32, limbs: 13, spread: 0.55, long: 0.27, bark: [0.3, 0.29, 0.25], seed: 5 },
+  birch: { height: 17, trunkR: 0.17, base: 0.35, limbs: 12, spread: 0.75, long: 0.22, bark: [0.62, 0.6, 0.54], scars: true, seed: 9 },
+  maple: { height: 26, trunkR: 0.4, base: 0.2, limbs: 12, spread: 1.15, long: 0.4, bark: [0.13, 0.115, 0.1], seed: 21 },
+}
+// size: 'old', 'young' (5 m, boughs to the ground) or 'far' (the grown one in a tenth of the triangles)
+export function makeTree(form, size = 'old') {
+  if (form === 'juhyo') return makeJuhyoGeometry()
+  const p = CONIFERS[form], b = LEAFLESS[form]
+  if (p) {
+    const height = FORM_H[form]
+    if (size === 'young') return conifer({ ...p, height: YOUNG_H, radius: form === 'larch' ? 0.95 : form === 'slimPine' || form === 'fir' ? 0.95 : 1.25, tiers: 9, lobes: 6, seg: 2, rings: 2, trunkR: 0.07, trunkH: 0.25, top: 1, flare: 0, taper: 0.95 })
+    if (size === 'far') return conifer({ ...p, height, tiers: Math.ceil(p.tiers / 3.4), lobes: 5, seg: 2, rings: 1, gap: Math.min(p.gap || 0.7, 1.4), radius: p.radius * 1.06 })
+    return conifer({ ...p, height })
+  }
+  const q = b || LEAFLESS.maple
+  return leafless(size === 'young' ? { ...q, height: YOUNG_H, trunkR: 0.045, limbs: 7, fine: 1, snowy: false } : size === 'far' ? { ...q, limbs: 8, fine: 0, snowy: false } : q)
+}
+
+// A broadleaf tree in winter: limbs that fork and fork again into fine twigs, with snow along the tops of the thick ones.
+function leafless({ height, trunkR, base, limbs, spread, long, bark, scars = false, fine = 2, snowy = true, seed }) {
+  const parts = [], up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), q = new THREE.Quaternion(), k = height / 20
+  const wood = (c, x, y, z) => c.setRGB(...bark).multiplyScalar(scars && hash(Math.round(y * 3), Math.round(Math.atan2(z, x) * 2)) > 0.86 ? 0.14 : 0.75 + 0.4 * hash(Math.round(y * 5), seed))
+  const twig = (c) => c.setRGB(bark[0] * 0.5 + 0.03, bark[1] * 0.45 + 0.02, bark[2] * 0.42 + 0.02)
+  const limb = (from, d, len, r0, r1, paintFn, sides) => {
+    const g = new THREE.CylinderGeometry(r1, r0, len, sides, 1, true)
+    g.translate(0, len / 2, 0)
+    g.applyQuaternion(q.setFromUnitVectors(up, dir.set(...d).normalize()))
+    g.translate(...from)
+    parts.push(paint(g, paintFn))
+    return [from[0] + dir.x * len, from[1] + dir.y * len, from[2] + dir.z * len]
+  }
+  let at = [0, 0, 0]
+  const stem = []
+  for (let i = 0; i < 5; i++) { // the trunk leans this way and that
+    stem.push(at)
+    at = limb(at, [(hash(i, seed) - 0.5) * 0.16 * spread, 1, (hash(i, seed + 1) - 0.5) * 0.16 * spread], height * 0.19, trunkR * (1 - i * 0.18), trunkR * (1 - (i + 1) * 0.18), wood, fine ? 8 : 5)
+  }
+  stem.push(at)
+  for (let i = 0; i < limbs; i++) {
+    const t = base + (0.97 - base) * (i / (limbs - 1)), s = Math.min(4.99, t * 5), n = Math.floor(s), f = s - n
+    const from = stem[n].map((v, j) => v + (stem[n + 1][j] - v) * f), a = i * 2.4 + hash(i, seed + 2), rise = (0.55 + 0.7 * t + 0.4 * hash(i, seed + 3)) / spread
+    const len = height * long * (1.1 - 0.75 * t) * (0.8 + 0.4 * hash(i, seed + 4)), r = trunkR * (0.42 - 0.3 * t)
+    const end = limb(from, [Math.cos(a), rise, Math.sin(a)], len, r, r * 0.45, wood, fine ? 5 : 3)
+    if (snowy && i % 2 === 0) {
+      const clump = new THREE.IcosahedronGeometry(r * 1.5, 1)
+      clump.scale(4, 0.5, 1)
+      clump.rotateZ(Math.atan(rise))
+      clump.rotateY(-a)
+      clump.translate(...from.map((v, j) => v + (end[j] - v) * 0.4 + (j === 1 ? r * 1.1 : 0)))
+      parts.push(paint(clump, (c) => c.copy(SNOW)))
+    }
+    for (let j = 0; j < 4; j++) {
+      const u = 0.4 + 0.2 * j, p = from.map((v, m) => v + (end[m] - v) * u), b = a + (j % 2 ? 0.8 : -0.8) + (hash(i, j + seed) - 0.5) * 0.7, l = len * (0.62 - 0.1 * j)
+      const e = limb(p, [Math.cos(b), rise + 0.35, Math.sin(b)], l, r * 0.36 + 0.004, 0.012 * k + 0.003, twig, 3)
+      for (let m = 0; m < fine * 2; m++) {
+        const g = b + (m % 2 ? 0.75 : -0.75), w = 0.35 + 0.18 * m
+        limb(p.map((v, o) => v + (e[o] - v) * w), [Math.cos(g), rise + 0.5, Math.sin(g)], l * 0.5, 0.014 * k + 0.003, 0.002, twig, 3)
+      }
+    }
+  }
+  return merge(parts)
 }
 
 // Leafless birch/aspen: pale bark with dark scars, branches that fork and reach upward, snow along the big limbs.

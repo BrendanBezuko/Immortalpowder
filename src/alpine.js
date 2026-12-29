@@ -14,7 +14,8 @@ const smooth = (a, b, x) => {
 
 // 0 in the forest .. 1 in the open alpine. Real mountains go by their tree line. A generated run starts high, drops into
 // the trees before the park, and as it never ends, crosses another high shoulder every couple of kilometres.
-const HIGH = 420, SHOULDER = 1750, EVERY = 2300, LONG = 1050
+const HIGH = 420
+export const SHOULDER = 2150, EVERY = 2300, LONG = 1050 // the first one is well below the park
 export function alpineAt(x, z, c) {
   if (c.school) return 0
   if (c.dem) return smooth(treeLine(c) - 250, treeLine(c) + 100, demHeight(c.dem, x, z) * (c.relief ?? 1))
@@ -46,7 +47,7 @@ function makeMassif(ix, iz, c) {
   if (!first && hash2(ix, iz, c.seed + 800) > c.features * (high > 0.6 ? 1.05 : 0.35)) return null
   if (Math.hypot(cx, cz) < REACH + 50) return null // room to start
   if (high <= 0.6 && high > 0.2) return null // below the alpine only pillow ridges
-  if (nearPark(cx, cz, c, REACH) || c.resort?.touches(cx, cz, REACH)) return null
+  if (nearPark(cx, cz, c, REACH) || c.resort?.touches(cx, cz, 62)) return null // it eases off towards a run beside it
   const pick = hash2(ix, iz, c.seed + 820)
   const kind = high <= 0.6 ? 'ridge' : pick < 0.42 ? 'rock' : pick < 0.78 ? 'spines' : 'ridge'
   let fx = 0, fz = -1, pitch = Infinity
@@ -103,10 +104,27 @@ export function inMassif(x, z, c) {
   return !!m && Math.hypot(x - m.cx, z - m.cz) < REACH
 }
 
+// 1 in the middle of a massif .. 0 at its edge
+export function massifMask(x, z, c) {
+  const m = massifAt(x, z, c)
+  return m ? smooth(REACH, REACH - 26, Math.hypot(x - m.cx, z - m.cz)) : 0
+}
+
 export function massifAdd(x, z, c) {
   if (c.school) return 0
   const m = massifAt(x, z, c)
   if (!m) return 0
+  const h = massifShape(m, x, z, c)
+  return c.resort?.by ? h * (1 - c.resort.by(x, z)) : h
+}
+// A roll of wind-packed snow across the top of the chutes, with a sheer drop on the downhill side.
+const LIP = -50
+function chuteCornice(m, du, side, far) {
+  if (du < LIP - 22 || du > LIP + 0.7) return 0
+  const H = (2 + 2.2 * m.lines[3]) * (0.7 + 0.3 * Math.sin(side * 0.07 + m.ph)) * smooth(HALF_W, HALF_W - 26, Math.abs(side)) * smooth(REACH, REACH - 20, far)
+  return H * (du <= LIP ? Math.pow(smooth(LIP - 22, LIP, du), 1.8) : 1 - smooth(LIP, LIP + 0.7, du))
+}
+function massifShape(m, x, z, c) {
   const dx = x - m.cx, dz = z - m.cz
   const far = Math.hypot(dx, dz)
   if (far > REACH && (c.dem || m.kind === 'rock')) return 0
@@ -115,6 +133,9 @@ export function massifAdd(x, z, c) {
   const n1 = fbm(x * 0.045 + 3, z * 0.045, c.seed + 810, 2) - 0.5, n2 = fbm(x * 0.11, z * 0.11, c.seed + 808, 2) - 0.5
   const side = dx * -m.fz + dz * m.fx
   if (m.kind !== 'rock') return snowFace(m, du, side, far, n1, n2, c)
+  return chuteCornice(m, du, side, far) + buttress(m, du, side, far, n1, n2)
+}
+function buttress(m, du, side, far, n1, n2) {
   const v = side + 5 * Math.sin(du * 0.04 + m.ph) + n1 * 12 + n2 * 4 // chutes wander, and their walls are broken, not cut
   let k = 0
   while (k < m.edges.length - 2 && v >= m.edges[k + 1].v) k++

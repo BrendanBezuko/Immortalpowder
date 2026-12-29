@@ -1,9 +1,12 @@
 // Pure, deterministic terrain + tree functions (no three.js) so they are unit-testable.
 import { rockReach } from './shapes.js'
 import { demHeight, treeLine } from './dem.js'
-import { featureAdd, lakeAt, naturalAt, keepClear, GARDEN_R } from './features.js'
-import { parkRelief, parkHeight, nearPark, schoolBase } from './park.js'
+import { featureAdd, lakeAt, naturalAt, keepClear, shapedAt, boulderSize, windOf, downOf, acrossOf, GARDEN_R } from './features.js'
+import { PARK, parkRelief, parkHeight, nearPark, schoolBase } from './park.js'
 import { alpineAt, inMassif, plastered } from './alpine.js'
+import { carve, gullyBed, lieAt } from './relief.js'
+import { riverAt, cutBed, lowAt, meadowRelief } from './water.js'
+import { SPECIES, KIT, YOUNG, floraOf, speciesAt, giantShare } from './trees.js'
 
 export function hash2(x, z, seed) {
   let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041)) | 0
@@ -66,15 +69,22 @@ export function panoramaHeight(x, z, seed) {
 const LEDGE_SPACING = 85 // metres between cliff bands
 
 // Downhill is -Z. Cliffs are always drops (never walls) so every ledge is a jump.
-export function heightAt(x, z, c) {
+// coarse: only the shapes that show from far off
+export function heightAt(x, z, c, coarse = false) {
   if (c.dem) {
-    const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
-    const rough = (fbm(x * 0.05, z * 0.05, c.seed + 7, 2) - 0.5) * c.bumpiness * 0.6
+    const fine = coarse ? 0 : (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
+    const rough = coarse === 2 ? 0 : (fbm(x * 0.05, z * 0.05, c.seed + 7, 2) - 0.5) * c.bumpiness * 0.6
     const run = c.resort ? 1 - 0.85 * c.resort.on(x, z) : 1 // runs are smoothed
-    return parkHeight(demHeight(c.dem, x, z) * (c.relief ?? 1) + (fine + rough + featureAdd(x, z, c)) * run, x, z, c)
+    const y = demHeight(c.dem, x, z) * (c.relief ?? 1), own = shapedAt(x, z, c), river = run > 0.9 ? riverAt(x, z, c) : null
+    const still = river ? smoothstep(river.w + 1, river.w + 30, river.d) : 1 // nothing juts out into the water
+    const h = y + (fine + rough + featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))) * run * still
+    return parkHeight(river ? cutBed(h, river) : h, x, z, c)
   }
   if (c.school) return parkHeight(schoolBase(x, z, c.seed), x, z, c)
-  let h = procBase(x, z, c, plastered(x, z, c)) + featureAdd(x, z, c)
+  const y = procBase(x, z, c, plastered(x, z, c)), own = shapedAt(x, z, c), river = riverAt(x, z, c)
+  const still = river ? smoothstep(river.w + 1, river.w + 30, river.d) : 1
+  let h = y + (featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))) * still
+  if (river) h = cutBed(h, river)
   const lake = lakeAt(x, z, c)
   if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.6, c) - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
   return parkHeight(h, x, z, c)
@@ -83,14 +93,19 @@ export function heightAt(x, z, c) {
 // The generated mountain before features: the fall line, pitches, rolls and cliff bands.
 // even: 1 spreads the cliff bands out into plain steepness, so no rock step cuts across a spine wall or a pillow ridge
 export function procBase(x, z, c, even = 0) {
-  const base = z * c.slope + parkRelief(z, c)
+  const base = z * c.slope + parkRelief(z, c) + meadowRelief(-z, c)
   // Real faces are not one angle: benches where you coast, headwalls where it drops away. This swings the local
   // pitch between roughly 0.4x and 1.6x the average without ever running uphill for long.
   const pitch = (fbm(x * 0.0025 + 40, z * 0.005, c.seed + 61, 2) - 0.5) * c.slope * 150 * smoothstep(40, 160, Math.hypot(x, z))
   const rolling = (fbm(x * 0.02, z * 0.02, c.seed, 4) - 0.5) * c.bumpiness * 5
   const fine = (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
+  // broad ridges and bowls side by side, so it is a mountain and not a ramp; the park keeps to its own even strip
+  const s = -z, inPark = c.park ? smoothstep(PARK.s0 - 170, PARK.s0 - 20, s) * smoothstep(PARK.s1 + 170, PARK.s1 + 20, s) : 0
+  const broad = (fbm(x * 0.0034 + 70, z * 0.0012, c.seed + 63, 2) - 0.5) * c.slope * 95 * Math.min(1, c.bumpiness / 4) * smoothstep(60, 220, Math.hypot(x, z)) * Math.max(1 - inPark, smoothstep(100, 280, Math.abs(x)))
   let ledge = 0
   if (c.cliffs > 0) {
+    // a band of cliff comes and goes along the face: where it pinches out it is only a steeper pitch, and that is the way round
+    even = Math.max(even, 1 - smoothstep(0.38, 0.52, fbm(x * 0.012 + 23, z * 0.004, c.seed + 64, 2)))
     const warp = (fbm(x * 0.012, z * 0.01, c.seed + 5, 3) - 0.5) * 2.2
     const t = -z / LEDGE_SPACING + warp
     const k = Math.floor(t)
@@ -99,47 +114,169 @@ export function procBase(x, z, c, even = 0) {
     const kk = Math.max(k, 0)
     ledge = -c.cliffs * 11 * (kk + (k >= 0 ? smoothstep(0.88, 0.935, frac) * (1 - even) + frac * even : 0))
   }
-  return base + pitch + rolling + fine + ledge
+  return base + pitch + broad + rolling + fine + ledge
 }
 
 // e: how far either side to look; coarse terrain takes a wider look so its shading does not flicker from point to point
-export function gradAt(x, z, c, e = 0.5) {
+export function gradAt(x, z, c, e = 0.5, coarse = false) {
   return {
-    gx: (heightAt(x + e, z, c) - heightAt(x - e, z, c)) / (2 * e),
-    gz: (heightAt(x, z + e, c) - heightAt(x, z - e, c)) / (2 * e),
+    gx: (heightAt(x + e, z, c, coarse) - heightAt(x - e, z, c, coarse)) / (2 * e),
+    gz: (heightAt(x, z + e, c, coarse) - heightAt(x, z - e, c, coarse)) / (2 * e),
   }
 }
 
 // How much bare rock shows for a slope's gradient: snow clings to about 60 degrees, and by 70 it has slid off.
 export const bareRock = (gx, gz) => Math.min(1, Math.max(0, (0.5 - 1 / Math.hypot(gx, 1, gz)) / 0.16))
 
+// Trees and boulders are worked out once per cell and kept: the ground itself asks for them, for the wells around the trunks.
+const KEYS = ['seed', 'slope', 'cliffs', 'bumpiness', 'treeDensity', 'features', 'pillows', 'park', 'dem', 'place', 'resort', 'relief', 'region', 'school']
+let kept = { trees: new Map(), rocks: new Map(), logs: new Map() }
+function keptFor(c) {
+  if (KEYS.some((k) => kept[k] !== c[k]) || kept.trees.size > 150000 || kept.rocks.size > 60000) {
+    kept = { trees: new Map(), rocks: new Map(), logs: new Map() }
+    for (const k of KEYS) kept[k] = c[k]
+  }
+  return kept
+}
+const cellKey = (ix, iz) => (ix + 32768) * 1048576 + (iz + 524288)
+
 export const TREE_CELL = 7
 const CLEAR_START = 16
 
 // One potential tree per cell, deterministic from the seed.
 export function treeInCell(ix, iz, c) {
+  const map = keptFor(c).trees, key = cellKey(ix, iz)
+  let t = map.get(key)
+  if (t === undefined) map.set(key, (t = growTree(ix, iz, c)))
+  return t
+}
+const at = (c, x, z, lie) => lowAt(x, z, c.dem ? demHeight(c.dem, x, z) * (c.relief ?? 1) : 0, lie.g, c)
+// Giant sequoias stand well apart, and nothing else grows against them.
+const giantAt = (ix, iz, c, share) => share > 0 && hash2(ix, iz, c.seed + 13) < share && ![[1, 0], [0, 1], [1, 1], [-1, 1]].some(([a, b]) => hash2(ix + a, iz + b, c.seed + 13) < share)
+function growTree(ix, iz, c) {
   const x = (ix + hash2(ix, iz, c.seed + 2)) * TREE_CELL
   const z = (iz + hash2(ix, iz, c.seed + 3)) * TREE_CELL
-  if (x * x + z * z < CLEAR_START * CLEAR_START) return null
+  if (x * x + z * z < CLEAR_START * CLEAR_START || !(c.treeDensity > 0)) return null
+  // stands and glades: thick in one place, open in the next
+  const stand = fbm(x * 0.012 + 9, z * 0.012, c.seed + 11, 2)
+  const lie = lieAt(x, z, c), { dense, meadow, up } = at(c, x, z, lie), river = riverAt(x, z, c), flora = floraOf(c)
+  if (river && river.d < river.w + 1.5) return null
+  const bankside = river ? smoothstep(river.w + 22, river.w + 8, river.d) : 0
+  const share = giantShare(flora, up) * Math.min(1, c.treeDensity * 3.3) * (1 - meadow), giant = giantAt(ix, iz, c, share)
+  if (!giant && share > 0) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((a || b) && giantAt(ix + a, iz + b, c, share)) return null
+  // Every stand has its age: saplings coming up in one, old giants in another.
+  const age = smoothstep(0.25, 0.75, fbm(x * 0.009 + 60, z * 0.009, c.seed + 12, 2))
+  // open woods up high, closing in to thick forest lower down, and out into meadows with a few clumps at the bottom
+  let local = c.treeDensity * (0.25 + 1.5 * smoothstep(0.28, 0.72, stand)) * (1 + 0.55 * dense) + Math.min(1, c.treeDensity * 2) * 0.42 * dense
+  local *= (1 - 0.93 * meadow * (1 - bankside) * smoothstep(0.7, 0.55, stand)) * (1 - 0.2 * age)
+  const roll = giant ? 0 : hash2(ix, iz, c.seed + 1)
+  if (roll > local) return null
   if (nearPark(x, z, c, -12) || lakeAt(x, z, c) || keepClear(x, z, c) || c.resort?.on(x, z) > 0.35) return null // nothing grows out of the ice, or in the line through a feature
-  let local = c.treeDensity * (0.35 + 1.3 * fbm(x * 0.012 + 9, z * 0.012, c.seed + 11, 2))
-  const r = hash2(ix, iz, c.seed + 5)
-  let kind = r < 0.55 ? 0 : r < 0.85 ? 1 : 2 // 0 pine, 1 spruce, 2 aspen/birch, 3 snow monster
-  if (c.region === 'japan') kind = r < 0.15 ? 0 : r < 0.25 ? 1 : r < 0.85 ? 2 : 3 // birch forests + juhyo
+  let room = 1 // 1 in the forest .. 0 at the tree line
   if (c.dem) {
-    const y = heightAt(x, z, c)
-    if (kind === 3 && y < 900) kind = 2
-    const room = (treeLine(c) - y) / 500 // thin out toward the tree line, none above
+    room = Math.min(1, (treeLine(c) - demHeight(c.dem, x, z) * (c.relief ?? 1)) / 500) // thin out toward the tree line, none above
     if (room <= 0) return null
-    local *= Math.min(1, room)
-    if (y > treeLine(c) - 400 && kind !== 3) kind = 1
+    local *= room
   } else {
-    if (kind === 3) kind = 2
-    local *= 1 - 0.93 * alpineAt(x, z, c)
+    room = 1 - alpineAt(x, z, c)
+    local *= 0.07 + 0.93 * room
   }
-  if (inMassif(x, z, c)) return null
-  if (hash2(ix, iz, c.seed + 1) > local) return null
-  return { x, z, s: 0.8 + hash2(ix, iz, c.seed + 4) * 0.7, kind }
+  if (roll > local || inMassif(x, z, c)) return null
+  const bed = gullyBed(x, z, c)
+  if (bed > 0.3 && hash2(ix, iz, c.seed + 6) < bed) return null // slides keep the beds of the gullies open
+  if (!c.school) {
+    // none on a cliff
+    const { gx, gz } = gradAt(x, z, c, 1.6, true)
+    if (gx * gx + gz * gz > 1.6 * 1.6) return null
+  }
+  const sp = giant ? 'sequoia' : speciesAt(flora, up, bankside > 0.3 && hash2(ix, iz, c.seed + 10) < 0.65, hash2(ix, iz, c.seed + 5)), S = SPECIES[sp]
+  // In any stand some have shot up past the rest and some are only starting. Near the tree line the cold keeps them short.
+  const luck = hash2(ix, iz, c.seed + 4), grown = giant ? 0.55 + 0.45 * luck : (0.35 + 0.65 * age) * (0.3 + 0.7 * luck)
+  let h = grown < 0.28 ? 1.2 + (S.h[0] * 0.7 - 1.2) * (grown / 0.28) : S.h[0] * 0.7 + (S.h[1] - S.h[0] * 0.7) * ((grown - 0.28) / 0.72)
+  h *= S.form === 'gnarl' || S.form === 'juhyo' ? 1 : 0.22 + 0.78 * smoothstep(0, 0.75, room)
+  h = Math.max(1.2, h)
+  const trunk = Math.max(0.1, (S.d / 2) * Math.pow(h / S.h[1], 1.15))
+  // dead ones still standing, and models from the free packs among our own, where they do not have to be blown up fat
+  const odd = hash2(ix, iz, c.seed + 8), sort = hash2(ix, iz, c.seed + 9), one = (list) => list[Math.min(list.length - 1, Math.floor(sort * list.length))]
+  let look = null
+  if (!giant && S.form !== 'juhyo' && h > 4 && h < 19 && odd < 0.03 + 0.08 * (1 - smoothstep(0, 0.6, room)) + 0.03 * dense) look = one(KIT.dead)
+  else if (h > (S.bare || S.form === 'gnarl' ? 0 : YOUNG) && KIT[S.form] && (S.form !== 'maple' || h < 13) && (S.form === 'gnarl' || odd > (S.form === 'maple' ? 0.35 : 0.6))) look = one(KIT[S.form])
+  return { x, z, sp, form: S.form, h, trunk, look, bare: !!S.bare, w: 0.86 + 0.28 * hash2(ix, iz, c.seed + 7) }
+}
+// how far a tree's trunk and the thick of its lowest boughs reach
+export const trunkOf = (t) => t.trunk + (t.h < YOUNG ? 0.12 + 0.04 * t.h : 0.12)
+
+// ---------- what lies and grows on the forest floor ----------
+// Fallen trunks and stumps under the snow, bushes along the water, and dry grass standing out of the snow of the meadows.
+const PLANT_CELL = 3.5, LOG_CELL = 17
+export function plantsInRect(x0, z0, x1, z1, c) {
+  const out = []
+  if (c.school || !((c.features ?? 0) > 0)) return out
+  for (let ix = Math.floor(x0 / PLANT_CELL); ix <= Math.floor(x1 / PLANT_CELL); ix++)
+    for (let iz = Math.floor(z0 / PLANT_CELL); iz <= Math.floor(z1 / PLANT_CELL); iz++) {
+      const r = hash2(ix, iz, c.seed + 50)
+      if (r > 0.75) continue
+      const x = (ix + hash2(ix, iz, c.seed + 51)) * PLANT_CELL, z = (iz + hash2(ix, iz, c.seed + 52)) * PLANT_CELL
+      const { dense, meadow, up } = at(c, x, z, lieAt(x, z, c)), river = riverAt(x, z, c)
+      const bank = river && river.d > river.w + 0.6 ? smoothstep(river.w + 14, river.w + 3, river.d) : 0
+      if (river && river.d <= river.w + 0.6) continue
+      const patch = smoothstep(0.42, 0.62, fbm(x * 0.03, z * 0.03, c.seed + 53, 2)), grass = 0.62 * meadow * patch + 0.3 * bank * Math.max(meadow, dense), bush = 0.05 * meadow + 0.04 * dense + 0.16 * bank * Math.max(meadow, dense, 0.3)
+      // little trees coming up through the snow, thickest where the old ones let the light in
+      const forest = c.dem ? smoothstep(1, 0.9, up) : 1 - alpineAt(x, z, c), young = Math.min(1, c.treeDensity * 3.3) * forest * (1 - 0.75 * meadow) * (0.035 + 0.14 * smoothstep(0.52, 0.7, fbm(x * 0.022 + 5, z * 0.022, c.seed + 61, 2)))
+      if (r > grass + bush + young || nearPark(x, z, c, 0) || c.resort?.on(x, z) > 0.2) continue
+      const s = hash2(ix, iz, c.seed + 54)
+      if (r > grass + bush) {
+        const form = SPECIES[speciesAt(floraOf(c), up, bank > 0.5, hash2(ix, iz, c.seed + 62))].form
+        if (form !== 'juhyo') out.push({ x, z, young: form, s: 0.07 + 0.42 * s * s })
+      } else out.push({ x, z, s: 0.6 + 0.7 * s, look: r < bush ? 'bush' : s < 0.5 ? 'grass1' : 'grass2' })
+    }
+  return out
+}
+export function logInCell(ix, iz, c) {
+  const map = keptFor(c).logs, key = cellKey(ix, iz)
+  let l = map.get(key)
+  if (l !== undefined) return l
+  const x = (ix + hash2(ix, iz, c.seed + 55)) * LOG_CELL, z = (iz + hash2(ix, iz, c.seed + 56)) * LOG_CELL
+  l = null
+  if (!c.school && (c.features ?? 0) > 0 && x * x + z * z > 900) {
+    const g = lieAt(x, z, c), { dense } = lowAt(x, z, c.dem ? demHeight(c.dem, x, z) * (c.relief ?? 1) : 0, g.g, c)
+    if (hash2(ix, iz, c.seed + 57) < 0.75 * dense * Math.min(1, c.treeDensity * 3.3) && !riverAt(x, z, c) && !nearPark(x, z, c, 0) && !(c.resort?.on(x, z) > 0) && !shapedAt(x, z, c)) {
+      const stump = hash2(ix, iz, c.seed + 58) < 0.35, a = Math.atan2(g.fz, g.fx) + Math.PI / 2 + (hash2(ix, iz, c.seed + 59) - 0.5) * 1.6 // mostly across the hill
+      l = { x, z, look: stump ? 'stump' : 'log', dx: Math.cos(a), dz: Math.sin(a), s: 0.75 + 0.6 * hash2(ix, iz, c.seed + 60) }
+    }
+  }
+  map.set(key, l)
+  return l
+}
+export function logsInRect(x0, z0, x1, z1, c) {
+  const out = []
+  for (let ix = Math.floor(x0 / LOG_CELL); ix <= Math.floor(x1 / LOG_CELL); ix++) for (let iz = Math.floor(z0 / LOG_CELL); iz <= Math.floor(z1 / LOG_CELL); iz++) { const l = logInCell(ix, iz, c); if (l) out.push(l) }
+  return out
+}
+// The hump of snow over them, which you ride over or pop off.
+function logHump(x, z, c) {
+  let h = 0
+  for (const l of logsInRect(x - 6, z - 6, x + 6, z + 6, c)) {
+    const rx = x - l.x, rz = z - l.z, along = Math.max(0, Math.abs(rx * l.dx + rz * l.dz) - (l.look === 'log' ? 2.6 * l.s : 0)), off = Math.hypot(along, rx * -l.dz + rz * l.dx) / 1.9
+    if (off < 1) h = Math.max(h, 0.62 * l.s * (1 - off * off) ** 2)
+  }
+  return h
+}
+
+// The hole in deep snow round a trunk, where the boughs kept the snow off: metres down at (x, z).
+const wellOf = (t) => (t.bare ? { R: t.trunk + 0.8 + 0.015 * t.h, D: 0.25 + 0.01 * t.h } : { R: t.trunk + Math.min(2.4, 1 + 0.07 * t.h), D: Math.min(1.35, 0.3 + 0.05 * t.h) })
+export function treeWell(x, z, c) {
+  if (!(c.treeDensity > 0) || c.school) return 0
+  const WELL_MAX = giantShare(floraOf(c), 0.4) ? 5.6 : 3.6
+  let deep = 0
+  for (let ix = Math.floor((x - WELL_MAX) / TREE_CELL); ix <= Math.floor((x + WELL_MAX) / TREE_CELL); ix++)
+    for (let iz = Math.floor((z - WELL_MAX) / TREE_CELL); iz <= Math.floor((z + WELL_MAX) / TREE_CELL); iz++) {
+      const t = treeInCell(ix, iz, c)
+      if (!t) continue
+      const { R, D } = wellOf(t), d2 = ((x - t.x) ** 2 + (z - t.z) ** 2) / (R * R)
+      if (d2 < 1) deep = Math.max(deep, D * (1 - d2) ** 2 * (1 + 2 * d2))
+    }
+  return deep
 }
 
 export function treesInRect(x0, z0, x1, z1, c) {
@@ -155,7 +292,7 @@ export function treesInRect(x0, z0, x1, z1, c) {
 export function treeHit(x, z, radius, c) {
   for (const t of treesInRect(x - radius - TREE_CELL, z - radius - TREE_CELL, x + radius + TREE_CELL, z + radius + TREE_CELL, c)) {
     const dx = x - t.x, dz = z - t.z
-    const r = radius + 0.5 * t.s
+    const r = radius + trunkOf(t)
     if (dx * dx + dz * dz < r * r) return t
   }
   return null
@@ -164,18 +301,33 @@ export function treeHit(x, z, radius, c) {
 export const ROCK_CELL = 13
 
 export function rockInCell(ix, iz, c) {
+  const map = keptFor(c).rocks, key = cellKey(ix, iz)
+  let r = map.get(key)
+  if (r === undefined) map.set(key, (r = dropRock(ix, iz, c)))
+  return r
+}
+function dropRock(ix, iz, c) {
   const x = (ix + hash2(ix, iz, c.seed + 22)) * ROCK_CELL
   const z = (iz + hash2(ix, iz, c.seed + 23)) * ROCK_CELL
   if (x * x + z * z < CLEAR_START * CLEAR_START) return null
+  const lie = lieAt(x, z, c), { dense, meadow } = lowAt(x, z, c.dem ? demHeight(c.dem, x, z) * (c.relief ?? 1) : 0, lie.g, c), river = riverAt(x, z, c)
   let chance = 0.05 + c.treeDensity * 0.2
+  chance = (chance + 0.24 * dense * Math.min(1, c.treeDensity * 3.3)) * (1 - 0.8 * meadow) // the thick forest is rocky
+  if (river && river.d < river.w + 9) chance = Math.max(chance, 0.4) // and so are the banks
   chance *= 1 - 0.93 * alpineAt(x, z, c) // up high the rock is in the faces; loose boulders end up lower down
   if (nearPark(x, z, c, -4) || lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c) || c.resort?.on(x, z) > 0.1) return null
   // rock gardens: a tight field of big boulders under snow pillows
   const f = naturalAt(x, z, c)
   const garden = f && f.type === 'garden' && Math.hypot(x - f.cx, z - f.cz) < GARDEN_R
+  // and they roll into the gullies
+  const choked = f && f.type === 'boulders' && Math.abs(acrossOf(f, x, z) - windOf(f, downOf(f, x, z))) < boulderSize(f).W + 2 && Math.abs(downOf(f, x, z)) < 38
   if (garden) chance = 0.92
+  else if (choked) chance = 0.95
+  else if (hash2(ix, iz, c.seed + 21) > chance) chance = 0.6 * gullyBed(x, z, c)
   if (hash2(ix, iz, c.seed + 21) > chance) return null
-  return { x, z, s: (garden ? 1.1 : 0.7) + hash2(ix, iz, c.seed + 24) * 1.4 }
+  // mostly small ones, and now and then a house
+  const luck = hash2(ix, iz, c.seed + 24)
+  return { x, z, s: garden ? 1.1 + luck * 1.4 : 0.5 + luck * 1.2 + 1.9 * luck ** 7 }
 }
 
 export function rocksInRect(x0, z0, x1, z1, c) {
