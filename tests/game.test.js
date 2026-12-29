@@ -1,5 +1,8 @@
+import { rockPoint, rockReach, rockShapeOf, rockTurnOf } from '../src/shapes.js'
+import { propHit } from '../src/solids.js'
+import { pickSnow } from '../src/pick.js'
 import { describe, it, expect, vi } from 'vitest'
-import { DEFAULTS } from '../src/config.js'
+import { DEFAULTS, loadConfig } from '../src/config.js'
 import { heightAt, treesInRect, treeHit } from '../src/terrain.js'
 import { createPlayer, stepPlayer, popSpeed } from '../src/physics.js'
 import { scoreLanding, scoreButter, airCallout, speedInk } from '../src/scoring.js'
@@ -471,7 +474,7 @@ describe('distant ranges (generated mountain backdrop)', async () => {
 })
 
 describe('flat spots', async () => {
-  const { SKATE_MAX } = await import('../src/physics.js')
+  const { BOOST_MAX } = await import('../src/physics.js')
   const flat = { ...DEFAULTS, slope: 0, bumpiness: 0, cliffs: 0, features: 0, park: 0, treeDensity: 0 }
   const run = (input, secs) => {
     const p = createPlayer(flat)
@@ -483,10 +486,21 @@ describe('flat spots', async () => {
   it('stays put on dead flat ground with no input', () => {
     expect(run(none, 4).moved).toBeLessThan(1)
   })
-  it('holding tuck skates you off the flat, up to a gentle glide and no faster', () => {
+  it('holding W gets you off a flat in one smooth push, and helps less the faster you go', () => {
     const { p, moved } = run({ tuck: true }, 6)
     expect(moved).toBeGreaterThan(10)
-    expect(Math.hypot(p.vx, p.vz)).toBeLessThanOrEqual(SKATE_MAX + 0.3)
+    expect(Math.hypot(p.vx, p.vz)).toBeLessThan(BOOST_MAX / 2)
+    const q = createPlayer(flat)
+    q.vx = q.vz = 0
+    let v = 0, a = null
+    for (let i = 0; i < 400; i++) { // no strokes in it: the pull never jumps from one step to the next
+      stepPlayer(q, { tuck: true }, flat, 1 / 60)
+      const now = Math.hypot(q.vx, q.vz), acc = (now - v) * 60
+      if (a !== null) expect(Math.abs(acc - a)).toBeLessThan(0.35)
+      expect(acc).toBeGreaterThan(-0.5) // softer snow under you, not a stroke
+      v = now
+      a = acc
+    }
   })
 })
 
@@ -746,6 +760,66 @@ describe('sinking into powder and walking out', () => {
     stepPlayer(w, { walkPressed: true }, wall, 1 / 60)
     for (let i = 0; i < 120; i++) stepPlayer(w, { tuck: true }, wall, 1 / 60)
     expect(w.z).toBeLessThan(0.01)
+  })
+})
+
+describe('solid scenery', () => {
+  const c = { ...DEFAULTS, conditions: 'packed', balance: 0, park: 0 }
+  const drawn = (r, dx, dz) => { // how far the boulder that is drawn reaches that way
+    const n = 90, t = rockTurnOf(r), a = Math.atan2(dx * Math.sin(t) + dz * Math.cos(t), dx * Math.cos(t) - dz * Math.sin(t))
+    let far = 0
+    for (let i = 0; i < 720; i++) for (let j = -20; j < 60; j += 4) {
+      const e = j / n * 2, b = (i / 720) * Math.PI * 2, [x, , z] = rockPoint(rockShapeOf(r), Math.cos(b) * Math.cos(e), Math.sin(e), Math.sin(b) * Math.cos(e))
+      if (Math.abs(Math.atan2(Math.sin(Math.atan2(z, x) - a), Math.cos(Math.atan2(z, x) - a))) < 0.01) far = Math.max(far, Math.hypot(x, z))
+    }
+    return far * r.s
+  }
+  it('a boulder is as wide to ride into as it looks, so the eye never gets inside it', () => {
+    const rocks = rocksInRect(-400, -900, 400, 0, c).slice(0, 12)
+    expect(rocks.length).toBeGreaterThan(5)
+    for (const r of rocks) {
+      for (const a of [0.3, 2, 4.4]) expect(rockReach(r, Math.cos(a), Math.sin(a))).toBeGreaterThan(drawn(r, Math.cos(a), Math.sin(a)) - 0.12)
+      const p = createPlayer(c, { x: r.x + 6, z: r.z })
+      Object.assign(p, { human: true, h: -Math.PI / 2, vx: -14, vz: 0 })
+      for (let i = 0; i < 180; i++) {
+        stepPlayer(p, none, c, 1 / 60)
+        const d = Math.hypot(p.x - r.x, p.z - r.z)
+        if (p.y - heightAt(p.x, p.z, c) < r.s * 0.5) expect(d).toBeGreaterThan(rockReach(r, p.x - r.x, p.z - r.z) - 0.05)
+      }
+    }
+  })
+  const find = (type) => {
+    for (let seed = 1; seed < 60; seed++) for (let iz = -8; iz < 0; iz++) for (let ix = -6; ix < 6; ix++) {
+      const cc = { ...c, seed }, f = naturalInCell(ix, iz, cc)
+      if (f?.type === type) return { f, cc }
+    }
+  }
+  it('you ride through an ice cave, but not through its walls or a frozen waterfall', () => {
+    const { f, cc } = find('cave'), at = (v, w = 0) => propHit(f.cx + v, heightAt(f.cx + v, f.cz + w, cc), f.cz + w, cc)
+    for (const w of [-9, -4, 0, 4, 9]) expect(at(0, w)).toBeNull()
+    expect(at(0, 30)).toBeNull()
+    expect([-1, 1].some((s) => [6, 7, 8, 9].some((v) => at(v * s)))).toBe(true)
+    for (const s of [-1, 1]) for (let v = 4; v < 12; v += 0.5) for (let w = -10; w <= 10; w += 2) {
+      let x = f.cx + v * s, z = f.cz + w, hit, n = 0
+      while ((hit = propHit(x, heightAt(x, z, cc), z, cc)) && n++ < 30) { x += hit.nx * Math.min(hit.d, 0.7); z += hit.nz * Math.min(hit.d, 0.7) }
+      expect(n).toBeLessThan(30) // there is always a way out
+    }
+    const ice = find('icefall'), y = heightAt(ice.f.cx, ice.f.cz - 1.5, ice.cc)
+    expect(propHit(ice.f.cx, y, ice.f.cz - 1.5, ice.cc)).toMatchObject({ nz: -1 })
+    expect(propHit(ice.f.cx, y, ice.f.cz - 4, ice.cc)).toBeNull()
+  })
+  it('a spot picked by eye is the first snow along the line of sight', () => {
+    const o = { x: 0, z: 0, y: heightAt(0, 0, c) + 20 }
+    for (const [x, y, z] of [[0, -1, -0.5], [0.8, -0.9, 0.2], [0, -1, 0]]) {
+      const l = Math.hypot(x, y, z), d = { x: x / l, y: y / l, z: z / l }, hit = pickSnow(o, d, 3000, c)
+      expect(Math.abs(o.y + d.y * hit.d - heightAt(hit.x, hit.z, c))).toBeLessThan(0.1)
+      for (let t = 0; t < hit.d - 0.5; t += 0.5) expect(o.y + d.y * t).toBeGreaterThan(heightAt(o.x + d.x * t, o.z + d.z * t, c) - 0.3)
+    }
+    expect(pickSnow(o, { x: 0, y: 1, z: 0 }, 3000, c)).toBeNull()
+  })
+  it('settings saved with the old six minute day move to the long one', () => {
+    const load = (v) => { vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(v) }); const r = loadConfig(); vi.unstubAllGlobals(); return r.dayLength }
+    expect([load({ dayLength: 6 }), load({ dayLength: 0 }), load({ dayLength: 60 })]).toEqual([120, 0, 60])
   })
 })
 

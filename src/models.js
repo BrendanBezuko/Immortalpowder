@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { hash, rockPoint, caveRadius, CAVE_SINK, CAVE_FLAT } from './shapes.js'
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 // All models are generated in code: no external assets, no licensing questions, fully editable.
@@ -25,10 +26,6 @@ function paint(geo, fn) {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(arr, 3))
   return geo
-}
-const hash = (a, b) => {
-  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
-  return s - Math.floor(s)
 }
 
 // Weld duplicate vertices and recompute normals, so a displaced shape shades as one rounded surface.
@@ -108,29 +105,13 @@ export function makePineGeometry() {
 // Boulder: a lump split along flat planes, the way rock breaks, with crisp edges between the faces. Colour, cracks
 // and the snow on top come from the shader (rock.js). shape picks which way it broke.
 export function makeRockGeometry(shape = 0) {
-  const planes = []
-  for (let i = 0; i < 13; i++) {
-    const y = hash(i, shape + 1) * 1.7 - 0.75, a = hash(i, shape + 2) * Math.PI * 2, r = Math.sqrt(Math.max(0, 1 - y * y))
-    planes.push([Math.cos(a) * r, y, Math.sin(a) * r, 0.6 + 0.3 * hash(i, shape + 3)])
-  }
   let g = new THREE.IcosahedronGeometry(1, 9)
   const p = g.attributes.position
-  const sx = 1.05 + 0.35 * hash(shape, 5), sy = 0.75 + 0.35 * hash(shape, 6)
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
-    let k = 1.05
-    for (const [nx, ny, nz, d] of planes) {
-      const along = x * nx + y * ny + z * nz
-      if (along * k > d) k = d / along
-    }
-    k *= 1 + 0.035 * Math.sin(x * 9 + shape) * Math.sin(y * 8 + 1) * Math.sin(z * 10 + 2) // worn, not machined
-    p.setXYZ(i, x * k * sx, y * k * sy, z * k)
-  }
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...rockPoint(shape, p.getX(i), p.getY(i), p.getZ(i)))
   g.deleteAttribute('uv')
   g.deleteAttribute('normal')
   g = toCreasedNormals(mergeVertices(g, 1e-4), 0.42)
   paint(g, (c) => c.setRGB(1, 1, 1))
-  g.translate(0, 0.3, 0)
   return g
 }
 
@@ -448,20 +429,18 @@ export function makeIcefallGeometry() {
 
 // Cave: a rock and ice arch spanning a gully, long enough to be a tunnel. Built around the origin on the gully
 // floor, running along z. Inside is bare dark rock with ice; the roof outside is drifted over with snow.
-export function makeCaveGeometry(R = 7.2, L = 20, thick = 3) {
+export function makeCaveGeometry(R = 7.2, L = 20) {
   const A = 28, S = 14
   const pos = [], col = [], idx = []
   const c = new THREE.Color(), rock = new THREE.Color(0.1, 0.095, 0.09), ice = new THREE.Color(0.3, 0.5, 0.64)
-  const lump = (a, z, k) => 1 + 0.1 * Math.sin(a * 5.3 + z * 0.9 + k) + 0.07 * Math.sin(a * 11.1 - z * 1.7 + k * 2)
   // two shells: 0 = inner (seen from inside), 1 = outer
   for (let sh = 0; sh < 2; sh++)
     for (let j = 0; j <= S; j++) {
       const z = (j / S - 0.5) * L
-      const mouth = 1 + 0.12 * Math.pow(Math.abs(j / S - 0.5) * 2, 3) // flares a little at each end
       for (let i = 0; i <= A; i++) {
         const a = (i / A) * Math.PI
-        const r = (sh ? R + thick * (0.8 + 0.5 * Math.sin(a)) : R) * lump(a, z, sh * 3) * mouth
-        const y = Math.sin(a) * r * (sh ? 1 : 0.92) - 1.2 // feet sunk into the gully shoulders
+        const r = caveRadius(a, z, sh === 1, R, L)
+        const y = Math.sin(a) * r * (sh ? 1 : CAVE_FLAT) - CAVE_SINK // feet sunk into the gully shoulders
         pos.push(Math.cos(a) * r, y, z)
         if (sh) c.copy(rock).multiplyScalar(1.5).lerp(SNOW, smoothstep(0.35, 0.75, Math.sin(a) + 0.15 * Math.sin(z * 1.3 + a * 4)))
         else c.copy(rock).lerp(ice, Math.max(0, Math.sin(a * 7 + z * 0.8)) * smoothstep(0.5, 1, Math.sin(a)) * 0.8)

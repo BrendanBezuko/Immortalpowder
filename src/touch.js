@@ -96,6 +96,7 @@ export class Touch {
       jumpHeld: on('jump'),
       jumpPressed: !!this.tapped.jump,
       walkPressed: !!this.tapped.walk,
+      scoutPressed: !!this.tapped.scout,
       pressF: on('pressF'),
       pressB: on('pressB'),
       look: on('look'),

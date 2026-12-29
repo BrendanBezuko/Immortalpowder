@@ -329,3 +329,13 @@ body.touch #paused:not([hidden]) ~ #goals:not([hidden]) { display: block; left: 
 }
 @media (max-width: 700px) { #grabs { display: none; } }
 @media (max-height: 500px) and (min-width: 800px) { body.touch #mini { left: auto; right: calc(env(safe-area-inset-right) + 14px); transform: none; } } /* beside the pause buttons, not over them */
+
+/* ----- looking around and picking a spot ----- */
+#scout { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 9px 10px 9px 16px; border-radius: 12px; background: rgba(10,18,32,.78); font-size: 13px; white-space: nowrap; pointer-events: auto; }
+#scout[hidden] { display: none; }
+#scout b { font-size: 15px; min-width: 190px; }
+#scout button { padding: 6px 14px; }
+body.scouting :is(#keys, #grabs, #goals, #balance, #hint, #trick, #chat) { visibility: hidden; }
+body.scouting #game { cursor: crosshair; }
+#touch #touch-scout { right: calc(env(safe-area-inset-right) + 88px); top: calc(env(safe-area-inset-top) + 142px); width: auto; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 12px; }
+@media (max-height: 500px) { #touch #touch-scout { top: calc(env(safe-area-inset-top) + 124px); } }

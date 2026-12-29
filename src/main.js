@@ -3,7 +3,8 @@ import './style.css'
 import { loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt, bareRock } from './terrain.js'
 import { plastered } from './alpine.js'
-import { MiniMap } from './mini.js'
+import { MiniMap, insideDem } from './mini.js'
+import { pickSnow } from './pick.js'
 import { setTileCache } from './tiles.js'
 import { createPlayer, clearSpot, stepPlayer, corkAxisOf, STOP_YAW, WALK_ENTER } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk } from './scoring.js'
@@ -105,6 +106,7 @@ let trailLen = 0, backAng = 0
 const SIDE = new THREE.Vector3(1, 0, 0) // across the board
 const snowUp = new THREE.Vector3(0, 1, 0), layQ = new THREE.Quaternion(), tmpQ = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0)
 const boardAt = new THREE.Vector3(), trailEnd = new THREE.Vector3()
+const lookQ = new THREE.Quaternion()
 let lay = 0
 let cutAt = 1.2 // metres in front of you that the board is seen to touch the snow: where the track is cut
 hollow.material.onBeforeCompile = (sh) => {
@@ -150,7 +152,7 @@ const tracks = new Tracks(scene)
 let lookBack = 0
 
 // ---------- state ----------
-let state = 'menu' // menu | playing | paused | map
+let state = 'menu' // menu | playing | paused | map | scout
 let player, score, combo, hour
 let origin = { x: 0, z: 0 } // where this ride began: distance counts from here
 let best = 0
@@ -257,8 +259,12 @@ function newRun() {
 
 // Picked on the mini map: carry on from somewhere else on the same mountain, score and weather as they were.
 function dropAt(x, z) {
+  const was = player
   player = createPlayer(cfg, clearSpot(x, z, cfg))
   player.human = true
+  if (was.walking) Object.assign(player, { walking: true, h: was.h, vx: 0, vz: 0 })
+  look.yaw = 0
+  footY = null
   origin = { x: player.x, z: player.z }
   nextMilestone = 500
   combo = 0
@@ -267,7 +273,7 @@ function dropAt(x, z) {
   mid.update(player.x, player.z, true)
   crew.reset(player)
   tracks.clear()
-  if (state === 'paused') state = 'playing'
+  if (state === 'paused' || state === 'scout') state = 'playing'
   keys.clear()
   hud()
 }
@@ -275,6 +281,110 @@ const mini = new MiniMap($('mini'), {
   onDrop: dropAt,
   onFar: (lat, lon) => openMap({ lat, lon, name: 'Custom pick', region: cfg.region }),
 })
+
+// ---------- looking around, and going where you point ----------
+// Drag to look: riding, the view swings back when you let go; on foot you turn. T lifts you off the snow to look the
+// mountain over, and a click puts you down on the spot under it. On foot a click does that straight away.
+const look = { yaw: 0, pitch: 0, held: null }
+const mouse = { x: 0, y: 0, over: false }
+let footY = null // the height your eye follows on foot, so a run over rough ground does not rattle it
+let scout = null // { x, z, y, alt, yaw, pitch } while looking around from above
+const pickMark = new THREE.Group()
+{
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthTest: false, fog: false, side: THREE.DoubleSide })
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2), mat)
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.16, 20).rotateX(-Math.PI / 2), mat)
+  pickMark.add(ring, dot)
+  for (const m of pickMark.children) m.renderOrder = 20
+  pickMark.visible = false
+  scene.add(pickMark)
+}
+const pickDir = new THREE.Vector3()
+function spotUnder(x, y) {
+  pickDir.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(camera).sub(camera.position).normalize()
+  const hit = pickSnow(camera.position, pickDir, Math.min(4000, scene.fog.far), cfg)
+  return hit && (!cfg.dem || insideDem(cfg.dem, hit.x, hit.z)) ? hit : null
+}
+function markSpot(hit) {
+  pickMark.visible = !!hit
+  if (!hit) return
+  const { gx, gz } = gradAt(hit.x, hit.z, cfg)
+  pickMark.position.set(hit.x, hit.y + 0.1, hit.z)
+  pickMark.quaternion.setFromUnitVectors(UP, tmpV.set(-gx, 1, -gz).normalize())
+  pickMark.scale.setScalar(Math.max(0.3, hit.d * 0.03))
+}
+function startScout() {
+  if (state !== 'playing') return
+  state = 'scout'
+  jumpPressed = walkPressed = false
+  keys.clear()
+  const back = 9, x = player.x - Math.sin(player.h) * back, z = player.z + Math.cos(player.h) * back
+  // tipped down past the slope, or on a steep mountain you would look out over all of it
+  const down = Math.atan((heightAt(player.x + Math.sin(player.h) * 60, player.z - Math.cos(player.h) * 60, cfg) - player.y) / 60)
+  scout = { x, z, y: heightAt(x, z, cfg) + 16, alt: 16, yaw: player.h, pitch: Math.max(-1.3, Math.min(-0.3, down - 0.12)) }
+}
+function endScout() {
+  state = 'playing'
+  keys.clear()
+  world.update(player.x, player.z, Infinity)
+  mid.update(player.x, player.z, true)
+}
+function flyScout(dt) {
+  const s = scout, on = (...k) => k.some((c) => keys.has(c)) ? 1 : 0
+  const f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), r = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft')
+  s.alt = Math.min(220, Math.max(5, s.alt * (1 + (on('KeyE') - on('KeyQ')) * 1.2 * dt)))
+  const v = (22 + s.alt * 1.3) * dt / (Math.hypot(f, r) || 1)
+  const x = s.x + (Math.sin(s.yaw) * f + Math.cos(s.yaw) * r) * v, z = s.z + (-Math.cos(s.yaw) * f + Math.sin(s.yaw) * r) * v
+  if (!cfg.dem || insideDem(cfg.dem, x, z, 30)) Object.assign(s, { x, z })
+  const ground = heightAt(s.x, s.z, cfg)
+  s.y = Math.max(ground + 3, s.y + (ground + s.alt - s.y) * Math.min(1, 5 * dt))
+  world.update(s.x, s.z)
+  mid.update(s.x, s.z)
+  camera.position.set(s.x, s.y, s.z)
+  camera.rotation.set(s.pitch, -s.yaw, 0, 'YXZ')
+  camera.updateMatrixWorld()
+  const hit = mouse.over && !look.held?.moved ? spotUnder(mouse.x, mouse.y) : null
+  markSpot(hit)
+  const dh = hit ? hit.y - player.y : 0
+  $('scout-info').textContent = hit ? `Go here: ${metres(Math.hypot(hit.x - player.x, hit.z - player.z))} away, ${Math.abs(Math.round(dh))} m ${dh > 0 ? 'up' : 'down'}` : touchOn ? 'Tap a spot to go there' : 'Click a spot to go there'
+}
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button || look.held || (state !== 'playing' && state !== 'scout')) return
+  canvas.setPointerCapture(e.pointerId)
+  look.held = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, in: state }
+})
+canvas.addEventListener('pointermove', (e) => {
+  Object.assign(mouse, { x: e.clientX, y: e.clientY, over: e.pointerType === 'mouse' })
+  const g = look.held
+  if (!g || g.id !== e.pointerId) return
+  if (!g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 6) return
+  g.moved = true
+  const dx = (e.clientX - g.x) * 0.0042, dy = (e.clientY - g.y) * 0.0042
+  g.x = e.clientX
+  g.y = e.clientY
+  if (state === 'scout') {
+    scout.yaw += dx
+    scout.pitch = Math.max(-1.45, Math.min(0.6, scout.pitch - dy))
+  } else if (state === 'playing') {
+    if (player.walking) player.h += dx
+    else look.yaw = Math.max(-2.9, Math.min(2.9, look.yaw + dx))
+    look.pitch = Math.max(-1.1, Math.min(1.1, look.pitch - dy))
+  }
+})
+canvas.addEventListener('pointerleave', () => (mouse.over = false))
+const letGo = (e) => {
+  const g = look.held
+  if (!g || g.id !== e.pointerId) return
+  look.held = null
+  if (e.type !== 'pointerup' || g.moved || state !== g.in || !(state === 'scout' || (state === 'playing' && player.walking))) return
+  const hit = spotUnder(e.clientX, e.clientY)
+  if (hit) dropAt(hit.x, hit.z)
+}
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, letGo)
+canvas.addEventListener('wheel', (e) => {
+  if (state === 'scout') scout.alt = Math.min(220, Math.max(5, scout.alt * Math.exp(Math.sign(e.deltaY) * 0.09)))
+}, { passive: true })
+$('scout-back').addEventListener('click', () => state === 'scout' && endScout())
 
 // ---------- HUD ----------
 const help = new KeyHelp($('keys'), $('touch'), $('touch-jump'))
@@ -409,7 +519,7 @@ function goalTick(p, dt) {
 function handle(ev) {
   if (cfg.goals > 0) goalDone(goals.event(ev))
   if (ev.type === 'walk') {
-    flash(ev.denied ? `Stop first (under ${Math.round(WALK_ENTER * 3.6)} km/h) to step off` : ev.on ? 'On foot · W/S walk · A/D turn · F to strap in' : 'Strapped in')
+    flash(ev.denied ? `Stop first (under ${Math.round(WALK_ENTER * 3.6)} km/h) to step off` : ev.on ? 'On foot · W runs · click a spot to go there · F to strap in' : 'Strapped in')
   } else if (ev.type === 'tree') {
     combo = 0
     flash(ev.what || 'TREE!', true)
@@ -476,6 +586,12 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Escape') closeMap()
     return
   }
+  if (state === 'scout') {
+    if (e.code === 'Escape' || (e.code === 'KeyT' && !e.repeat)) endScout()
+    else if (e.code === 'KeyN') mini.resize()
+    else keys.add(e.code)
+    return
+  }
   if (!grabMenu.hidden) {
     if (e.code === 'Escape' || e.code === 'KeyB' || e.code === 'KeyP') grabMenu.hidden = true
     return
@@ -522,6 +638,7 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'KeyR') return void newRun()
+  if (e.code === 'KeyT' && !e.repeat) return void startScout()
   if (e.code === 'KeyF' && state === 'playing' && !e.repeat) walkPressed = true
   if (e.code === 'Space') {
     e.preventDefault()
@@ -824,7 +941,8 @@ function frame(now) {
   touch.show(touchOn && state === 'playing')
   const pad = mergePads(readPad(), touch.read())
   if (state === 'playing') post.adapt(clockT.getDelta() * 1000)
-  const lookHeld = state !== 'menu' && state !== 'map' && (keys.has('KeyC') || !!pad?.look)
+  if (pad?.scoutPressed) startScout()
+  const lookHeld = (state === 'playing' || state === 'paused') && (keys.has('KeyC') || !!pad?.look)
 
   let suppressJump = false
   if (pad && !grabMenu.hidden) {
@@ -838,9 +956,12 @@ function frame(now) {
       state = state === 'paused' ? 'playing' : 'paused'
       if (state !== 'playing') jumpPressed = false
     } else if (pad.restart && state === 'playing') newRun()
-    else if (pad.settings) toggleSettings()
+    else if (pad.settings && state !== 'scout') toggleSettings()
   }
 
+  document.body.classList.toggle('scouting', state === 'scout')
+  $('scout').hidden = state !== 'scout'
+  if (state !== 'scout') pickMark.visible = false
   el.paused.hidden = state !== 'paused' || !settingsEl.hidden
   if (state === 'paused') el.hint.classList.remove('quiet')
 
@@ -880,7 +1001,7 @@ function frame(now) {
     if (cfg.showKeys > 0 || touchOn) help.update(player, keys, touchOn)
     if (cfg.showGrabs > 0 && !touchOn) grabHelp.update(player.grabName)
     mini.update(player, dt)
-  }
+  } else if (state === 'scout') mini.update(player, dt)
   // ---------- weather ----------
   const wx = state === 'playing' ? weather.update(dt) : weather.params
   wxTime += dt
@@ -943,6 +1064,14 @@ function frame(now) {
     return
   }
 
+  if (state === 'scout') {
+    flyScout(dt)
+    el.look.hidden = true
+    rig.visible = hands.visible = hollow.visible = false
+    post.render(glare)
+    return
+  }
+
   // ---------- camera ----------
   const fx = Math.sin(p.h), fz = -Math.cos(p.h)
   let targetPitch
@@ -987,13 +1116,14 @@ function frame(now) {
   // soft snow lets the board settle in until speed makes it plane; you ride lower in powder at a crawl
   sink = p.sinkD
   walkAmt += ((p.walking ? 1 : 0) - walkAmt) * Math.min(1, 7 * dt)
-  const bob = p.walking ? Math.abs(Math.sin(p.walkT * 2.6)) * 0.05 : 0
-  const dip = p.landDip + Math.abs(stopAmt) * 0.12 + Math.abs(boardEdge) * 0.1 + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 - (p.skate || 0) * 0.05 + sink + bob
-  camera.position.set(p.x, p.y + EYE - dip + Math.sin(t * 40) * 0.01 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
+  const bob = p.walking ? Math.sin(p.walkT * 2.6) ** 2 * 0.045 : 0
+  const dip = p.landDip + Math.abs(stopAmt) * 0.12 + Math.abs(boardEdge) * 0.1 + (p.grounded ? p.charge * 0.5 : 0) - (p.chatter || 0) * Math.sin(t * 90) * 0.02 + sink + bob
+  footY = p.walking ? (footY === null ? p.y : footY + (p.y - footY) * Math.min(1, 14 * dt)) : null
+  camera.position.set(p.x, (footY ?? p.y) + EYE - dip + Math.sin(t * 40) * 0.004 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
     pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07,
     -(p.h + neck) + Math.PI * lookBack,
-    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + (p.skate || 0) * 0.02 + p.bal * 0.1,
+    roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (p.crashT > 0 ? Math.sin(t * 9) * 0.03 : 0) + p.bal * 0.1,
     'YXZ'
   )
   const corkA = p.cork + p.corkOff
@@ -1007,7 +1137,9 @@ function frame(now) {
   {
     const cx = camera.position.x, cz = camera.position.z
     const ahead = heightAt(cx + fx * 1.2, cz + fz * 1.2, cfg) + 0.4
-    camera.position.y = Math.max(camera.position.y, heightAt(cx, cz, cfg) + 0.6, Math.min(ahead, camera.position.y + 0.5))
+    // a steep bank or a crouch brings the slope beside you close too: keep half a metre off it all round
+    const beside = Math.max(heightAt(cx + fz * 0.6, cz - fx * 0.6, cfg), heightAt(cx - fz * 0.6, cz + fx * 0.6, cfg), heightAt(cx - fx * 0.6, cz - fz * 0.6, cfg)) + 0.25
+    camera.position.y = Math.max(camera.position.y, heightAt(cx, cz, cfg) + 0.6, Math.min(Math.max(ahead, beside), camera.position.y + 0.5))
   }
   boardFlex.uFlex.value = Math.max(-0.6, Math.min(1.4, p.flex))
   const pressed = p.press * (p.switch ? -1 : 1) // by the board's own nose and tail
@@ -1111,10 +1243,29 @@ function frame(now) {
   else if (sh < -Math.PI / 2) sh += Math.PI
   armYaw += (sh * 0.5 - armYaw) * Math.min(1, 9 * dt)
   hands.rotation.set(0, -armYaw, p.steerVis * 0.08)
+  // looking around turns only your head: the board stays where it is under you
+  if (!look.held) {
+    const ease = Math.exp(-5 * dt)
+    if (state === 'playing') look.yaw *= ease
+    if (state === 'playing' && !p.walking) look.pitch *= ease
+  }
+  if (Math.abs(look.yaw) + Math.abs(look.pitch) > 0.002) {
+    lookQ.copy(camera.quaternion)
+    camera.quaternion.premultiply(tmpQ.setFromAxisAngle(UP, -look.yaw)).multiply(tmpQ.setFromAxisAngle(SIDE, look.pitch))
+    lookQ.premultiply(tmpQ.copy(camera.quaternion).invert())
+    if (!p.walking) for (const o of [rig, hollow]) {
+      o.position.applyQuaternion(lookQ)
+      o.quaternion.premultiply(lookQ)
+    }
+  }
+  if (state === 'playing' && p.walking && mouse.over && !look.held) {
+    camera.updateMatrixWorld()
+    markSpot(spotUnder(mouse.x, mouse.y))
+  } else pickMark.visible = false
   post.render(glare)
 }
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { get player() { return player }, cfg, hollow, crew, camera, world, mid, far, scene }
+if (import.meta.env.DEV) window.__game = { dropAt, get state() { return state }, get player() { return player }, cfg, hollow, crew, camera, world, mid, far, scene }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

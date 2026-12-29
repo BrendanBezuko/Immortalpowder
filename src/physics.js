@@ -3,6 +3,8 @@ import { surfaceAt, surfaceParams } from './snow.js'
 import { railAt, railPoint, solidHit, onWall, inPark } from './park.js'
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
+import { rockReach } from './shapes.js'
+import { propHit } from './solids.js'
 import { stepWind, throwTurns } from './wind.js'
 
 const TAU = Math.PI * 2
@@ -29,7 +31,7 @@ export function clearSpot(x, z, cfg) {
   for (let i = 0; i < 90; i++) {
     const a = i * 2.4, r = 1.3 * Math.sqrt(i) * (i ? 1.6 : 0)
     const sx = x + Math.cos(a) * r, sz = z + Math.sin(a) * r
-    if (!treeHit(sx, sz, 1.6, cfg) && !rockHit(sx, sz, 1.6, cfg)) return { x: sx, z: sz }
+    if (!treeHit(sx, sz, 1.6, cfg) && !rockHit(sx, sz, 1.6, cfg) && !propHit(sx, heightAt(sx, sz, cfg), sz, cfg)) return { x: sx, z: sz }
   }
   return { x, z }
 }
@@ -54,7 +56,7 @@ function basePlayerState(cfg, at) {
     hang: 0, // the uphill edge holding you across the slope: -1 (hill on your left) .. 1 (on your right)
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
-    walking: false, walkT: 0, // on foot, board under your arm
+    walking: false, walkT: 0, walkV: 0, // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
     stop: 0, // hockey stop: -1 heel side (S+A) .. 1 toe side (S+D), how far the board is thrown across the line
     stall: null, wallT: 0, // hanging on a coping; seconds up on a wall ride
@@ -74,8 +76,8 @@ function basePlayerState(cfg, at) {
 export const STOP_YAW = 1.45 // radians the board swings across the line of travel in a hockey stop (about 83 degrees)
 export const SINK_MAX = 0.6 // metres: how deep bottomless powder lets you settle
 export const WALK_ENTER = 4 // m/s: you can only step off the board when you are barely moving
-export const WALK_SPEED = 3 // m/s on firm level snow
-export const SKATE_MAX = 4.5 // m/s: above this you are riding, not pushing
+export const WALK_SPEED = 15 // m/s on firm level snow: on foot is for getting somewhere, so it is a sprint
+export const BOOST_MAX = 30 // m/s: W pushes you along up to here, less and less as you near it
 
 // Which end leads after a spin. rel: where the nose points relative to the heading. Past sideways the tail leads
 // and you ride on switch; only what is left over (yawOff) eases out, so the board never swings itself back round.
@@ -216,14 +218,10 @@ export function stepPlayer(p, input, cfg, dt) {
       lat *= k2
     }
 
-    // flats: with next to no speed, holding tuck skates (back foot out, rhythmic pushes), so you are never
-    // stranded on a bench or in a hollow. It tops out at a walking-pace glide and fades as you pick up speed.
-    p.skate = 0
-    if (input.tuck && !stopIn && fwd < SKATE_MAX && fwd > -1.5 && p.crashT <= 0) {
-      p.skateT = (p.skateT || 0) + dt
-      const stride = Math.max(0, Math.sin(p.skateT * 5.5))
-      fwd += (1.6 + 5.2 * stride) * dt
-      p.skate = stride
+    // W drives you forward: a firm push from a standstill, so you are never stranded on a bench or in a hollow, easing
+    // into a light one at speed. It is one steady pull with no strokes in it, so the view stays still.
+    if (input.tuck && !stopIn && fwd < BOOST_MAX && fwd > -1.5 && p.crashT <= 0) {
+      fwd += (1.5 * (1 - Math.max(0, fwd) / BOOST_MAX) + 2.8 * Math.min(1, Math.max(0, 1 - fwd / 7))) * dt
     }
 
     // presses and butters: stand on one end of the board, and swing the other round with the steering
@@ -267,7 +265,7 @@ export function stepPlayer(p, input, cfg, dt) {
     // unstrap and walk: only from (nearly) a standstill
     if (input.walkPressed && p.crashT <= 0) {
       if (speed < WALK_ENTER) {
-        Object.assign(p, { walking: true, vx: 0, vz: 0, edge: 0, edgeV: 0, stop: 0, butter: 0, pressEnd: 0, pressT: 0, wind: null, charge: 0, skid: 0, bal: 0, balV: 0, press: 0 })
+        Object.assign(p, { walking: true, walkV: 0, vx: 0, vz: 0, edge: 0, edgeV: 0, stop: 0, butter: 0, pressEnd: 0, pressT: 0, wind: null, charge: 0, skid: 0, bal: 0, balV: 0, press: 0 })
         events.push({ type: 'walk', on: true })
         return events
       }
@@ -425,10 +423,47 @@ export function stepPlayer(p, input, cfg, dt) {
       }
     }
   }
+  const wall = keepOut(p, cfg)
+  if (wall) {
+    const into = -(p.vx * wall.nx + p.vz * wall.nz)
+    if (into > 0) {
+      p.vx += wall.nx * into
+      p.vz += wall.nz * into
+    }
+    if (into > 9 && p.crashT <= 0) {
+      p.vx *= 0.3
+      p.vz *= 0.3
+      p.crashT = 1.2
+      events.push({ type: 'tree', what: wall.what })
+    }
+  }
   return events
 }
 
-// On foot with the board under your arm. A/D turn, W walks, S backs up. Deep snow and climbing are slow, a face
+// Solid is solid, also in the moments after a crash when nothing knocks you down again: you are set back outside a
+// boulder, a cave wall or an ice fall. Returns which way out you were pushed.
+function keepOut(p, cfg) {
+  const ground = heightAt(p.x, p.z, cfg)
+  let out = null
+  const r = p.y - ground < 3 ? rockHit(p.x, p.z, 0.4, cfg) : null
+  if (r && p.y - ground < r.s * 0.9) {
+    const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz) || 1
+    out = { nx: dx / d, nz: dz / d, d: rockReach(r, dx, dz) + 0.42 - d, what: 'ROCK!' }
+  } else {
+    out = propHit(p.x, p.y, p.z, cfg)
+    if (out) out.what = 'ROCK WALL!'
+  }
+  if (!out) return null
+  const step = Math.min(out.d, 0.7)
+  p.x += out.nx * step
+  p.z += out.nz * step
+  const y = heightAt(p.x, p.z, cfg)
+  if (p.grounded || p.y < y) p.y = y
+  p.gvy = null
+  return out
+}
+
+// On foot with the board under your arm. A/D turn, W runs, S backs up. Deep snow and climbing are slower, a face
 // steeper than about 55 degrees cannot be climbed, trees and boulders are in the way. The walk key straps you
 // back in, facing the way you are looking.
 function stepWalk(p, input, cfg, dt, events) {
@@ -441,19 +476,35 @@ function stepWalk(p, input, cfg, dt, events) {
   p.surfP = sprm
   p.sinkD += (sprm.settle * SINK_MAX * 0.8 - p.sinkD) * Math.min(1, 4 * dt) // post-holing
   const move = (input.tuck ? 1 : 0) - (input.brake ? 1 : 0)
-  const fx = Math.sin(p.h) * move, fz = -Math.cos(p.h) * move
+  let fx = Math.sin(p.h) * move, fz = -Math.cos(p.h) * move
   const rise = gx * fx + gz * fz // how steeply the way you are going climbs
-  let sp = move === 0 || rise > 1.45 ? 0 : (move > 0 ? WALK_SPEED : WALK_SPEED * 0.6) * (1 - 0.45 * sprm.soft) * Math.min(1.3, Math.max(0.25, 1 - rise * 0.55))
-  const nx = p.x + fx * sp * dt, nz = p.z + fz * sp * dt
-  if (sp > 0 && (treeHit(nx, nz, 0.4, cfg) || rockHit(nx, nz, 0.4, cfg))) sp = 0
+  const want = move === 0 || rise > 1.45 ? 0 : (move > 0 ? WALK_SPEED : WALK_SPEED * 0.5) * (1 - 0.3 * sprm.soft) * Math.min(1.2, Math.max(0.45, 1 - rise * 0.45))
+  p.walkV = want ? p.walkV + (want - p.walkV) * Math.min(1, 9 * dt) : 0
+  let sp = p.walkV
+  // round a tree or a boulder rather than dead against it
+  const shut = (x, z) => treeHit(x, z, 0.4, cfg) || rockHit(x, z, 0.4, cfg)
+  if (sp > 0 && shut(p.x + fx * sp * dt, p.z + fz * sp * dt)) {
+    const way = [0.7, -0.7, 1.4, -1.4].find((a) => {
+      const c = Math.cos(a), s = Math.sin(a), x = fx * c - fz * s, z = fx * s + fz * c
+      return !shut(p.x + x * sp * 0.6 * dt, p.z + z * sp * 0.6 * dt) && gx * x + gz * z < 1.45
+    })
+    if (way === undefined) sp = p.walkV = 0
+    else {
+      const c = Math.cos(way), s = Math.sin(way), x = fx * c - fz * s
+      fz = fx * s + fz * c
+      fx = x
+      sp *= 0.6
+    }
+  }
   p.x += fx * sp * dt
   p.z += fz * sp * dt
   p.y = heightAt(p.x, p.z, cfg)
+  keepOut(p, cfg)
   p.vx = fx * sp
   p.vz = fz * sp
   p.vy = 0
   p.grounded = true
-  p.walkT += sp * dt
+  p.walkT += Math.min(sp, 4.5) * dt // steps get longer, not faster
   if (input.walkPressed) {
     Object.assign(p, { walking: false, switch: false, yawOff: 0, vx: 0, vz: 0, gvy: null })
     events.push({ type: 'walk', on: false })

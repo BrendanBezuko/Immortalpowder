@@ -26,7 +26,7 @@ export const DEFAULTS = {
   weatherMode: 'dynamic',
   weatherPace: 1,
   timeOfDay: 10,
-  dayLength: 6,
+  dayLength: 120,
   headlamp: 0.6,
   rumble: 0.7,
   snowfall: 0.6,
@@ -73,7 +73,7 @@ export const SCHEMA = [
   { key: 'crewChatter', label: 'Crew chatter', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'Time of day' },
   { key: 'timeOfDay', label: 'Start hour', type: 'range', min: 0, max: 24, step: 0.25 },
-  { key: 'dayLength', label: 'Day length (min, 0 = frozen)', type: 'range', min: 0, max: 20, step: 1 },
+  { key: 'dayLength', label: 'Day length (min, 0 = frozen)', type: 'range', min: 0, max: 240, step: 10 },
   { key: 'headlamp', label: 'Night headlamp', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'Weather' },
   { key: 'weatherMode', label: 'Weather', type: 'select', options: [['dynamic', 'Dynamic (changes over time)'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Overcast'], ['lightSnow', 'Light snow'], ['snowfall', 'Snowfall'], ['heavySnow', 'Heavy snow'], ['blizzard', 'Blizzard'], ['fog', 'Fog']] },
@@ -103,6 +103,7 @@ export function loadConfig() {
     if (isPhone() && !('touch' in raw)) delete raw.quality // saved before the phone mode existed
     if (!('pillows' in raw)) for (const k of ['slope', 'features']) delete raw[k] // saved before the mountains got steeper
     if (raw.showKeys === 0 && !('showGrabs' in raw)) raw.showGrabs = 0 // had turned the help off before the grabs list existed
+    if (raw.dayLength > 0 && raw.dayLength < 10) delete raw.dayLength // saved when a whole day went by in 6 minutes
     delete raw.relief // worked out from the run length now
     return { ...deviceDefaults(), ...raw }
   } catch {

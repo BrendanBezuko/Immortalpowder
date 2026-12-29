@@ -6,6 +6,8 @@ import { ROCK_GLSL } from './rock.js'
 import { surfaceAt } from './snow.js'
 import { parksOf } from './park.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
+import { rockShapeOf, rockTurnOf } from './shapes.js'
+import { caveBase } from './solids.js'
 import { featurePropsInRect, icefallSize, CAVE } from './features.js'
 
 const CHUNK = 40
@@ -105,6 +107,17 @@ export function snowMaterial(shared) {
   return mat
 }
 
+// Anything the eye does end up against melts away in the last half metre, rather than being sliced open by the screen.
+const MELT_GLSL = /* glsl */ `
+  {
+    float cd = length(vViewPosition);
+    if (cd < 0.9 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) > smoothstep(0.4, 0.9, cd)) discard;
+  }`
+const melts = (mat) => {
+  mat.onBeforeCompile = (sh) => (sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>' + MELT_GLSL))
+  return mat
+}
+
 // Boulders: the same stone as the cliffs, with snow settled on whatever faces up.
 function rockMaterial() {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 })
@@ -125,7 +138,7 @@ function rockMaterial() {
         capM = smoothstep(0.74, 0.86, wn.y + (rN(vWPos * 3.1) - 0.5) * 0.4 + (rk.a - 0.09) * 0.9);
         capM = max(capM, smoothstep(0.02, -0.12, vUp + (rN(vWPos * 2.2) - 0.5) * 0.3));
         rockH = rk.a * (1.0 - capM) + capM * 0.16;
-        diffuseColor.rgb = mix(rk.rgb, vec3(0.86, 0.9, 0.96), capM);`)
+        diffuseColor.rgb = mix(rk.rgb, vec3(0.86, 0.9, 0.96), capM);` + MELT_GLSL)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = rockBump(normal, -vViewPosition, rockH, 0.62 * (1.0 - smoothstep(20.0, 90.0, wDist)));')
   }
   return mat
@@ -146,6 +159,13 @@ function propMaterial(shared) {
           float bend = position.y * position.y * 0.0005 * uWind;
           transformed.x += sin(uTime * 1.1 + ph) * bend + sin(uTime * 3.7 + ph * 2.0 + position.z) * bend * 0.25;
           transformed.z += cos(uTime * 0.9 + ph * 1.3) * bend * 0.6;
+          // boughs bend out of your way as you brush past, instead of passing through your head
+          vec3 off = (instanceMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;
+          float od = length(off), near = 1.9;
+          if (aBough.x > 0.0 && od < near) {
+            off *= (mix(1.05, near, od / near) / max(od, 0.05) - 1.0) * smoothstep(0.0, 0.25, aBough.x);
+            transformed += (transpose(mat3(instanceMatrix)) * off) / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
+          }
         #endif`)
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vBough;' + NOISE_GLSL)
@@ -156,12 +176,7 @@ function propMaterial(shared) {
           if (vBough.x > 0.66 + 0.34 * fr) discard;
           diffuseColor.rgb *= 0.62 + 0.7 * wNoiseD(vec2(vBough.y * 520.0, vBough.x * 7.0)).x;
         }
-        if (!gl_FrontFacing) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.024, 0.014), 0.9);
-        {
-          // branches right in your face thin out instead of filling the screen with one polygon
-          float cd = length(vViewPosition);
-          if (cd < 2.0 && wHash(floor(gl_FragCoord.xy * 0.5)) > smoothstep(0.5, 2.0, cd)) discard;
-        }`)
+        if (!gl_FrontFacing) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.024, 0.014), 0.9);` + MELT_GLSL)
   }
   return mat
 }
@@ -201,8 +216,8 @@ export class World {
       this.group.add(m)
       return m
     }
-    this.icefalls = prop(makeIcefallGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, emissive: 0x16303f, emissiveIntensity: 0.35 })) // ice lets a little light through
-    this.caves = prop(makeCaveGeometry(CAVE.R, CAVE.L), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }))
+    this.icefalls = prop(makeIcefallGeometry(), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, emissive: 0x16303f, emissiveIntensity: 0.35 }))) // ice lets a little light through
+    this.caves = prop(makeCaveGeometry(CAVE.R, CAVE.L), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide })))
     this.mat = snowMaterial(this.shared)
     this.tmp = new THREE.Object3D()
     this.color = new THREE.Color()
@@ -386,14 +401,14 @@ export class World {
     const rocks = rocksInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)
     const nr = [0, 0, 0, 0]
     for (const r of rocks) {
-      const pick = Math.abs(Math.floor(r.x * 7.7 + r.z * 3.3)) % 4
+      const pick = rockShapeOf(r)
       if (nr[pick] >= 600) continue
       // bedded into the slope: its downhill side must not hang in the air
       const at = (dx, dz) => heightAt(r.x + dx * r.s * 0.8, r.z + dz * r.s * 0.8, this.cfg)
       const mid = at(0, 0), low = Math.min(at(1, 0), at(-1, 0), at(0, 1), at(0, -1))
       o.position.set(r.x, mid - 0.15 - Math.min(r.s * 0.6, Math.max(0, mid - low) * 0.6), r.z)
       o.scale.setScalar(r.s)
-      o.rotation.set(0, r.x * 5.3, 0)
+      o.rotation.set(0, rockTurnOf(r), 0)
       o.updateMatrix()
       this.rocks[pick].setMatrixAt(nr[pick]++, o.matrix)
     }
@@ -414,9 +429,12 @@ export class World {
         o.updateMatrix()
         this.icefalls.setMatrixAt(nIce++, o.matrix)
       } else if (f.type === 'cave' && nCave < 24) {
-        o.position.set(f.cx, heightAt(f.cx, f.cz, this.cfg), f.cz)
+        // leaned along the slope it stands on: upright walls, a floor and ceiling that follow the gully
+        const base = caveBase(f, this.cfg)
+        o.position.set(f.cx, base.y, f.cz)
         o.scale.setScalar(1)
         o.updateMatrix()
+        o.matrix.elements[9] = base.grade
         this.caves.setMatrixAt(nCave++, o.matrix)
       }
     }

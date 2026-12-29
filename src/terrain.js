@@ -1,4 +1,5 @@
 // Pure, deterministic terrain + tree functions (no three.js) so they are unit-testable.
+import { rockReach } from './shapes.js'
 import { demHeight } from './dem.js'
 import { featureAdd, lakeAt, naturalAt, keepClear, GARDEN_R } from './features.js'
 import { parkRelief, parkHeight, nearPark } from './park.js'
@@ -189,7 +190,7 @@ export function rocksInRect(x0, z0, x1, z1, c) {
 export function rockHit(x, z, radius, c) {
   for (const r of rocksInRect(x - radius - ROCK_CELL, z - radius - ROCK_CELL, x + radius + ROCK_CELL, z + radius + ROCK_CELL, c)) {
     const dx = x - r.x, dz = z - r.z
-    const rr = radius + r.s * 0.9
+    const rr = radius + rockReach(r, dx, dz)
     if (dx * dx + dz * dz < rr * rr) return r
   }
   return null

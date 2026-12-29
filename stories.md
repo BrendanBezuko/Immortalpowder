@@ -241,3 +241,8 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 80. As a rider, a spin winds up whether I press A/D or Space first. Order only matters between a cork (A/D then W) and a rodeo (W then A/D).
 81. As a rider, I can spin a 360 off flat ground from a full crouch.
 82. As a rider, I can learn the grabs before I am in the air: they are listed on screen the whole time (B hides them), and a Grabs page in the pause and main menus shows every one with its keys, hands and points.
+83. As a rider, my view never cuts through things: boulders, cave walls and frozen waterfalls are solid where they look solid, boughs bend out of my way, and the slope beside me never slices the picture.
+84. As a player, a day lasts about two hours of riding (a setting), not six minutes.
+85. As a rider, W gives me a smooth push forward, strongest from a standstill, with no judder in the view.
+86. As a player on foot, I run fast (over 50 km/h), so getting somewhere is quick and fun.
+87. As a player, I can look around: drag the mouse while riding or on foot, or press T to rise above the snow, fly about and click a spot to go there. On foot a click takes me straight there.
