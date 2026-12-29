@@ -11,7 +11,7 @@ const smooth = (a, b, x) => {
 }
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 
-export const PARK = { s0: 500, s1: 1800, ramp: 70 }
+export const PARK = { s0: 500, s1: 2600, ramp: 70 }
 // ∫ of a window that fades in over `ramp`, holds, and fades out. Flattens the slope of a generated mountain at its park.
 export function parkRelief(z, c) {
   if (!c.park || c.dem || c.school) return 0
@@ -36,11 +36,23 @@ export function parkRelief(z, c) {
 const SIZE = [ // take-off length, height, table length, half width
   { L: 6, H: 1.2, T: 4, W: 3.2 }, { L: 7.5, H: 1.9, T: 7, W: 4 }, { L: 9, H: 2.8, T: 11, W: 4.8 }, { L: 11, H: 3.8, T: 15, W: 5.6 },
 ]
-// Kickers as park crews shape them: a lip that keeps getting steeper, a long flat deck to clear, a knuckle, and a landing
-// steeper and wider than the hill. Small, medium, large, extra large: 20, 33, 46 and 62 feet from lip to knuckle.
+// Jumps as park crews build them: a transition of one even radius with the last bit cut straight, the lip standing a
+// little over a flat deck, a rounded knuckle, then a long landing at about 35 degrees that is dug in below the hill, and a
+// run-out that brings you back up to it. Small, medium, large, extra large: 23, 36, 50 and 66 feet from lip to knuckle.
+// L take-off, H lip, T deck, W half width, over: lip above the deck, F length of the landing
 export const KICK = [
-  { L: 6, H: 1.5, T: 6, W: 2.8 }, { L: 8, H: 2.3, T: 10, W: 3.4 }, { L: 10, H: 3.3, T: 14, W: 4.2 }, { L: 12, H: 4.3, T: 19, W: 5 },
+  { L: 7, H: 2.1, T: 7, W: 3, over: 0.25, F: 11 }, { L: 9, H: 3.4, T: 11, W: 3.8, over: 0.45, F: 16 }, { L: 11, H: 4.5, T: 15, W: 4.6, over: 0.7, F: 21 }, { L: 13, H: 5.5, T: 20, W: 5.4, over: 0.9, F: 26 },
 ]
+const OUT = 1.1 // run-out, in lengths of the landing
+const LAND = 0.7 // tangent of a landing, about 35 degrees: that and the hill's own pitch say how deep it is dug
+// even pitch with both ends rounded off, 0 to 1
+const eased = (t, r = 0.16) => { t = clamp(t, 0, 1); return t < r ? (t * t) / (2 * r * (1 - r)) : t > 1 - r ? 1 - ((1 - t) * (1 - t)) / (2 * r * (1 - r)) : (t - r / 2) / (1 - r) }
+export function kickHeight(u, w, { L, H, T, W, over, F }, pitch) {
+  if (u <= L) return takeoff(u, L, H) * across(W, w)
+  const deck = H - over, k = L + T, dig = Math.max(0.2, clamp(LAND - pitch, 0.2, 0.42) * F * 0.84 - deck), wide = W + 2
+  const side = u < k ? across(W + 1.4 * smooth(L, L + 4, u), w) : smooth(wide + 3, wide - 1, Math.abs(w))
+  return side * (u < k ? deck : u < k + F ? deck - (deck + dig) * eased((u - k) / F) : -dig * (1 - smooth(k + F, k + F * (1 + OUT), u)))
+}
 const across = (W, v) => smooth(W + 1.2, W - 0.8, Math.abs(v))
 const lerpAt = (pts, t) => {
   for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) {
@@ -52,7 +64,7 @@ const lerpAt = (pts, t) => {
 
 // Anything you slide: a snow ramp up to it, then a path. off: height above the snow at t 0..1; bend: sideways metres.
 // Everything is stretched past its real length: at the speed you ride here a real 11 metre rail is over in a blink.
-const LONG = 1.7
+const LONG = 2
 const slide = (label, { L: real = 11, long = LONG, off = [[0, 0.6], [1, 0.6]], bend = null, hw = 0.45, look = 'rail', worth = 0, gap = 0, ramp = 4.5 }, L = real * long) => ({
   id: label, len: ramp + gap + L,
   build(b, a, v) {
@@ -61,8 +73,12 @@ const slide = (label, { L: real = 11, long = LONG, off = [[0, 0.6], [1, 0.6]], b
     b.rail({ label, look, hw, worth, L, at: (t) => [a0 + t * L, v + (bend ? bend(t) : 0), typeof off === 'function' ? off(t) : lerpAt(off, t)] })
   },
 })
-const jump = (id, len, W, f, more) => ({ id, len, build(b, a, v, s) { b.shape(a, a + (typeof len === 'function' ? len(s) : len), (u, w) => f(u, w, s), v); more?.(b, a, v, s) } })
-const takeoff = (u, L, H) => (u <= L ? H * Math.pow(u / L, 1.7) : 0)
+const jump = (id, len, W, f, more) => ({ id, len, build(b, a, v, s) { const lip = LIP[id]?.(s); b.shape(a, a + (typeof len === 'function' ? len(s) : len), (u, w) => f(u, w, s), v, lip ? { cut: lip } : {}); more?.(b, a, v, s) } })
+const CUT = 1.6 // metres of straight lip
+const takeoff = (u, L, H) => { const c = L - CUT, k = H / (c * c + 2 * CUT * c); return u <= 0 || u > L ? 0 : u < c ? k * u * u : k * c * (2 * u - c) }
+
+const LIP = { jump: (s) => SIZE[s].L, gapJump: (s) => SIZE[s].L, stepUp: () => 8, stepDown: () => 7, hip: () => 9 }
+LIP['gap jump'] = LIP.gapJump; LIP['step-up'] = LIP.stepUp; LIP['step-down'] = LIP.stepDown
 
 export const FEATURES = {
   // --- rails, boxes and things to slide ---
@@ -120,11 +136,14 @@ export const FEATURES = {
     const { L, H, T, W } = SIZE[s]
     return (u <= L ? takeoff(u, L, H) : u <= L + T ? H : H * (1 - smooth(L + T, L + T + H * 6, u))) * across(u > L ? W + 1 : W, w)
   }, (b, a, v, s) => b.prop({ t: 'lip', a: a + SIZE[s].L, v, W: SIZE[s].W })),
-  kicker: jump('kicker', (s) => KICK[s].L + KICK[s].T + KICK[s].H * 5.5, 0, (u, w, s) => {
-    const { L, H, T, W } = KICK[s], k = L + T
-    if (u <= L) return H * Math.pow(u / L, 2.1) * across(W, w)
-    return H * (u <= k ? 1 : 1 - smooth(k, k + H * 5.5, u)) * across(W + 3.2 * smooth(L, L + 5, u), w)
-  }, (b, a, v, s) => b.prop({ t: 'kicker', a: a + KICK[s].L, v, s, ...KICK[s] })),
+  kicker: {
+    id: 'kicker', len: (s) => KICK[s].L + KICK[s].T + KICK[s].F * (1 + OUT),
+    build(b, a, v, s) {
+      const k = KICK[s], pitch = b.pitch(a + k.L + k.T, a + k.L + k.T + k.F)
+      b.shape(a, a + this.len(s), (u, w) => kickHeight(u, w, k, pitch), v, { cut: k.L, fine: k.L + 2 })
+      b.prop({ t: 'kicker', a: a + k.L, v, s, ...k })
+    },
+  },
   gapJump: jump('gap jump', (s) => SIZE[s].L + SIZE[s].T + SIZE[s].H * 6, 0, (u, w, s) => {
     const { L, H, T, W } = SIZE[s], k = L + T
     return (u <= L ? takeoff(u, L, H) : H * 0.75 * smooth(k - 5, k - 1, u) * (1 - smooth(k, k + H * 5, u))) * across(W, w)
@@ -167,16 +186,43 @@ function transition(id, { H, T, L, round }) {
     },
   }
 }
-const pipeR = [2.4, 3.8, 5, 6.6]
-export const pipeSize = (s, room) => ({ R: pipeR[s], fw: 2 + s * 0.7, L: Math.min(room, [110, 180, 260, 360][s]) })
+// ---------- the halfpipe ----------
+// Cut as the machines cut one: the same section from end to end, a flat bottom, walls that curve up on an ellipse to a few
+// degrees short of vertical, and a sharp lip level with the deck. The biggest is a 22 foot superpipe (H 6.7 m, 20 m from lip
+// to lip), three times as long as the Olympic one. H: how deep, R: how wide each wall is, fw: half the flat, L: length with
+// the roll-in; then it runs out over PIPE_OUT.
+export const PIPE_IN = 26, PIPE_OUT = 46
+const VERT = Math.sin(1.396), LEAN = 1 - Math.cos(1.396) // how far round its ellipse a wall goes: 80 degrees
+export const pipeSize = (s, room) => ({ H: [3.6, 4.6, 5.6, 6.7][s], R: [3.7, 4.6, 5.4, 6.2][s], fw: [2.4, 2.8, 3.2, 3.7][s], L: Math.min(room, [200, 320, 460, 620][s]) })
+// the wall q metres out from its foot: height over the flat, and how steep it is
+export function pipeWall(q, { H, R }) {
+  if (q <= 0) return { y: 0, k: 0 }
+  const t = Math.min(1, q / R) * VERT, c = Math.sqrt(1 - t * t)
+  return { y: (H * (1 - c)) / LEAN, k: ((H / LEAN) * (t / c) * VERT) / R }
+}
+const pipeEnds = (u, L) => smooth(0, PIPE_IN, u) * smooth(L + PIPE_OUT, L + 4, u)
 const pipe = { id: 'halfpipe', build(b, a, v, s, room) {
-  const { R, fw, L } = pipeSize(s, room)
-  b.pipe = { a, v, R, fw, L }
-  b.shape(a - 10, a + L + 10, (u, w) => {
+  const o = pipeSize(s, room), { H, R, fw, L } = o
+  b.pipe = { a, v, ...o }
+  const cols = []
+  for (let i = 1; i <= 16; i++) cols.push(fw + (R * Math.sin((i / 16) * 1.396)) / VERT)
+  const half = [fw * 0.5, fw, ...cols]
+  b.shape(a, a + L + PIPE_OUT, (u, w) => {
     const q = Math.abs(w) - fw
-    return -R * (q <= 0 ? 1 : q < R ? Math.sqrt(1 - (q / R) * (q / R)) : 0) * smooth(0, 12, u) * smooth(L + 20, L + 8, u)
-  }, v)
+    return q >= R ? 0 : (pipeWall(q, o).y - H) * pipeEnds(u, L)
+  }, v, { cols: [...half.map((x) => -x).reverse(), 0, ...half], w: fw + R, step: 1.6, dig: H + 0.6 })
+  b.prop({ t: 'pipe', a, v, H, R, fw, L })
 } }
+// In the pipe? Then where: w across it from the middle, k how steep the wall is there (rising to the +v side), c how much
+// longer the snow is than the map under it, up: the pitch of the hill along it, lip: how far out its lips are.
+export function pipeAt(x, z, c) {
+  const q = parkAt(x, z, c, 0), o = q?.p.halfpipe
+  if (!o) return null
+  const u = q.a - o.a, w = q.v - o.v, lip = o.fw + o.R
+  if (u < 0 || u > o.L + PIPE_OUT || Math.abs(w) > lip) return null
+  const e = pipeEnds(u, o.L), k = pipeWall(Math.abs(w) - o.fw, o).k * e * Math.sign(w)
+  return { p: q.p, o, u, w, e, k, lip, c: Math.sqrt(1 + k * k), up: (surface({ ...q, a: q.a + 0.5 }) - surface({ ...q, a: q.a - 0.5 })), deck: q.p.ground(q.a) }
+}
 
 // ---------- laying one out ----------
 // Real parks are ridden as lines: section after section straight down the hill, and in each one a few features side by side
@@ -260,11 +306,24 @@ function makePark(def, c, dem) {
   }
   const b = {
     walls: p.walls,
-    shape: (a0, a1, f, v) => p.shapes.push({ a0, a1, f, v }),
+    pitch: (a0, a1) => (p.ground(a0) - p.ground(a1)) / (a1 - a0),
+    // cut: where a lip breaks off; fine: how far it is drawn closely; cols: where to put the lines across it; dig: see parkDig
+    shape: (a0, a1, f, v, o = {}) => {
+      const s = { a0, a1, f, v, ...o }
+      let far = 0, lo = 0, hi = 0 // how wide it is, and how high and deep
+      for (let i = 0; i <= 24; i++) for (let w = -16; w <= 16; w += 0.5) {
+        const y = f(((a1 - a0) * i) / 24, w)
+        if (Math.abs(y) > 0.004) far = Math.max(far, Math.abs(w) + 0.5)
+        lo = Math.min(lo, y); hi = Math.max(hi, y)
+      }
+      s.w ??= far
+      s.dig ??= hi - lo + 0.5
+      p.shapes.push(s)
+    },
     solid: (o) => p.solids.push({ ...o, ...p.at(o.a, o.v), y: p.ground(o.a) }),
     prop: (o) => p.props.push(o),
     rail: ({ at, L: len, ...r }) => {
-      const pts = [], m = Math.max(4, Math.ceil(len / 0.75))
+      const pts = [], m = Math.max(4, Math.ceil(len / 0.5))
       for (let i = 0; i <= m; i++) {
         const [a, v, off] = at(i / m), q = p.at(a, v)
         pts.push({ x: q.x, y: p.ground(a) + off, z: q.z, a, v, off, s: 0 })
@@ -331,28 +390,28 @@ function makePark(def, c, dem) {
         while (big > 0 && a + sizeOf('kicker', big) > end) big--
         if (a + sizeOf('kicker', big) > end) return false
         if (def.pipe && wide && !p.halfpipe) { // the pipe runs down beside the jumps
-          const room = pipeSize(s, Math.min(360, end - a - 24))
+          const room = pipeSize(s, Math.min(620, end - a - 24 - PIPE_OUT))
           if (room.L >= 60) {
             pipe.build(b, a + 12, PIPE_V, s, room.L)
             p.halfpipe = b.pipe
             p.used.add('pipe')
-            pipeTo = a + 12 + room.L + 14
+            pipeTo = a + 12 + room.L + PIPE_OUT + 8
           }
         }
-        const lines = wide ? [[a > pipeTo ? -22 : -26, big], [a > pipeTo ? 0 : -5, Math.max(0, big - 1)], [22, Math.max(0, big - 2)]] : [[-9, big], [11, Math.max(0, big - 1)]]
+        const lines = wide ? [[a > pipeTo ? -24 : -28, big], [a > pipeTo ? -1 : -6, Math.max(0, big - 1)], [21, Math.max(0, big - 2)]] : [[-9, big], [11, Math.max(0, big - 1)]]
         const lip = a + KICK[big].L
         for (const [v, k] of lines) if (free(v, 8)) put1('kicker', lip - KICK[k].L, v, k)
         jumps++
-        a += sizeOf('kicker', big) + 22 + big * 3 // and a straight run at the next one
+        a += sizeOf('kicker', big) + 14 + big * 3 // and a straight run at the next one
         return true
       },
     }
     if (def.pipe && (!wide || style === 'pipe')) { // a narrow park has it at the bottom
-      const z = pipeSize(s, L * (style === 'pipe' ? 0.7 : 0.36))
-      pipe.build(b, L - z.L - 14, 0, s, z.L)
+      const z = pipeSize(s, L * (style === 'pipe' ? 0.75 : 0.42))
+      pipe.build(b, L - z.L - PIPE_OUT - 6, 0, s, z.L)
       p.halfpipe = b.pipe
       p.used.add('pipe')
-      build.stop = L - z.L - 40
+      build.stop = L - z.L - PIPE_OUT - 32
     }
     for (let i = 0, tries = 0; tries < 3 && !(build.stop && a > build.stop - 30); i++) {
       if (plan[i % plan.length] !== K) jumps = Math.max(0, jumps - (plan[(i + 1) % plan.length] === K ? 1 : 0))
@@ -364,7 +423,7 @@ function makePark(def, c, dem) {
   p.binOf = bin
   p.near = Array.from({ length: bins }, () => ({ shapes: [], rails: [], solids: [], walls: [] }))
   const put = (k, o, a0, a1) => { for (let i = bin(a0); i <= bin(a1); i++) p.near[i][k].push(o) }
-  p.shapes.forEach((o) => put('shapes', o, o.a0, o.a1))
+  p.shapes.forEach((o) => put('shapes', o, o.a0 - 3, o.a1 + 3))
   p.rails.forEach((o) => put('rails', o, o.pts[0].a - 1, o.pts[o.pts.length - 1].a + 1))
   p.solids.forEach((o) => put('solids', o, o.a - 3, o.a + 3))
   p.walls.forEach((o) => put('walls', o, o.a0, o.a1))
@@ -388,8 +447,8 @@ function findStrips(defs, place, c) {
     const [cx, cz, REACH, GRID] = def.at ? [def.at.x, def.at.z, 280, 35] : [ox, oz, 1500, 75]
     const hw = def.size > 2 ? 42 : 28
     let best = null
-    for (const k of [1, 0.8, 0.62, 0.45]) {
-      const L = Math.max(240, Math.round([480, 700, 950, 1200][def.size - 1] * k))
+    for (const k of [1, 0.8, 0.62, 0.45, 0.33]) {
+      const L = Math.max(240, Math.round([560, 850, 1250, 1600][def.size - 1] * k))
       for (let gx = -REACH; gx <= REACH; gx += GRID) for (let gz = -REACH; gz <= REACH; gz += GRID) {
         const x = cx + gx, z = cz + gz, away = Math.hypot(gx, gz)
         if (away > REACH || Math.abs(x) > edge || Math.abs(z) > edge) continue
@@ -416,11 +475,11 @@ function findStrips(defs, place, c) {
         if (best && cost >= best.cost) continue
         // longer than the hill allows would mean digging it into a pit, or piling it up
         const { dev } = groomed(H, { x0, z0, dx, dz, L, hw }, true)
-        if (dev > 25 && k > 0.5) continue
+        if (dev > 25 && k > 0.4) continue
         cost += dev / 6 + Math.max(0, dev - 15)
         if (!best || cost < best.cost) best = { ...def, cost, x0, z0, dx, dz, L, hw }
       }
-      if (best && (best.cost < 16 || k < 0.7)) break
+      if (best && (best.cost < 16 || k < 0.5)) break
     }
     if (best) out.push(best)
   }
@@ -515,6 +574,26 @@ export function parkHeight(h, x, z, c) {
     out += (y - h) * w
   }
   return out
+}
+export const parkSurface = (p, a, v) => surface({ p, a, v })
+// Everything shaped in a park has a skin of its own, laid out along it and far finer than the squares the mountain is drawn
+// in, with EDGE metres to spare all round. Under that skin the squares are let down out of the way: by how much, here.
+// inside: how far in from its edge a corner must be, so that no square slopes down where the skin has ended.
+export const EDGE = 2.2
+export function parkDig(x, z, c, inside) {
+  const q = parkAt(x, z, c, 0)
+  if (!q) return 0
+  let d = 0
+  for (const s of q.p.near[q.p.binOf(q.a)].shapes) {
+    const m = EDGE - inside
+    if (q.a > s.a0 - m && q.a < s.a1 + m && Math.abs(q.v - s.v) < s.w + m) d = Math.max(d, s.dig)
+  }
+  return d
+}
+// Which way the groomer went there, 0..1 for half a turn: the lines it leaves run down the park.
+export function combAt(x, z, c) {
+  const q = parkAt(x, z, c)
+  return q ? (Math.atan2(q.p.dx, -q.p.dz) / Math.PI + 1) % 1 : 0
 }
 function surface({ p, a, v }) {
   let y = p.ground(a)
