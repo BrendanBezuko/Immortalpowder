@@ -16,6 +16,7 @@ const smooth = (a, b, x) => {
 // the trees before the park, and as it never ends, crosses another high shoulder every couple of kilometres.
 const HIGH = 420, SHOULDER = 1750, EVERY = 2300, LONG = 1050
 export function alpineAt(x, z, c) {
+  if (c.school) return 0
   if (c.dem) return smooth(c.dem.treeline - 250, c.dem.treeline + 100, demHeight(c.dem, x, z) * (c.relief ?? 1))
   const a = -z + 30 * Math.sin(x * 0.011 + c.seed)
   if (a < SHOULDER - 100) return smooth(HIGH + 80, HIGH, a)
@@ -97,11 +98,13 @@ export function massifAt(x, z, c) {
 
 // Is (x, z) in a massif: on its rock, in one of its chutes, or on the run-out below?
 export function inMassif(x, z, c) {
+  if (c.school) return false
   const m = massifAt(x, z, c)
   return !!m && Math.hypot(x - m.cx, z - m.cz) < REACH
 }
 
 export function massifAdd(x, z, c) {
+  if (c.school) return 0
   const m = massifAt(x, z, c)
   if (!m) return 0
   const dx = x - m.cx, dz = z - m.cz
@@ -176,6 +179,7 @@ function snowFace(m, du, side, far, n1, n2, c) {
 
 // How well the snow holds at (x, z): 1 on spines and pillow ridges, where the wind has plastered it onto anything.
 export function plastered(x, z, c) {
+  if (c.school) return 0
   const m = massifAt(x, z, c)
   return m && m.kind !== 'rock' ? smooth(REACH, REACH - 24, Math.hypot(x - m.cx, z - m.cz)) : 0
 }

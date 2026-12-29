@@ -32,6 +32,13 @@
         <button id="mini-me" title="Back to me" aria-label="Centre on me">◎</button>
         <div id="mini-foot"><span id="mini-info"></span><button id="mini-park" title="Show the next terrain park" hidden>Parks</button><button id="mini-go" hidden>Drop in here</button></div>
       </div>
+      <div id="school" hidden>
+        <small id="school-count"></small>
+        <b id="school-title"></b>
+        <p id="school-say"></p>
+        <ul id="school-steps"></ul>
+        <div id="school-foot"><i><u id="school-bar"></u></i><button id="school-prev" class="alt">Back</button><button id="school-skip" class="alt">Skip</button><button id="school-leave" class="alt">Leave</button></div>
+      </div>
       <div id="scout" hidden>
         <b id="scout-info"></b>
         <span class="keys">Drag to look · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly · wheel for height · <kbd>T</kbd> back</span>
@@ -66,6 +73,7 @@
           </section>
           <section class="card actions">
             <button id="start" class="primary">Drop in</button>
+            <button id="open-school" class="alt">🎓 Learn to ride (tutorial)</button>
             <button id="open-map" class="alt">🌍 Pick any mountain on a map</button>
             <button id="dice" class="alt"><span class="die">🎲</span> Roll the dice</button>
             <button id="open-grabs" class="alt">🤚 Learn the grabs</button>
@@ -121,6 +129,7 @@
         <h2>Pick any mountain on Earth</h2>
         <p>Opening the map downloads map tiles from <b>opentopomap.org</b> and elevation tiles from <b>AWS Open Data</b>. Those servers see which area you view (like any web map). Nothing else is sent: no account, no analytics. Tiles you view are saved on this device so they open faster and work offline; you can clear them any time or turn saving off in Settings.</p>
         <button id="map-consent-ok" class="primary">Load the map</button>
+        <button id="consent-school" class="alt">🎓 Learn to ride (tutorial, offline)</button>
         <button id="map-cancel" class="alt">Play offline (generated mountain)</button>
       </div>
       <div id="map-body" hidden>
@@ -139,6 +148,7 @@
           <div id="map-actions">
             <label id="map-start-row" class="qrow" hidden><span>Start at</span><select id="map-start"></select></label>
             <button id="map-ride" disabled class="primary">Drop in here</button>
+            <button id="map-school" class="alt" title="The tutorial: every control, on a slope of endless jumps">🎓 Learn to ride (tutorial)</button>
             <button id="map-random" class="alt" title="Drop a pin on a random marked mountain">🎲 Random</button>
             <button id="map-procedural" class="alt" title="Ride the generated mountain, offline">Generated</button>
             <button id="map-settings" class="alt" title="All settings">⚙ Settings</button>

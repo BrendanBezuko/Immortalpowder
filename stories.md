@@ -251,3 +251,6 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 90. As a rider, I do not have to press Space before the directions. Order only matters for a rodeo (load the flip first) against a cork.
 91. As a rider, a grab locks in: Space, then the direction. I let go with Space and can grab again, and meanwhile W and S work the rotation.
 92. As a rider, W is a nose press and S a tail press, on snow and on metal. W still drives me forward and S with A or D still brakes. Q and Z press too, and butter with A/D.
+93. As a new player, a tutorial walks me through every control, one at a time, and ticks each off when I have done it. I can skip, go back or leave.
+94. As a new player, the tutorial slope never ends: jumps, rails and boxes keep coming, so there is always another try.
+95. As a player, the tutorial crew are cheesy 90s low-poly women in loud ski suits, coached by Polly. I can have that look for my crew anywhere (Settings, Crew look).

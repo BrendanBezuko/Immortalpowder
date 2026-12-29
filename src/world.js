@@ -4,7 +4,7 @@ import { plastered, alpineAt } from './alpine.js'
 import { makePineGeometry, makeSpruceGeometry, makeAspenGeometry, makeJuhyoGeometry, makeRockGeometry, makeIcefallGeometry, makeCaveGeometry } from './models.js'
 import { ROCK_GLSL } from './rock.js'
 import { surfaceAt } from './snow.js'
-import { parksOf } from './park.js'
+import { parksOf, schoolPark, SCHOOL } from './park.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
@@ -253,6 +253,20 @@ export class World {
     this.buildPark(cfg)
   }
 
+  // the training slope never ends, so only the stretches near you are standing
+  updateSchool(pz) {
+    const at = Math.floor(-pz / SCHOOL.every)
+    for (const g of [...this.park.children]) if (Math.abs(g.userData.k - at) > 2) {
+      this.park.remove(g)
+      disposePark(g)
+    }
+    for (let k = at - 1; k <= at + 1; k++) if (!this.park.children.some((g) => g.userData.k === k)) {
+      const g = buildParkMeshes(schoolPark(k), (x, z) => heightAt(x, z, this.cfg))
+      g.userData.k = k
+      this.park.add(g)
+    }
+  }
+
   buildPark(cfg) {
     for (const g of [...this.park.children]) {
       this.park.remove(g)
@@ -346,6 +360,7 @@ export class World {
   }
 
   update(px, pz, budget = 3) {
+    if (this.cfg.school) this.updateSchool(pz)
     const R = this.radius
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK)
     const want = []

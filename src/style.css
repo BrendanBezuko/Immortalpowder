@@ -338,3 +338,37 @@ body.touch #paused:not([hidden]) ~ #goals:not([hidden]) { display: block; left: 
 body.scouting :is(#keys, #grabs, #goals, #balance, #hint, #trick, #chat) { visibility: hidden; }
 body.scouting #game { cursor: crosshair; }
 #touch #touch-scout { right: calc(env(safe-area-inset-right) + 88px); top: calc(env(safe-area-inset-top) + 142px); width: auto; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 12px; }
+
+/* ----- the tutorial ----- */
+#school { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); width: 500px; max-width: 46vw; box-sizing: border-box; padding: 10px 14px; border-radius: 12px; background: rgba(10,18,32,.82); pointer-events: auto; }
+#school[hidden] { display: none; }
+#school small { display: block; font-size: 12px; opacity: .8; }
+#school b { font-size: 20px; }
+#school p { margin: 4px 0 6px; font-size: 14px; line-height: 1.45; }
+#school kbd { padding: 0 6px; font: 600 12px/1.3 inherit; }
+#school ul { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 0 0 8px; padding: 0; font-size: 13px; }
+#school li::before { content: '○ '; }
+#school li.on { color: #ffd166; }
+#school li.on::before { content: '✓ '; }
+#school-foot { display: flex; align-items: center; gap: 6px; }
+#school-foot i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; }
+#school-foot u { display: block; height: 100%; width: 0; background: #ffd23f; }
+#school-foot button { padding: 4px 12px; font-size: 12px; }
+#school-foot button:disabled { opacity: .4; }
+body.school #goals { display: none; }
+body.school #trick { top: 34%; }
+body.school #toast { top: 27%; }
+body.scouting #school { width: 420px; }
+#map-actions #map-school { grid-column: 1 / -1; }
+body.touch #school { top: calc(env(safe-area-inset-top) + 60px); max-width: calc(100vw - 280px); padding: 6px 10px; }
+body.touch #school p { font-size: 12px; margin: 2px 0 4px; }
+body.touch #school b { font-size: 15px; }
+body.touch #school ul { margin-bottom: 4px; }
+body.touch.school #hint { display: none; }
+body.touch #school { display: grid; grid-template-columns: auto 1fr auto; gap: 0 10px; align-items: center; background: rgba(10,18,32,.6); }
+body.touch #school[hidden] { display: none; }
+body.touch :is(#school-count, #school-foot i) { display: none; }
+body.touch #school p { grid-column: 1 / -1; order: 3; }
+body.touch #school ul { margin: 0; }
+body.touch #school #school-foot button { min-height: 34px; padding: 2px 10px; }
+@media (max-width: 700px) { body.touch #school { max-width: none; width: calc(100vw - 24px); top: calc(env(safe-area-inset-top) + 120px); } }

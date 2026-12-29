@@ -2,7 +2,7 @@
 // A park is a groomed strip with its own frame: a = metres down it, v = metres across (positive to the rider's right).
 // Generated mountains have one below the first face. On a real mountain each named park is laid on the best strip of
 // real slope near the resort: the resort and the park's name are real, the exact line and the features are ours.
-import { hash2, procBase } from './terrain.js'
+import { hash2, fbm, procBase } from './terrain.js'
 import { demHeight, lonLatToTile } from './dem.js'
 
 const smooth = (a, b, x) => {
@@ -14,7 +14,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 export const PARK = { s0: 500, s1: 1380, ramp: 70 }
 // ∫ of a window that fades in over `ramp`, holds, and fades out. Flattens the slope of a generated mountain at its park.
 export function parkRelief(z, c) {
-  if (!c.park || c.dem) return 0
+  if (!c.park || c.dem || c.school) return 0
   const { s0, s1, ramp: R } = PARK
   const s = -z
   if (s <= s0) return 0
@@ -181,6 +181,8 @@ function makePark(def, c, dem) {
   p.at = (a, v) => ({ x: p.x0 + p.dx * a - p.dz * v, z: p.z0 + p.dz * a + p.dx * v })
   p.local = (x, z) => ({ a: (x - p.x0) * p.dx + (z - p.z0) * p.dz, v: -(x - p.x0) * p.dz + (z - p.z0) * p.dx })
   // the groomed surface: the mountain's own fall line, smoothed, with the pitch held where jumps work
+  if (def.even) p.ground = def.even
+  else {
   const nat = (a, v) => { const q = p.at(a, v); return dem ? demHeight(dem, q.x, q.z) * (c.relief ?? 1) : procBase(q.x, q.z, c, 1) }
   const raw = []
   for (let a = -PAD - 32; a <= L + PAD + 32; a += STEP) raw.push((nat(a, -hw * 0.6) + nat(a, 0) + nat(a, hw * 0.6)) / 3)
@@ -195,6 +197,7 @@ function makePark(def, c, dem) {
   p.ground = (a) => {
     const t = clamp((a + PAD) / STEP, 0, n - 1.001), i = Math.floor(t)
     return p.g[i] + (p.g[i + 1] - p.g[i]) * (t - i)
+  }
   }
   const b = {
     walls: p.walls,
@@ -227,6 +230,10 @@ function makePark(def, c, dem) {
       a += len + (v === p.mid ? 16 : 11)
     }
   }
+  if (def.line) {
+    p.mid = 0
+    for (const [id, a, v, k] of def.line) { FEATURES[id].build(b, a, v, k); p.used.add(id) }
+  } else {
   const end = L - 14
   const pipeL = def.pipe ? pipeSize(s, L * 0.36) : null
   const jumpsTo = pipeL ? L - pipeL.L - 30 : end
@@ -247,6 +254,7 @@ function makePark(def, c, dem) {
     pipe.build(b, L - pipeL.L - 14, p.mid, s, pipeL.L)
     p.used.add('pipe')
     p.halfpipe = b.pipe
+  }
   }
   // what is near a given distance down the park, so that asking for a height stays cheap
   const bins = Math.ceil((L + 2 * PAD) / BIN), bin = (a) => clamp(Math.floor((a + PAD) / BIN), 0, bins - 1)
@@ -319,10 +327,31 @@ function clash(o, x0, z0, dx, dz, L, hw) {
   return false
 }
 
+// ---------- the training slope ----------
+// One even pitch for ever, with the same stretch of jumps down the middle and rails and boxes at the sides every
+// `every` metres. Each stretch is a park of its own, built when something first asks about it.
+export const SCHOOL = { every: 280, slope: 0.32, hw: 22 }
+const SCHOOL_LINE = [['jump', 60, 0, 1], ['jump', 160, 0, 2], ['box', 36, -11, 0], ['rail', 125, -11, 0], ['rainbow', 215, -11, 0], ['wide', 85, 11, 0], ['tube', 165, 11, 0], ['down', 240, 11, 0]]
+let stretches = new Map()
+export function schoolPark(k) {
+  let p = stretches.get(k)
+  if (!p) {
+    if (stretches.size > 150) stretches = new Map()
+    const { every, slope, hw } = SCHOOL
+    stretches.set(k, (p = makePark({ name: 'Snowboard school', size: 2, x0: 0, z0: -k * every, dx: 0, dz: -1, L: every, hw, endless: true, line: SCHOOL_LINE, even: (a) => -(k * every + a) * slope }, null, null)))
+  }
+  return p
+}
+export function schoolBase(x, z, seed) {
+  const out = smooth(26, 95, Math.abs(x)) // banks either side, so you drift back to the middle
+  return z * SCHOOL.slope + out * (13 + 9 * (fbm(x * 0.012, z * 0.012, seed, 3) - 0.5))
+}
+
 const NONE = []
 const defsOf = (c) => (c.resort ? c.resort.parks : c.place?.parks)
 let kept = {}
 export function parksOf(c) {
+  if (c.school) return NONE // they go on for ever: see schoolPark
   if (!c.park || (c.dem && !defsOf(c)?.length)) return NONE
   const k = kept
   if (k.parks && k.dem === c.dem && k.place === c.place && k.resort === c.resort && k.relief === c.relief && (c.dem || (k.seed === c.seed && k.slope === c.slope && k.bumpiness === c.bumpiness && k.cliffs === c.cliffs))) return k.parks
@@ -337,6 +366,11 @@ export function parksOf(c) {
 // ---------- asking about a point ----------
 // Runs f(park, a, v) for the park whose strip (grown by `room` metres) holds the point.
 function parkAt(x, z, c, room = FADE) {
+  if (c.school) {
+    if (Math.abs(x) >= SCHOOL.hw + room) return null
+    const k = Math.floor(-z / SCHOOL.every)
+    return { p: schoolPark(k), a: -z - k * SCHOOL.every, v: x }
+  }
   for (const p of parksOf(c)) {
     const rx = x - p.x0, rz = z - p.z0
     const a = rx * p.dx + rz * p.dz
@@ -347,7 +381,7 @@ function parkAt(x, z, c, room = FADE) {
   return null
 }
 export const nearPark = (x, z, c, room = 0) => !!parkAt(x, z, c, FADE + room)
-const weight = ({ p, a, v }) => smooth(p.hw + FADE, p.hw + 3, Math.abs(v)) * smooth(-30, -4, a) * smooth(p.L + 30, p.L + 4, a)
+const weight = ({ p, a, v }) => p.endless ? smooth(p.hw + FADE, p.hw + 3, Math.abs(v)) : smooth(p.hw + FADE, p.hw + 3, Math.abs(v)) * smooth(-30, -4, a) * smooth(p.L + 30, p.L + 4, a)
 export function inPark(x, z, c) {
   const q = parkAt(x, z, c)
   return q !== null && weight(q) > 0.6

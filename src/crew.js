@@ -34,7 +34,7 @@ export class Crew {
     }
     this.riders = []
     for (let i = 0; i < cfg.crewCount; i++) {
-      const g = makeRider(new THREE.Color(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0), new THREE.Color(0x222222).offsetHSL(i * 0.17, 0.7, 0.35), i)
+      const g = makeRider(new THREE.Color(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0), new THREE.Color(0x222222).offsetHSL(i * 0.17, 0.7, 0.35), i, cfg.crewStyle)
       this.group.add(g)
       this.riders.push({
         mesh: g,

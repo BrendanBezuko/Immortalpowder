@@ -16,6 +16,7 @@ export const DEFAULTS = {
   crewCount: 3,
   crewColor: '#2ec4b6',
   crewChatter: 0.5,
+  crewStyle: 'real',
   fov: 80,
   fovKick: 0.5,
   tracks: 1,
@@ -69,6 +70,7 @@ export const SCHEMA = [
   { key: 'balance', label: 'Balance difficulty (0 off)', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'Crew' },
   { key: 'crewCount', label: 'Crew size', type: 'range', min: 0, max: 6, step: 1, restart: true },
+  { key: 'crewStyle', label: 'Crew look', type: 'select', options: [['real', 'Real riders'], ['retro', 'Retro 90s low-poly']], restart: true },
   { key: 'crewColor', label: 'Crew jackets', type: 'color' },
   { key: 'crewChatter', label: 'Crew chatter', type: 'range', min: 0, max: 1, step: 0.05 },
   { group: 'Time of day' },
@@ -113,7 +115,8 @@ export function loadConfig() {
 
 export function saveConfig(cfg) {
   try {
-    const { dem, place, resort, relief, runLength, ...plain } = cfg // never persist the big elevation grid
+    const { dem, place, resort, relief, runLength, school, own, ...rest } = cfg // never persist the big elevation grid
+    const plain = { ...rest, ...own } // in the tutorial, own is what the player had set
     localStorage.setItem(KEY, JSON.stringify(plain))
   } catch {
     /* storage unavailable: settings just won't persist */

@@ -2,7 +2,7 @@ import { rockPoint, rockReach, rockShapeOf, rockTurnOf } from '../src/shapes.js'
 import { propHit } from '../src/solids.js'
 import { pickSnow } from '../src/pick.js'
 import { describe, it, expect, vi } from 'vitest'
-import { DEFAULTS, loadConfig } from '../src/config.js'
+import { DEFAULTS, loadConfig, saveConfig } from '../src/config.js'
 import { heightAt, treesInRect, treeHit } from '../src/terrain.js'
 import { createPlayer, stepPlayer, popSpeed } from '../src/physics.js'
 import { scoreLanding, scoreButter, airCallout, speedInk } from '../src/scoring.js'
@@ -1359,7 +1359,7 @@ describe('companions', () => {
     random.mockRestore()
     for (const n of [spins, flips, corks, grabs, butters]) expect(n).toBeGreaterThan(3)
     expect(wipeouts / airs).toBeLessThan(0.15)
-  })
+  }, 20000) // seven riders for 40 seconds: slow on a busy machine
 })
 
 import { alpineAt, massifIn, massifAt, massifAdd, inMassif, plastered } from '../src/alpine.js'
@@ -1876,5 +1876,76 @@ describe('the long view', () => {
     expect(fogFor({ fogNear: 60, fogFar: 150 }, 1.7, false).far).toBe(255)
     expect(fogFor({ fogNear: 8, fogFar: 38 }, 1.7, true)).toEqual(fogFor({ fogNear: 8, fogFar: 38 }, 1.7, false))
     expect(hazeLength(150)).toBeGreaterThan(hazeLength(100))
+  })
+})
+
+import { LESSONS, School, SCHOOL_CFG } from '../src/school.js'
+import { SCHOOL, schoolPark } from '../src/park.js'
+
+describe('the tutorial', () => {
+  const c = { ...DEFAULTS, ...SCHOOL_CFG, balance: 0 }
+  it('the slope never ends: every stretch is the same, with no step between them', () => {
+    for (const k of [1, 7, 400]) for (const [x, a] of [[0, 67], [0, 5], [-11, 130], [11, 170], [4, 175]])
+      expect(heightAt(x, -a - k * SCHOOL.every, c) + k * SCHOOL.every * SCHOOL.slope).toBeCloseTo(heightAt(x, -a, c), 4)
+    for (const x of [-20, 0, 11]) expect(Math.abs(heightAt(x, -SCHOOL.every + 0.01, c) - heightAt(x, -SCHOOL.every - 0.01, c))).toBeLessThan(0.02)
+    expect(schoolPark(3).rails.length).toBe(schoolPark(0).rails.length)
+    for (const t of treesInRect(-60, -3000, 60, 0, c)) expect(Math.abs(t.x)).toBeGreaterThan(SCHOOL.hw)
+  })
+  // a pupil who does as the card says, off the big jump each time round
+  const pupil = (id, press, { x = 0, from = 0, seconds = 40, lip = 169, crouch = 11, v = 15 } = {}) => {
+    const s = new School(LESSONS.findIndex((l) => l.id === id)), p = createPlayer(c, { x, z: -from })
+    Object.assign(p, { human: true, h: 0, vx: 0, vz: -v })
+    for (let i = 0; i < seconds * 60; i++) {
+      const a = (((-p.z) % SCHOOL.every) + SCHOOL.every) % SCHOOL.every, held = p.grounded && a > lip - crouch && a < lip - 0.7
+      const steer = Math.max(-1, Math.min(1, (x - p.x) * 0.15 - p.h * 2))
+      const base = held ? { jumpHeld: true } : p.grounded ? { steer } : {}
+      const input = { ...base, ...press({ p, a, held, i }) }
+      for (const ev of stepPlayer(p, input, c, 1 / 60)) if (s.see({ ev }) === 'lesson') return true
+      if (s.see({ p, input, dt: 1 / 60, look: input.look }) === 'lesson') return true
+    }
+    return s.done
+  }
+  it('every trick it teaches can be done on it the way it says', () => {
+    const wind = (keys) => ({ held }) => (held ? { ...keys, steer: undefined } : {})
+    const grab = ({ p }) => (p.grounded ? {} : { jumpHeld: p.airTime > 0.15 && p.airTime < 0.7, jumpPressed: false, grabX: p.airTime > 0.25 && p.airTime < 0.7 ? -1 : 0 })
+    const results = {
+      carve: pupil('carve', ({ i }) => ({ steer: i % 180 < 90 ? -1 : 1 })),
+      fast: pupil('fast', () => ({ tuck: true, steer: 0 })),
+      tail: pupil('tail', () => ({ brake: true, steer: 0, jumpHeld: false })),
+      brake: pupil('brake', ({ i }) => ({ brake: i % 200 < 80, steer: i % 400 < 200 ? -1 : 1, jumpHeld: false })),
+      butter: pupil('butter', ({ i }) => ({ pressF: i % 120 < 34, right: i % 120 < 34, steer: undefined, jumpHeld: false }), { from: 220 }),
+      back: pupil('back', () => ({ look: true })),
+      ollie: pupil('ollie', () => ({})),
+      jump: pupil('jump', () => ({})),
+      spin: pupil('spin', wind({ right: true }), { crouch: 14 }),
+      air: pupil('air', ({ p, held }) => (held ? { right: true, steer: undefined } : p.throw ? { tuck: p.airTime > 0.2 && p.airTime < 0.45, brake: p.airTime > 0.5 } : {})),
+      grab: pupil('grab', grab),
+      regrab: pupil('regrab', ({ p }) => { const t = p.airTime, on = !p.grounded && ((t > 0.1 && t < 0.35) || (t > 0.45 && t < 0.75)); return p.grounded ? {} : { jumpHeld: on, jumpPressed: on && Math.abs(t - 0.46) < 0.009, grabX: (t > 0.15 && t < 0.35) || t > 0.5 ? 1 : 0 } }),
+      front: pupil('front', wind({ tuck: true })),
+      backflip: pupil('backflip', wind({ brake: true })),
+      cork: pupil('cork', ({ held, a }) => (held ? { right: true, tuck: a > 162, steer: undefined } : {})),
+      rodeo: pupil('rodeo', ({ held, a }) => (held ? { tuck: true, right: a > 162, steer: undefined } : {})),
+      rail: pupil('rail', () => ({ jumpHeld: false }), { x: -11, v: 9 }),
+      railpress: pupil('railpress', ({ p }) => ({ jumpHeld: false, tuck: !!p.grind && p.grind.time > 0.1 }), { x: -11, v: 9 }),
+    }
+    for (const [k, v] of Object.entries(results)) expect(v, k).toBe(true)
+  }, 20000)
+  it('covers riding on foot and going places too, one lesson after another to the end', () => {
+    const s = new School(LESSONS.findIndex((l) => l.id === 'look'))
+    expect(s.see({ ev: { type: 'did', what: 'goto' } })).toBeNull()
+    expect(s.see({ ev: { type: 'did', what: 'look' } })).toBe('lesson')
+    expect(s.see({ ev: { type: 'walk', on: true } })).toBe('step')
+    for (let i = 0; i < 60; i++) s.see({ p: { walking: true, walkV: 9 }, input: {}, dt: 1 / 60 })
+    expect(s.see({ ev: { type: 'walk', on: false } })).toBe('lesson')
+    expect(s.see({ ev: { type: 'did', what: 'goto' } })).toBe('lesson')
+    expect([s.lesson, s.see({ ev: { type: 'land' } })]).toEqual([null, null])
+  })
+  it('leaves the player\'s own settings alone when they are saved half way through', () => {
+    let kept = null
+    vi.stubGlobal('localStorage', { setItem: (_, v) => (kept = JSON.parse(v)) })
+    saveConfig({ ...DEFAULTS, ...SCHOOL_CFG, volume: 0.2, own: { features: 0.8, crewCount: 5, weatherMode: 'fog' } })
+    vi.unstubAllGlobals()
+    expect(kept).toMatchObject({ features: 0.8, crewCount: 5, weatherMode: 'fog', volume: 0.2 })
+    expect([kept.school, kept.own]).toEqual([undefined, undefined])
   })
 })

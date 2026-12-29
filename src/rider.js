@@ -20,7 +20,9 @@ const X = V(1), Y = V(0, 1), Z = V(0, 0, 1)
 // ---------- cloth ----------
 // keys: [y, front-back radius, side radius, centre x, centre z, bone a, bone b, share of b, shade]. Rings are filled in
 // between them, folded a little like cloth. sq > 2 squares the section off.
+let chunky = false // build everything out of a handful of flat faces, like a game of 1996
 function loft(keys, { sides = 20, gap = 0.022, fold = 0, seed = 0, sq = 2, place = null } = {}) {
+  if (chunky) { sides = 6; gap = 0.4; fold = 0 }
   const rings = []
   for (let i = 0; i < keys.length - 1; i++) {
     const a = keys[i], b = keys[i + 1], n = Math.max(1, Math.round(Math.abs(b[0] - a[0]) / gap))
@@ -126,14 +128,15 @@ function pantsGeometry() {
 }
 
 const rigid = (keys, o) => build([loft(keys.map(([y, rx, rz, cx = 0, cz = 0]) => [y, rx, rz, cx, cz, 0, 0, 0, 1]), o)])
-let GEO = null
-function geometries() {
-  if (GEO) return GEO
+const BUILT = {}
+function geometries(retro) {
+  if (BUILT[retro]) return BUILT[retro]
+  chunky = retro
   const lens = new THREE.SphereGeometry(0.128, 24, 10, -1.02, 2.04, 1.22, 0.6) // wraps the front of the face, which is +x
   lens.rotateY(Math.PI)
   const frame = new THREE.SphereGeometry(0.123, 24, 10, -1.16, 2.32, 1.12, 0.8)
   frame.rotateY(Math.PI)
-  GEO = {
+  const GEO = {
     jackets: [0, 1, 2, 3].map(jacketGeometry),
     pants: pantsGeometry(),
     boot: rigid([[0.028, 0.145, 0.052, 0.035], [0.045, 0.15, 0.056, 0.035], [0.075, 0.146, 0.056, 0.035], [0.11, 0.12, 0.053, 0.018], [0.15, 0.086, 0.054, -0.008], [0.24, 0.076, 0.06, -0.018], [0.3, 0.08, 0.064, -0.02]], { sides: 20, sq: 2.6, gap: 0.015 }),
@@ -152,8 +155,9 @@ function geometries() {
     pack: rigid([[-0.02, 0.05, 0.1], [0.0, 0.075, 0.13], [0.2, 0.085, 0.14], [0.34, 0.07, 0.125], [0.4, 0.035, 0.09]], { sides: 24, sq: 4, fold: 0.012 }),
     shoulderStrap: new THREE.TorusGeometry(0.15, 0.016, 6, 20, Math.PI * 1.05),
   }
+  chunky = false
   for (const g of Object.values(GEO).flat()) g.userData.shared = true
-  return GEO
+  return (BUILT[retro] = GEO)
 }
 
 // ---------- limbs ----------
@@ -187,12 +191,16 @@ const PANTS = [0x26324a, 0x6b5a3e, 0x2a2c31, 0x45543f, 0x5a2f35, 0x7d8590]
 const SKIN = [0xe8b894, 0xc68c64, 0x8d5a3c, 0xf1c9a5]
 const HEAD = [0x23262e, 0xc9482f, 0xe6e4dc, 0x2d5a4d, 0xd9a02f, 0x3a4a78]
 
-export function makeRider(jacketColor, boardColor, variant = 0) {
-  const G = geometries()
+// retro: a woman off an early 3D console: flat faces, loud ski suit, painted eyes and a ponytail.
+const LOUD = [[0xff2f92, 0x19c8c4], [0x7a3cff, 0xffd21f], [0x10b7a0, 0xff6a2b]], HAIR = [0xd8a531, 0x5a2a1a, 0x1d1a20]
+export function makeRider(jacketColor, boardColor, variant = 0, style = 'real') {
+  const retro = style === 'retro'
+  const G = geometries(retro)
   const root = new THREE.Group()
-  const std = (color, roughness = 0.85, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, ...more })
-  const jacket = std(jacketColor, 0.78, { vertexColors: true })
-  const pants = std(PANTS[variant % PANTS.length], 0.88)
+  const std = (color, roughness = 0.85, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, flatShading: retro, ...more })
+  const loud = LOUD[variant % LOUD.length]
+  const jacket = std(retro ? loud[0] : jacketColor, 0.78, { vertexColors: true })
+  const pants = std(retro ? loud[1] : PANTS[variant % PANTS.length], 0.88)
   const dark = std(0x1a1c22, 0.7), strapM = std(0x5d636e, 0.5), skin = std(SKIN[variant % 4], 0.65)
   const gear = std(HEAD[variant % HEAD.length], variant % 3 === 1 ? 0.95 : 0.35)
   const buffM = std(HEAD[(variant + 3) % HEAD.length], 0.95)
@@ -254,6 +262,27 @@ export function makeRider(jacketColor, boardColor, variant = 0) {
   const head = new THREE.Group()
   root.add(head)
   mesh(G.head, skin, head)
+  if (retro) {
+    const box = (x, y, z, sx, sy, sz, mat, parent = head) => mesh(new THREE.BoxGeometry(sx, sy, sz), mat, parent, x, y, z)
+    const hair = std(HAIR[variant % HAIR.length], 0.8), white = std(0xffffff, 0.6), iris = std(0x1c2a4a, 0.5), lips = std(0xb8333f, 0.6)
+    box(-0.03, 0.095, 0, 0.17, 0.07, 0.19, hair) // the crown, a fringe, the sides
+    box(0.075, 0.085, 0, 0.05, 0.035, 0.17, hair)
+    for (const k of [-1, 1]) {
+      box(-0.02, 0.01, k * 0.085, 0.12, 0.15, 0.025, hair)
+      box(0.088, 0.03, k * 0.034, 0.012, 0.024, 0.036, white)
+      box(0.095, 0.03, k * 0.03, 0.006, 0.02, 0.016, iris)
+    }
+    box(0.088, -0.045, 0, 0.02, 0.012, 0.045, lips)
+    box(0.1, 0.0, 0, 0.022, 0.034, 0.02, skin)
+    mesh(G.band, buffM, head, -0.01, 0.07, 0).scale.set(0.82, 1.1, 0.86)
+    const tail = new THREE.Group() // tied up high, and it swings
+    tail.position.set(-0.11, 0.1, 0)
+    head.add(tail)
+    box(-0.02, 0.01, 0, 0.05, 0.05, 0.06, buffM, tail)
+    box(-0.06, -0.06, 0, 0.07, 0.16, 0.075, hair, tail)
+    box(-0.08, -0.19, 0, 0.05, 0.14, 0.05, hair, tail)
+    head.userData.tail = tail
+  } else {
   mesh(G.buff, buffM, head)
   mesh(G.frame, dark, head, -0.002, 0.012, 0)
   mesh(G.lens, lensM, head, 0.002, 0.012, 0)
@@ -265,7 +294,8 @@ export function makeRider(jacketColor, boardColor, variant = 0) {
     mesh(G.brim, dark, head)
   }
   mesh(G.band, dark, head, -0.01, 0.02, 0).scale.set(0.98, 1, variant % 3 === 1 ? 0.86 : 0.985) // goggle strap
-  if (variant % 2 === 0) {
+  }
+  if (variant % 2 === 0 && !retro) {
     mesh(G.pack, std([0x30343c, 0x7a3b2a, 0x2f4d45][(variant / 2) % 3], 0.85), chest, -0.225, 0.04, 0)
     for (const s of [-1, 1]) mesh(G.shoulderStrap, dark, chest, -0.01, 0.33, s * 0.1).rotation.z = -0.45
   }
@@ -394,6 +424,8 @@ export function makeRider(jacketColor, boardColor, variant = 0) {
     // the head stays level and looks down the line
     head.position.set(0.02, SHOULDER + 0.19, 0).applyQuaternion(qC).add(hipC)
     head.quaternion.copy(qBody).multiply(q1.setFromAxisAngle(Y, s.look)).multiply(q1.setFromAxisAngle(Z, -0.12 - 0.12 * s.grab))
+    const tail = head.userData.tail
+    if (tail) tail.rotation.set(Math.sin(t * 5.3) * 0.16 - s.edge * 0.4, 0, -0.35 - 0.5 * s.air + Math.sin(t * 7.1) * 0.09)
   }
   for (const f of feet) f.updateMatrix()
   root.userData.jacketMat = jacket

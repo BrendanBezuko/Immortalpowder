@@ -2,7 +2,7 @@
 import { rockReach } from './shapes.js'
 import { demHeight } from './dem.js'
 import { featureAdd, lakeAt, naturalAt, keepClear, GARDEN_R } from './features.js'
-import { parkRelief, parkHeight, nearPark } from './park.js'
+import { parkRelief, parkHeight, nearPark, schoolBase } from './park.js'
 import { alpineAt, inMassif, plastered } from './alpine.js'
 
 export function hash2(x, z, seed) {
@@ -73,6 +73,7 @@ export function heightAt(x, z, c) {
     const run = c.resort ? 1 - 0.85 * c.resort.on(x, z) : 1 // runs are smoothed
     return parkHeight(demHeight(c.dem, x, z) * (c.relief ?? 1) + (fine + rough + featureAdd(x, z, c)) * run, x, z, c)
   }
+  if (c.school) return parkHeight(schoolBase(x, z, c.seed), x, z, c)
   let h = procBase(x, z, c, plastered(x, z, c)) + featureAdd(x, z, c)
   const lake = lakeAt(x, z, c)
   if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.6, c) - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import './style.css'
-import { loadConfig, saveConfig, isPhone } from './config.js'
+import { DEFAULTS, loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt, bareRock } from './terrain.js'
 import { plastered } from './alpine.js'
 import { MiniMap, insideDem } from './mini.js'
@@ -34,6 +34,8 @@ import { windLabel } from './wind.js'
 import { KeyHelp } from './keyhelp.js'
 import { GrabList, fillGrabMenu } from './grabmenu.js'
 import { Goals, rankOf } from './goals.js'
+import { School, SCHOOL_CFG } from './school.js'
+import { SchoolPanel } from './schoolpanel.js'
 
 const cfg = loadConfig()
 cfg.dem = null // set when a real mountain is chosen
@@ -152,6 +154,7 @@ const tracks = new Tracks(scene)
 let lookBack = 0
 
 // ---------- state ----------
+let school = null // the tutorial, while it runs
 let state = 'menu' // menu | playing | paused | map | scout
 let player, score, combo, hour
 let origin = { x: 0, z: 0 } // where this ride began: distance counts from here
@@ -202,8 +205,8 @@ function applyLive() {
   $('keys').hidden = !(cfg.showKeys > 0)
   $('grabs').hidden = !(cfg.showGrabs > 0)
   $('touch').classList.toggle('plain', !(cfg.showKeys > 0))
-  $('goals').hidden = !(cfg.goals > 0)
-  crew.riders.forEach((r, i) => r.mesh.userData.jacketMat.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
+  $('goals').hidden = !(cfg.goals > 0) || !!school
+  if (cfg.crewStyle !== 'retro') crew.riders.forEach((r, i) => r.mesh.userData.jacketMat.color.set(cfg.crewColor).offsetHSL((i * 0.11) % 1, 0, 0))
 }
 
 // How far you can see. High draws 1.7x further than low (more terrain and trees); phones a bit less.
@@ -369,6 +372,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (player.walking) player.h += dx
     else look.yaw = Math.max(-2.9, Math.min(2.9, look.yaw + dx))
     look.pitch = Math.max(-1.1, Math.min(1.1, look.pitch - dy))
+    if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 60) teach({ ev: { type: 'did', what: 'look' } })
   }
 })
 canvas.addEventListener('pointerleave', () => (mouse.over = false))
@@ -378,7 +382,10 @@ const letGo = (e) => {
   look.held = null
   if (e.type !== 'pointerup' || g.moved || state !== g.in || !(state === 'scout' || (state === 'playing' && player.walking))) return
   const hit = spotUnder(e.clientX, e.clientY)
-  if (hit) dropAt(hit.x, hit.z)
+  if (!hit) return
+  const above = state === 'scout'
+  dropAt(hit.x, hit.z)
+  if (above) teach({ ev: { type: 'did', what: 'goto' } })
 }
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, letGo)
 canvas.addEventListener('wheel', (e) => {
@@ -405,7 +412,7 @@ function hud() {
   el.clock.textContent = clock(hour)
   el.wx.textContent = weather.params.label
   el.snow.textContent = player.surf ? '❄ ' + (KIND_LABEL[player.surf.kind] || '') : ''
-  el.place.textContent = cfg.dem ? `${cfg.mountainName}${runName ? ' · ' + runName : ''} · ${Math.round(player.y / (cfg.relief || 1))} m` : 'Generated mountain'
+  el.place.textContent = cfg.dem ? `${cfg.mountainName}${runName ? ' · ' + runName : ''} · ${Math.round(player.y / (cfg.relief || 1))} m` : school ? 'Snowboard school' : 'Generated mountain'
 }
 function bank(add) {
   if (!(add > 0)) return
@@ -517,7 +524,8 @@ function goalTick(p, dt) {
 }
 
 function handle(ev) {
-  if (cfg.goals > 0) goalDone(goals.event(ev))
+  if (school) teach({ ev })
+  else if (cfg.goals > 0) goalDone(goals.event(ev))
   if (ev.type === 'walk') {
     flash(ev.denied ? `Stop first (under ${Math.round(WALK_ENTER * 3.6)} km/h) to step off` : ev.on ? 'On foot · W runs · click a spot to go there · F to strap in' : 'Strapped in')
   } else if (ev.type === 'tree') {
@@ -678,6 +686,50 @@ function readInput(pad) {
   return i
 }
 
+// ---------- tutorial ----------
+// Coach Polly's endless slope (school.js): the settings it needs are lent to it, and handed back when you leave.
+const card = new SchoolPanel($('school'), {
+  onSkip: () => turnTo(school.i + 1),
+  onBack: () => turnTo(school.i - 1),
+  onLeave: () => goToMenu(),
+})
+function turnTo(i) {
+  school.go(i)
+  card.draw(school)
+}
+function teach(q) {
+  const did = school?.see(q)
+  if (!did) return
+  card.draw(school)
+  sound.thump(0.5)
+  if (did === 'step') return
+  toast(school.lesson ? 'Nice! Next up: ' + school.lesson.title : 'You know it all. Go ride!')
+  say(crew.shout('cheer'))
+}
+function startSchool() {
+  endSchool()
+  cfg.own = Object.fromEntries(Object.keys(SCHOOL_CFG).filter((k) => k in DEFAULTS).map((k) => [k, cfg[k]]))
+  Object.assign(cfg, SCHOOL_CFG)
+  school = new School()
+  document.body.classList.add('school')
+  $('school').hidden = false
+  card.draw(school)
+  newRun()
+  mapUI.close()
+  startGame()
+}
+// back to the player's own settings; what is ridden next builds itself
+function endSchool() {
+  if (!school) return
+  school = null
+  Object.assign(cfg, cfg.own)
+  delete cfg.own
+  cfg.school = false
+  document.body.classList.remove('school')
+  $('school').hidden = true
+}
+for (const id of ['open-school', 'map-school', 'consent-school']) $(id).addEventListener('click', startSchool)
+
 // ---------- menu / settings / map ----------
 const panel = buildSettings(settingsEl, cfg, {
   onLive: (k) => {
@@ -712,6 +764,9 @@ function toggleSettings(force) {
 $('close-settings').addEventListener('click', () => toggleSettings(false))
 
 function goToMenu() {
+  const learnt = !!school
+  endSchool()
+  if (learnt) newRun()
   state = 'menu'
   jumpPressed = false
   keys.clear()
@@ -766,11 +821,13 @@ const mapUI = setupMap($('map'), {
   onSettings: () => toggleSettings(true),
   onDice: () => rollDice(true),
   onProcedural: () => {
+    endSchool()
     cfg.dem = null
     newRun()
     closeMap(true)
   },
   onRide: (dem, pick) => {
+    endSchool()
     cfg.dem = dem
     cfg.mountainName = pick.name
     cfg.region = pick.region || 'default'
@@ -882,6 +939,7 @@ for (const c of ['#ff4d2e', '#2e86ff', '#ffd23f', '#23c16b', '#b04dff', '#14161c
   $('map-swatches').appendChild(b2)
 }
 function rollDice(startNow = false) {
+  endSchool()
   for (const b of [$('dice'), $('map-dice')]) {
     b.classList.remove('rolling')
     void b.offsetWidth
@@ -969,7 +1027,8 @@ function frame(now) {
     const input = readInput(pad)
     if (suppressJump) input.jumpPressed = false
     for (const ev of stepPlayer(p, input, cfg, dt)) handle(ev)
-    if (cfg.goals > 0) goalTick(p, dt)
+    if (school) teach({ p, input, dt, look: lookHeld })
+    else if (cfg.goals > 0) goalTick(p, dt)
     if (cfg.resort && (runWait -= dt) < 0) followRun(p)
     crew.update(p, dt)
     const speed = Math.hypot(p.vx, p.vz)
@@ -1266,5 +1325,5 @@ function frame(now) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { dropAt, get state() { return state }, get player() { return player }, cfg, hollow, crew, camera, world, mid, far, scene }
+if (import.meta.env.DEV) window.__game = { dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, hollow, crew, camera, world, mid, far, scene }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())
