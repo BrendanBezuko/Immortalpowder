@@ -19,7 +19,7 @@ import { MidTerrain, fogFor } from './mid.js'
 import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './places.js'
-import { fallLine, reliefFor, RunWatch, RUN_WORD } from './resort.js'
+import { fallLine, steepFor, RunWatch, RUN_WORD } from './resort.js'
 import { parksOf, parkTop, parkOutline } from './park.js'
 import { makeFirstPersonRig, makeHollowGeometry, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
 import { Sky } from './sky.js'
@@ -210,12 +210,12 @@ function applyLive() {
 }
 
 // How far you can see. High draws 1.7x further than low (more terrain and trees); phones a bit less.
-// Set before anything is built: how tall a real mountain stands, from how long the ride down it is.
+// Set before anything is built: how tall a real mountain stands, from how steep its blue runs are or how long the ride down is.
 const runWatch = new RunWatch()
 function fitRelief() {
   if (!cfg.dem) return void (cfg.resort = cfg.place = null)
   cfg.runLength = Math.max(cfg.resort?.longest || 0, fallLine(cfg.dem).len)
-  cfg.relief = cfg.stretch > 0 ? cfg.stretch : reliefFor(cfg.runLength)
+  cfg.relief = cfg.stretch > 0 ? cfg.stretch : steepFor(cfg.resort?.blue, cfg.runLength)
 }
 const viewScale = () => qualityOf(cfg.quality).view
 function newRun() {

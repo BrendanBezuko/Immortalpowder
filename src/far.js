@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { demHeight } from './dem.js'
+import { demHeight, treeLine } from './dem.js'
 import { panoramaHeight } from './terrain.js'
 import { hazeLength } from './mid.js'
 
@@ -156,8 +156,8 @@ export class FarTerrain {
     const u = this.mat.uniforms
     this.follow = !cfg.dem
     if (cfg.dem) {
-      u.uTree.value = cfg.dem.treeline
-      u.uSnowLine.value = cfg.dem.treeline - 700 // winter: snow reaches well below the tree line
+      u.uTree.value = treeLine(cfg)
+      u.uSnowLine.value = treeLine(cfg) - 700 // winter: snow reaches well below the tree line
       u.uValley.value = 5000
     } else {
       // heights are relative to the rider: forested valley sides below, white alpine above

@@ -26,6 +26,8 @@ export function clampTileY(y, z) {
 export const metersPerPixel = (lat, z) => (156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** z
 export const decodeTerrarium = (r, g, b) => r * 256 + g + b / 256 - 32768
 
+// The tree line on the mountain as it is ridden: it goes up with everything else when the height is stretched.
+export const treeLine = (c) => c.dem.treeline * (c.relief ?? 1)
 // Rough tree line (metres) by latitude. Approximation only; used for forest/rock placement.
 export const treelineAt = (lat) => Math.max(300, 2000 + (60 - Math.abs(lat)) * 40)
 

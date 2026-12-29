@@ -2,6 +2,7 @@
 // powder .. 1 blue ice), crust (breakable wind crust) and wetness (spring slush). These come from:
 // regional conditions, wind exposure (windward faces get scoured and hard, lee faces load up with
 // powder), steepness (only near-vertical faces sluff), altitude (real mountains) and fresh snowfall.
+import { treeLine } from './dem.js'
 import { fbm, hash2 } from './terrain.js'
 
 export const CONDITIONS = {
@@ -57,7 +58,7 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   let crust = B.crust * clamp(0.35 + (-lee) * 0.7 * B.wind + (n2 - 0.5) * 0.9)
   if (c.dem) {
     // lower slopes of real mountains hold less snow
-    depth += clamp((y - (c.dem.treeline - 700)) / 1500, -0.35, 0.2)
+    depth += clamp((y - (treeLine(c) - 700)) / 1500, -0.35, 0.2)
   }
   // pillows and mounds are where the powder piles up
   const mound = Math.min(1, moundAdd(x, z, c) / 1.2)

@@ -1,3 +1,4 @@
+import { treeLine } from './dem.js'
 import * as THREE from 'three'
 import { heightAt, gradAt, bareRock, treesInRect, rocksInRect } from './terrain.js'
 import { plastered, alpineAt } from './alpine.js'
@@ -321,14 +322,14 @@ export class World {
         if (sf.crust > 0.15) c.lerp(crustC, Math.min(1, sf.crust) * 0.45)
         if (sf.wet > 0.5) c.lerp(slush, 0.4)
         if (sf.water) c.lerp(lakeIce, 0.78 + 0.2 * Math.sin(x * 0.9 + z * 0.4) * Math.cos(z * 1.1)) // water ice: dark, clear, wind-swept
-        if (sf.depth < 0.34) c.lerp(cfg.dem && y > cfg.dem.treeline ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
+        if (sf.depth < 0.34) c.lerp(cfg.dem && y > treeLine(cfg) ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
         if (cfg.dem) {
-          const low = Math.min(1, Math.max(0, (cfg.dem.treeline - 500 - y) / 600))
+          const low = Math.min(1, Math.max(0, (treeLine(cfg) - 500 - y) / 600))
           c.lerp(forest, low * 0.55 * (0.6 + 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13)))
         }
         if (far && far.size > 200 && !cfg.resort?.on(x, z)) {
           // too far for trees one by one: the forest is a tone, and the runs show as cuts through it
-          const room = cfg.dem ? Math.min(1, Math.max(0, (cfg.dem.treeline - y) / 500)) : 1 - 0.93 * alpineAt(x, z, cfg)
+          const room = cfg.dem ? Math.min(1, Math.max(0, (treeLine(cfg) - y) / 500)) : 1 - 0.93 * alpineAt(x, z, cfg)
           if (room > 0.05 && steep < 0.5) surf[(i / 3) * 4 + 3] = 0 // thin snow under trees is not bare rock
           c.lerp(pines, Math.min(0.62, cfg.treeDensity * 1.7) * room * (0.8 + 0.2 * Math.sin(x * 0.013) * Math.cos(z * 0.017)))
         }

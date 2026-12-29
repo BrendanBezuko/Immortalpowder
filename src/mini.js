@@ -1,3 +1,4 @@
+import { treeLine } from './dem.js'
 import L from 'leaflet'
 import { heightAt } from './terrain.js'
 import { parksOf, parkOutline, parkTop } from './park.js'
@@ -65,7 +66,7 @@ function* paintTile(canvas, cfg, toWorld, mpp) {
       const k = Math.floor(a / gap)
       if (k !== Math.floor(b / gap) || k !== Math.floor(c / gap)) s *= Math.max(k, Math.floor(b / gap), Math.floor(c / gap)) % 5 ? 0.82 : 0.6
       const rock = Math.min(1, Math.max(0, (Math.hypot(gx, gz) - 1.5) / 0.6))
-      const wood = cfg.dem && a < cfg.dem.treeline * (cfg.relief ?? 1) - 100 ? 1 : 0
+      const wood = cfg.dem && a < treeLine(cfg) - 100 ? 1 : 0
       const o = (y * TILE + x) * 4
       d[o] = (236 - 70 * rock - 46 * wood) * s
       d[o + 1] = (241 - 72 * rock - 14 * wood) * s

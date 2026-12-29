@@ -55,7 +55,7 @@ export const SCHEMA = [
   { key: 'bumpiness', label: 'Bumpiness', type: 'range', min: 0, max: 10, step: 0.5, restart: true },
   { key: 'cliffs', label: 'Cliff drop height', type: 'range', min: 0, max: 1, step: 0.05, restart: true },
   { key: 'treeDensity', label: 'Tree density', type: 'range', min: 0, max: 0.8, step: 0.02, restart: true },
-  { key: 'stretch', label: 'Real mountain height x (0 = fit the run length)', type: 'range', min: 0, max: 2, step: 0.05, restart: true },
+  { key: 'stretch', label: 'Real mountain height x (0 = fit its blue runs)', type: 'range', min: 0, max: 3, step: 0.05, restart: true },
   { key: 'snowColor', label: 'Snow tint', type: 'color', restart: true },
   { key: 'conditions', label: 'Snow conditions', type: 'select', options: [['auto', 'Auto (by region)'], ['powder', 'Perfect powder'], ['packed', 'Groomed / packed'], ['icy', 'Icy / blue ice'], ['crust', 'Wind crust'], ['thin', 'Low snow cover'], ['spring', 'Spring slush'], ['mixed', 'Mixed bag']], restart: true },
   { key: 'features', label: 'Natural features', type: 'range', min: 0, max: 1, step: 0.05, restart: true },

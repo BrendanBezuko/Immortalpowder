@@ -1,6 +1,6 @@
 // Pure, deterministic terrain + tree functions (no three.js) so they are unit-testable.
 import { rockReach } from './shapes.js'
-import { demHeight } from './dem.js'
+import { demHeight, treeLine } from './dem.js'
 import { featureAdd, lakeAt, naturalAt, keepClear, GARDEN_R } from './features.js'
 import { parkRelief, parkHeight, nearPark, schoolBase } from './park.js'
 import { alpineAt, inMassif, plastered } from './alpine.js'
@@ -129,10 +129,10 @@ export function treeInCell(ix, iz, c) {
   if (c.dem) {
     const y = heightAt(x, z, c)
     if (kind === 3 && y < 900) kind = 2
-    const room = (c.dem.treeline - y) / 500 // thin out toward the tree line, none above
+    const room = (treeLine(c) - y) / 500 // thin out toward the tree line, none above
     if (room <= 0) return null
     local *= Math.min(1, room)
-    if (y > c.dem.treeline - 400 && kind !== 3) kind = 1
+    if (y > treeLine(c) - 400 && kind !== 3) kind = 1
   } else {
     if (kind === 3) kind = 2
     local *= 1 - 0.93 * alpineAt(x, z, c)

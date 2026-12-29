@@ -1900,7 +1900,7 @@ describe('goals, close calls and rank', () => {
 })
 
 import { existsSync, readFileSync } from 'node:fs'
-import { layResort, parkDefs, namedRuns, unpack, fallLine, reliefFor, RunWatch } from '../src/resort.js'
+import { layResort, parkDefs, namedRuns, unpack, fallLine, reliefFor, steepFor, BLUE, RunWatch } from '../src/resort.js'
 import { slugOf } from '../src/places.js'
 
 describe('real runs, lifts and parks', () => {
@@ -1943,6 +1943,20 @@ describe('real runs, lifts and parks', () => {
       if (e?.finished) seen.push(e.finished.name)
     }
     expect(seen).toContain('Kona Avenue')
+  })
+  it('a resort is made steep enough for its blue runs to ride like blues, and keeps its trees', () => {
+    // three straight runs down one even 20 percent hill, blue only on one
+    const hill = { ...dem, data: grid.map((_, i) => 1500 - Math.floor(i / size) * res * 0.2) }
+    const line = (d, x) => ({ n: d, d, p: [x, -900, ...Array(18).fill([0, 100]).flat()] })
+    const laid = layResort({ runs: [line('easy', -200), line('intermediate', 0), line('advanced', 200)] }, place, hill)
+    expect(laid.blue).toBeCloseTo(0.2, 2)
+    expect(steepFor(laid.blue, 5000)).toBeCloseTo(BLUE / 0.2, 1)
+    const cc = { ...DEFAULTS, bumpiness: 0, features: 0, pillows: 0, cliffs: 0, park: 0, dem: hill, place, resort: laid, relief: steepFor(laid.blue, 5000) }
+    const [a, b] = [laid.find('intermediate').pts[3], laid.find('intermediate').pts[12]]
+    expect((heightAt(a.x, a.z, cc) - heightAt(b.x, b.z, cc)) / Math.hypot(a.x - b.x, a.z - b.z)).toBeCloseTo(BLUE, 1)
+    expect([steepFor(0.05, 5000), steepFor(0.6, 5000), steepFor(0, 5000), steepFor(undefined, 300)]).toEqual([2.5, 1, 1, reliefFor(300)])
+    const trees = (relief) => treesInRect(-600, -900, 600, 0, { ...cc, treeDensity: 0.8, relief, dem: { ...hill, treeline: 2300 } }).length
+    expect(trees(2.5)).toBeGreaterThan(trees(1) * 0.8) // the tree line goes up with the mountain
   })
   it('a long run keeps its true height, a short hill is made taller', () => {
     expect([reliefFor(300) > 1.5, reliefFor(1200) < reliefFor(600), reliefFor(5000)]).toEqual([true, true, 1])

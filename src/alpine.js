@@ -3,7 +3,7 @@
 //  - spines: an Alaskan wall, steep and fluted with sharp snow ridges that branch on the way down.
 //  - ridge: steep ridge lines with fat pillows stacked down their crests. These also turn up lower on the mountain.
 import { hash2, fbm, procBase } from './terrain.js'
-import { demHeight } from './dem.js'
+import { demHeight, treeLine } from './dem.js'
 import { pillowTops } from './pillows.js'
 import { nearPark } from './park.js'
 
@@ -17,7 +17,7 @@ const smooth = (a, b, x) => {
 const HIGH = 420, SHOULDER = 1750, EVERY = 2300, LONG = 1050
 export function alpineAt(x, z, c) {
   if (c.school) return 0
-  if (c.dem) return smooth(c.dem.treeline - 250, c.dem.treeline + 100, demHeight(c.dem, x, z) * (c.relief ?? 1))
+  if (c.dem) return smooth(treeLine(c) - 250, treeLine(c) + 100, demHeight(c.dem, x, z) * (c.relief ?? 1))
   const a = -z + 30 * Math.sin(x * 0.011 + c.seed)
   if (a < SHOULDER - 100) return smooth(HIGH + 80, HIGH, a)
   const u = (((a - SHOULDER) % EVERY) + EVERY) % EVERY

@@ -233,7 +233,7 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 72. As a player, I get three goals at a time, points for close calls, and a rank that builds up over every run.
 73. As a rider, I see a resort's real runs, lifts and terrain parks on the map and the mini map, start at the top of any named run, and get points for riding it top to bottom. Runs are cut through the trees and the easier ones are groomed.
 74. As a player, maps I have loaded stay on this device: they are not downloaded again, they work offline, and I am asked for permission only once.
-75. As a rider, a mountain's height fits the length of its runs: long runs are true to scale, short hills are made taller. I can set it myself.
+75. As a rider, a mountain without blue runs has a height that fits the length of the ride: long ones are true to scale, short hills are made taller. I can set it myself.
 76. As a rider on a computer, on a clear day I see for kilometres: full detail near me, coarser ground and simple trees further out, then the whole mountain and, on a real one, the real ranges about 35 km around. Storms still close in. I can set the distance.
 77. As a rider, a nose press looks like one: the leading end stays flat on the snow, the rest of the board peels up off it with my boots tilting along, and it stays on that same end all through a butter. A tail press is the mirror of it.
 78. As a rider, when I carve hard across the hill at speed I travel a long way sideways, losing only a little height, and a slight angle down carries my speed for the whole traverse. Slow right down, or hit ice, and the edge lets go.
@@ -255,3 +255,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 94. As a new player, the tutorial slope never ends: jumps, rails and boxes keep coming, so there is always another try.
 95. As a player, the tutorial crew are cheesy 90s low-poly women in loud ski suits, coached by Polly. I can have that look for my crew anywhere (Settings, Crew look).
 96. As a rider, what I hold going into a rail or box picks the slide: A or D boardslide, W nose press, S tail press, W with A or D nose slide, S with A or D tail slide. Balance only starts once I am locked in.
+97. As a rider, real resorts are steepened to suit their blue runs: a typical blue is a proper 40% grade, with greens gentler and blacks steeper than that.

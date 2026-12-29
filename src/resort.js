@@ -90,6 +90,7 @@ export function layResort(data, place, dem) {
     }
   })
   const out = { runs, lifts: place1(data.lifts), parks: parkDefs(place, data).map((p) => (p.at ? { ...p, at: { x: p.at.x + ox, z: p.at.z + oz } } : p)) }
+  out.blue = blueGrade(runs, H)
   // 0 off the runs .. 1 on one, easing over the last few metres
   out.on = (x, z) => {
     const u = (x - x0) / CELL, v = (z - z0) / CELL, i = Math.floor(u), j = Math.floor(v)
@@ -146,6 +147,28 @@ export function fallLine(dem, x = 0, z = 0) {
 // How much to stretch a real mountain's height. A long run is ridden at its true scale; a short hill, over in half a
 // minute, is made up to 1.6 times taller so there is something to it.
 export const reliefFor = (length) => Math.round((1.6 - 0.6 * Math.min(1, Math.max(0, (length - 250) / 2250))) * 100) / 100
+
+// How steep this resort's blue runs really are: the middle grade of all of them, 60 m at a time. 0 with none to go by.
+function blueGrade(runs, H) {
+  const g = []
+  for (const r of runs) {
+    if (r.d !== 'intermediate' || r.area) continue
+    let len = 0, from = r.pts[0]
+    for (let i = 1; i < r.pts.length; i++) {
+      len += Math.hypot(r.pts[i].x - r.pts[i - 1].x, r.pts[i].z - r.pts[i - 1].z)
+      if (len < 60) continue
+      g.push((H(from) - H(r.pts[i])) / len)
+      from = r.pts[i]
+      len = 0
+    }
+  }
+  return g.length < 5 ? 0 : g.sort((a, b) => a - b)[g.length >> 1]
+}
+// A blue is meant to be 25 to 40 percent, but on the map most are far flatter. So a resort is made as much steeper, all of
+// it together, as it takes for its middle blue to be a proper one: greens stay below it and blacks above. The limit keeps a
+// nearly flat hill from turning into a wall. Without blue runs the height goes by the length of the ride.
+export const BLUE = 0.4
+export const steepFor = (blue, length) => (blue > 0 ? Math.round(Math.min(2.5, Math.max(1, BLUE / blue)) * 100) / 100 : reliefFor(length))
 
 // Follows you down a named run and says when you have ridden it.
 export class RunWatch {
