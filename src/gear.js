@@ -246,7 +246,8 @@ export function gloveGeometry(accent = [0.95, 0.66, 0.12]) {
   // the gauntlet: a long flaring cuff, a hem with the drawcord in it, the cord's loop and its toggle
   shell.push(sweep([[0.07, 0.146, 0.031, 0.041], [0.078, 0.17, 0.042, 0.05], [0.09, 0.215, 0.054, 0.059], [0.102, 0.262, 0.061, 0.065], [0.106, 0.278, 0.062, 0.066]].map(([x, y, a, s]) => ({ p: [x, y, 0], r: [a, s], c: CLOTH })), { sides: 20, uv: 14, caps: false }))
   shell.push(sweep([[0.1045, 0.272], [0.106, 0.279], [0.1075, 0.286]].map(([x, y], k) => ({ p: [x, y, 0], r: [0.063 + (k === 1 ? 0.0025 : 0), 0.067 + (k === 1 ? 0.0025 : 0)], c: TRIM })), { sides: 20, caps: false }))
-  shell.push(plate((u, t) => { const q = [0.106 - Math.cos(u * 6.283) * 0.058, 0.279, Math.sin(u * 6.283) * 0.062]; return [q[0] * (1 - t * 0.12) + 0.106 * t * 0.12, q[1] - t * 0.004, q[2] * (1 - t * 0.12)] }, { nu: 20, nv: 1, thick: 0.002, color: [0.03, 0.03, 0.035] })) // the dark inside of the cuff
+  // the top is closed: a knit inner cuff gathered in to a low dome, so the glove is never seen hollow
+  shell.push(sweep([[0.106, 0.28, 0.06, 0.064], [0.109, 0.291, 0.054, 0.058], [0.1115, 0.3, 0.04, 0.043], [0.113, 0.305, 0.02, 0.022]].map(([x, y, a, r]) => ({ p: [x, y, 0], r: [a, r], c: [0.035, 0.035, 0.04] })), { sides: 20, uv: 30 }))
   shell.push(solid(new THREE.TorusGeometry(0.012, 0.0022, 5, 10), accent, 0.172, 0.262, 0.01, 0, 0, 0.4), solid(new THREE.CapsuleGeometry(0.0055, 0.012, 3, 8), TRIM, 0.168, 0.272, 0.01, 0, 0, 1.2))
   shell.push(box(0.05, 0.004, 0.03, accent, 0.094, 0.2, 0, 0, 0, -1.33)) // a flash across the back of the cuff
   return { shell: mergeGeometries(shell), leather: mergeGeometries(leather) }
