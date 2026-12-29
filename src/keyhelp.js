@@ -12,7 +12,7 @@ export function modeOf(p) {
 }
 export function keysFor(mode) {
   return {
-    ride: [['A D', 'Carve'], ['W', 'Tuck, go faster'], ['S+A', 'Brake, heels'], ['S+D', 'Brake, toes'], ['Space', 'Hold: crouch'], ['Q', 'Nose press'], ['Z', 'Tail press'], ['C', 'Look back'], ['F', 'On foot (stopped)'], ['T', 'Look round, go']],
+    ride: [['A D', 'Carve'], ['W', 'Faster + nose press'], ['S', 'Tail press'], ['S+A', 'Brake, heels'], ['S+D', 'Brake, toes'], ['Space', 'Hold: crouch'], ['Q Z', 'Press + A D: butter'], ['C', 'Look back'], ['F', 'On foot (stopped)'], ['T', 'Look round, go']],
     crouch: [['A D', 'Spin'], ['W', 'Front flip'], ['S', 'Back flip'], ['W>A', 'Rodeo'], ['W>D', 'Rodeo'], ['A>W', 'Cork'], ['D>W', 'Cork'], ['Space', 'Let go: jump']],
     air: [['W', 'Spin or flip faster'], ['S', 'Slow it down'], ['Space', 'Hold, then a direction: grab'], ['C', 'Look back']],
     press: [['A D', 'Butter round'], ['Q', 'Nose press'], ['Z', 'Tail press'], ['Space', 'Pop off it']],
@@ -24,7 +24,7 @@ export function keysFor(mode) {
 export function stickFor(mode, set = 0) {
   if (mode === 'crouch') return { up: 'Front flip', down: 'Back flip', left: 'Spin', right: 'Spin', tl: 'Up first: rodeo', tr: 'Side first: cork' }
   if (mode === 'air') return { up: grabName(0, 1, set), down: grabName(0, -1, set), left: grabName(-1, 0, set), right: grabName(1, 0, set) }
-  if (mode === 'ride') return { up: 'Tuck', down: 'Brake' }
+  if (mode === 'ride') return { up: 'Faster, nose press', down: 'Tail press', left: 'Carve', right: 'Carve' }
   if (mode === 'rail') return { up: 'Nose press', down: 'Tail press', left: 'Balance', right: 'Balance' }
   if (mode === 'press') return { left: 'Butter', right: 'Butter' }
   return { up: 'Run', down: 'Back' }

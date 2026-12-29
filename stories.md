@@ -250,4 +250,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 89. As a rider, I control a spin or flip in the air by leaning: W speeds it up, S slows it down.
 90. As a rider, I do not have to press Space before the directions. Order only matters for a rodeo (load the flip first) against a cork.
 91. As a rider, a grab locks in: Space, then the direction. I let go with Space and can grab again, and meanwhile W and S work the rotation.
-92. As a rider, a press needs one key: Q nose, Z tail, or W and S on a rail or box.
+92. As a rider, W is a nose press and S a tail press, on snow and on metal. W still drives me forward and S with A or D still brakes. Q and Z press too, and butter with A/D.

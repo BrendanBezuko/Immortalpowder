@@ -56,7 +56,7 @@ function basePlayerState(cfg, at) {
     hang: 0, // the uphill edge holding you across the slope: -1 (hill on your left) .. 1 (on your right)
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
-    walking: false, walkT: 0, walkV: 0, setup: 0, grabLock: 0, leanWait: { up: true, down: true }, // on foot, board under your arm
+    walking: false, walkT: 0, walkV: 0, setup: 0, grabLock: 0, dirT: [0, 0], pressLight: false, leanWait: { up: true, down: true }, // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
     stop: 0, // hockey stop: -1 heel side (S+A) .. 1 toe side (S+D), how far the board is thrown across the line
     stall: null, wallT: 0, // hanging on a coping; seconds up on a wall ride
@@ -187,14 +187,17 @@ export function stepPlayer(p, input, cfg, dt) {
     let lat = p.vx * rx + p.vz * rz
     // Hockey stop: the board is thrown across the line of travel and set on its uphill edge. Steering picks the
     // side (S+A heels, S+D toes); a plain brake picks the one you are already leaning to.
-    const stopIn = p.crashT > 0 || !input.brake ? 0 : Math.abs(lean) > 0.3 ? Math.sign(lean) : Math.sign(p.stop) || Math.sign(p.edge) || 1
+    // S by itself is a tail press; with A or D it is the brake, and it stays the brake until you let go of it. Nearly
+    // stopped there is nothing to press against, so there it just holds you.
+    const braking = input.brake && (!p.human || Math.abs(lean) > 0.3 || Math.abs(p.stop) > 0.3 || speed < 3)
+    const stopIn = p.crashT > 0 || !braking ? 0 : Math.abs(lean) > 0.3 ? Math.sign(lean) : Math.sign(p.stop) || Math.sign(p.edge) || 1
     p.stop += (stopIn - p.stop) * Math.min(1, 12 * dt)
     if (!stopIn && Math.abs(p.stop) < 0.01) p.stop = 0
     const as = Math.abs(p.stop)
     // Across the hill you stand on the uphill edge without being told to: it holds you up against the slope, so you
     // run on sideways and give up only a little height. It lets go as you slow to a crawl, stop, or press.
     const steep = Math.hypot(gx, gz)
-    const hangT = p.crashT > 0 || stopIn || p.pressEnd || steep < 0.02 ? 0 : ((gx * rx + gz * rz) / steep) * Math.min(1, steep / 0.25) * Math.min(1, speed / 7)
+    const hangT = p.crashT > 0 || stopIn || (p.pressEnd && !p.pressLight) || steep < 0.02 ? 0 : ((gx * rx + gz * rz) / steep) * Math.min(1, steep / 0.25) * Math.min(1, speed / 7)
     p.hang += (hangT - p.hang) * Math.min(1, 10 * dt)
     const hold = Math.max(ae, 0.95 * Math.abs(p.hang))
     const gripRate = cfg.grip * (0.5 + 4 * hold * hold) * (1 - 0.55 * as) * sprm.grip
@@ -230,27 +233,32 @@ export function stepPlayer(p, input, cfg, dt) {
     }
 
     // presses and butters: stand on one end of the board, and swing the other round with the steering
-    const keyed = (input.pressF ? 1 : 0) - (input.pressB ? 1 : 0)
+    // W presses the nose while it drives you on, S the tail. W is a light one: it costs no speed and no balance.
+    const asked = (input.pressF ? 1 : 0) - (input.pressB ? 1 : 0)
+    const byLean = p.human && !asked && !stopIn && p.charge === 0 && Math.abs(lean) < 0.25 ? (input.tuck ? 1 : 0) - (input.brake ? 1 : 0) : 0
+    const keyed = asked || byLean
     let swing = (input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)
     const pressing = (keyed || swing) && speed > (p.pressEnd ? 2.2 : 3) && p.crashT <= 0
     if (pressing) {
+      p.pressLight = byLean > 0
       if (keyed && p.charge === 0 && Math.abs(lean) > 0.25) swing = lean
       if (p.charge > 0 || (swing * p.butter > 0 && Math.abs(p.butter) >= TAU * 1.1)) swing = 0
       p.butter += swing * 5.5 * dt
       p.pressEnd = keyed || Math.sign(swing) || p.pressEnd
       p.pressT += dt
       // one end is dug in, and the base drags sideways as it comes round: it scrubs speed, more in soft snow
-      const scrub = Math.exp(-(1.1 + 0.8 * sprm.soft) * (swing ? 1 : 0.12 + 0.5 * Math.abs(Math.sin(p.butter))) * dt)
+      const scrub = Math.exp(-(1.1 + 0.8 * sprm.soft) * (p.pressLight ? 0 : swing ? 1 : 0.12 + 0.5 * Math.abs(Math.sin(p.butter))) * dt)
       fwd *= scrub
       lat *= scrub
       p.skid = Math.max(p.skid, 0.7 * Math.max(Math.abs(swing), Math.abs(Math.sin(p.butter))))
     } else if (p.pressEnd) {
       const half = Math.round(p.butter / Math.PI)
-      if ((half !== 0 || p.pressT > 0.7) && speed > 2 && p.crashT <= 0) events.push({ type: 'butter', half: Math.abs(half), time: p.pressT, end: p.pressEnd > 0 ? 'Nose' : 'Tail' })
+      if (!p.pressLight && (half !== 0 || p.pressT > 0.7) && speed > 2 && p.crashT <= 0) events.push({ type: 'butter', half: Math.abs(half), time: p.pressT, end: p.pressEnd > 0 ? 'Nose' : 'Tail' })
       const was = p.switch
       settleStance(p, stanceYaw(p) + p.yawOff + p.butter)
       if (p.switch !== was) p.press *= -1 // the same tip of the board eases down, though the other one leads now
       p.butter = p.pressEnd = p.pressT = 0
+      p.pressLight = false
     }
 
     p.vx = fx * fwd + rx * lat
@@ -265,7 +273,7 @@ export function stepPlayer(p, input, cfg, dt) {
     }
 
     p.press += (p.pressEnd - p.press) * Math.min(1, 9 * dt)
-    stepBalance(p, lean * control, speed, as > 0.3 ? 0 : ae, p.pressEnd !== 0, cfg, dt, events)
+    stepBalance(p, lean * control, speed, as > 0.3 ? 0 : ae, p.pressEnd !== 0 && !p.pressLight, cfg, dt, events)
 
     // unstrap and walk: only from (nearly) a standstill
     if (input.walkPressed && p.crashT <= 0) {
@@ -345,6 +353,8 @@ export function stepPlayer(p, input, cfg, dt) {
       p.charge = 0
     }
     p.peak = Math.max(p.peak, p.y)
+    // how long each direction has been down
+    p.dirT = [input.grabX ? p.dirT[0] + dt : 0, input.grabY ? p.dirT[1] + dt : 0]
     if (p.throw) stepThrow(p, p.human && input.jumpHeld && !p.holdover && !p.grabLock ? { ...input, tuck: false, brake: false } : input, cfg, dt)
     else if (!p.human) p.spin += ((input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)) * 7 * dt
     // thrown by a bump while tucking or braking: that is not asking for a flip until you press again
@@ -352,15 +362,22 @@ export function stepPlayer(p, input, cfg, dt) {
     if (input.jumpPressed && p.grabTime > 0) p.grabSet = 1 - p.grabSet // let go and grab again: the second set of grabs
     if (!input.jumpHeld) p.holdover = false
     if (input.jumpHeld && !p.holdover) {
-      // hold jump, then a direction picks the grab, and it is locked in: from there W and S are free to work the
-      // rotation. Let go of jump to let go of the board. (A moment's grace lets two keys make a corner.)
-      if (p.grabName === null) p.grabLock = p.grabAim = p.grabHold = 0
+      // First jump, then a direction picks the grab, and it is locked in until you let go of jump: from there W and S are
+      // free to work the rotation. Whatever was already held before jump picks nothing until it is pressed again. With no
+      // direction yet it is an Indy, for as long as you like. (A moment's grace lets two keys make a corner.)
+      const gx = Math.sign(input.grabX || 0), gy = Math.sign(input.grabY || 0)
+      if (p.grabName === null) {
+        p.grabLock = p.grabAim = 0
+        p.grabOld = p.human ? [p.dirT[0] > 0.1 ? gx : 0, p.dirT[1] > 0.1 ? gy : 0] : [0, 0]
+      }
+      if (gx !== p.grabOld[0]) p.grabOld[0] = 0
+      if (gy !== p.grabOld[1]) p.grabOld[1] = 0
       p.grabTime += dt
-      p.grabHold += dt
       if (!p.grabLock) {
-        p.grabName = grabName(input.grabX, input.grabY, p.grabSet)
-        if (input.grabX || input.grabY) p.grabAim += dt
-        if (p.grabAim > 0.09 || p.grabHold > 0.45) {
+        const ax = p.grabOld[0] ? 0 : gx, ay = p.grabOld[1] ? 0 : gy
+        p.grabName = grabName(ax, ay, p.grabSet)
+        if (ax || ay) p.grabAim += dt
+        if (p.grabAim > 0.09) {
           p.grabLock = 1
           p.leanWait = { up: true, down: true } // the key that picked it does nothing more until it is pressed again
         }

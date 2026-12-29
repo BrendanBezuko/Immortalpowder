@@ -1065,6 +1065,16 @@ describe('corks and the second set of grabs', () => {
     hold({ grabX: -1, jumpPressed: true }, 1)
     hold({ grabX: -1 }, 8)
     expect(p.grabName).toBe('Seatbelt')
+    stepPlayer(p, none, c, 1 / 60)
+    for (let i = 0; i < 15; i++) stepPlayer(p, { tuck: true, grabY: 1 }, c, 1 / 60)
+    p.grabSet = 1
+    p.vy = 14
+    hold({ grabY: 1, tuck: true, jumpPressed: true }, 1)
+    hold({ grabY: 1, tuck: true }, 40)
+    expect(p.grabName).toBe('Indy') // W was down before Space: it picks nothing
+    hold({}, 2)
+    hold({ grabX: 1 }, 8)
+    expect(p.grabName).toBe('Mute') // however late the direction comes
   })
   it('a tap with no air is just a pop', () => {
     const small = jump({ right: true, tuck: true }, { crouch: 1, slope: 0 }).land
@@ -1678,6 +1688,18 @@ describe('presses, butters and balance', () => {
     expect(ride([[{ pressF: true, right: true }, 30]]).p.butter).toBeGreaterThan(2)
     expect(ride([[{ pressB: true, left: true }, 30]]).p.butter).toBeLessThan(-2)
     expect(Math.abs(ride([[{ pressB: true, left: true }, 30]]).p.h)).toBeLessThan(0.15) // you keep going where you were going
+  })
+  it('W is a nose press that still drives you on, S a tail press, and S with A or D the brake', () => {
+    const v = (p) => Math.hypot(p.vx, p.vz), W = ride([[{ tuck: true }, 60]]), S = ride([[{ brake: true }, 60], [none, 3]]), N = ride([[none, 60]])
+    expect(W.p.press).toBeGreaterThan(0.9)
+    expect(v(W.p)).toBeGreaterThan(v(N.p) + 0.5)
+    expect(S.events.find((e) => e.type === 'butter').end).toBe('Tail')
+    const tail = ride([[{ brake: true }, 60]]).p, brake = ride([[{ brake: true, left: true }, 60]]).p
+    expect([tail.press < -0.9, Math.abs(tail.stop) < 0.01]).toEqual([true, true])
+    expect([Math.abs(brake.stop) > 0.9, brake.press]).toEqual([true, 0])
+    expect(v(brake)).toBeLessThan(v(tail) * 0.6)
+    expect(Math.abs(ride([[{ brake: true, left: true }, 20], [{ brake: true }, 20]]).p.stop)).toBeGreaterThan(0.9) // still the brake
+    expect(Math.abs(ride([[{ tuck: true, right: true }, 40]]).p.butter)).toBe(0) // W and a carve is a carve
   })
   it('Q is always a nose press and Z a tail press, whichever end of the board leads', () => {
     const end = (input, sw) => {
