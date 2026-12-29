@@ -383,3 +383,10 @@ body.touch #school #school-foot button { min-height: 34px; padding: 2px 10px; }
 #map-presets > * { flex: none; }
 .leaflet-tooltip.park-name { background: rgba(10,18,32,.85); color: #fff; border: 0; box-shadow: none; padding: 2px 7px; font-weight: 700; }
 .leaflet-tooltip.park-name::before { display: none; }
+
+/* in cold water the view ices over from the edges in */
+#frost { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s linear; z-index: 3;
+  background: radial-gradient(ellipse at center, rgba(205, 232, 250, 0) 18%, rgba(205, 232, 250, 0.5) 52%, rgba(232, 246, 255, 0.94) 100%),
+    repeating-conic-gradient(from 7deg at 50% 50%, rgba(255, 255, 255, 0) 0deg 5deg, rgba(255, 255, 255, 0.16) 6deg 7deg, rgba(255, 255, 255, 0) 8deg 13deg);
+  backdrop-filter: blur(3px) saturate(0.6); -webkit-backdrop-filter: blur(3px) saturate(0.6);
+  mask-image: radial-gradient(ellipse at center, transparent 10%, #000 70%); -webkit-mask-image: radial-gradient(ellipse at center, transparent 10%, #000 70%); }

@@ -58,7 +58,7 @@ function basePlayerState(cfg, at) {
     hang: 0, // the uphill edge holding you across the slope: -1 (hill on your left) .. 1 (on your right)
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
-    walking: false, walkT: 0, walkV: 0, setup: 0, railIn: 0, railSet: false, sideDown: false, endT: 0, pair: null, grabLock: 0, dirT: [0, 0], pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
+    walking: false, swim: false, swimT: 0, cold: 0, dip: 0, skim: 0, skimD: 0, walkT: 0, walkV: 0, setup: 0, railIn: 0, railSet: false, sideDown: false, endT: 0, pair: null, grabLock: 0, dirT: [0, 0], pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
     stop: 0, // hockey stop: -1 heel side (A) .. 1 toe side (D), how far the board is thrown across the line
     stall: null, wallT: 0, // hanging on a coping; seconds up on a wall ride
@@ -177,6 +177,11 @@ export function stepPlayer(p, input, cfg, dt) {
     p.sinkD *= Math.exp(-12 * dt)
   }
 
+  if (p.swim) {
+    stepSwim(p, input, cfg, dt, events)
+    return events
+  }
+  if (p.cold > 0) p.cold = Math.max(0, p.cold - dt / 6) // out of the water, the ice on your goggles melts off
   if (p.walking) {
     stepWalk(p, input, cfg, dt, events)
     return events
@@ -207,6 +212,26 @@ export function stepPlayer(p, input, cfg, dt) {
     p.surf = sf
     p.surfP = sprm
     p.scrape = sprm.scrape
+    // Open water, deep enough to matter. Lean back on the tail with speed and the board planes across it, throwing
+    // water out both sides; anything else and you are in.
+    p.wetT = sf.deep ? (p.wetT || 0) + dt : 0
+    if (p.human && sf.deep && p.crashT <= 0) {
+      if ((p.skim ? p.skimV * Math.exp(-SKIM_DRAG * dt) : speed) > SKIM_MIN && (input.pressB || p.press < -0.35)) {
+        if (!p.skim) { events.push({ type: 'skim', on: true }); p.skimV = speed }
+        // planing, nothing but the water slows you: pressing the tail does not drag as it does in snow
+        p.skimV = Math.max(speed, p.skimV * Math.exp(-SKIM_DRAG * dt))
+        if (speed > 0.5 && speed < p.skimV) { p.vx *= p.skimV / speed; p.vz *= p.skimV / speed }
+        p.skim = (p.skim || 0) + dt
+        p.skimD = (p.skimD || 0) + p.skimV * dt
+      } else if (p.skim || p.wetT > SKIM_GRACE || speed < SKIM_MIN) { // a moment on the way in to get your weight back
+        events.push({ type: 'dunk', speed, skim: p.skimD || 0 })
+        Object.assign(p, { swim: true, skim: 0, skimD: 0, vx: p.vx * 0.35, vz: p.vz * 0.35, edge: 0, edgeV: 0, stop: 0, butter: 0, pressEnd: 0, pressT: 0, press: 0, charge: 0, skid: 0, bal: 0, balV: 0, wind: null })
+        return events
+      }
+    } else if (p.skim) {
+      events.push({ type: 'skim', on: false, dist: p.skimD })
+      p.skim = p.skimD = 0
+    }
     // Soft snow lets the board settle in: knee deep in bottomless powder at a standstill, floating once speed
     // makes it plane. Being down in it holds you back, which is how you get stuck on a flat.
     p.sinkD += (sprm.settle * SINK_MAX * Math.max(0, 1 - speed / 13) - p.sinkD) * Math.min(1, 2.5 * dt)
@@ -249,10 +274,10 @@ export function stepPlayer(p, input, cfg, dt) {
     const sp = Math.hypot(fwd, lat)
     const kd = 0.0072 * (p.tuck ? 0.55 : 1)
     const glide = 1 - 0.55 * p.hang * p.hang * (1 - p.skid) * (1 - ae) // a clean edge set across the hill runs, it does not plough
-    const f = Math.max(0, 1 - ((kd * sp + 0.05 + sprm.drag) * glide + 0.06 * ae + as * 2.2 + p.skid * 0.12 + p.sinkD * 0.7) * dt)
+    const f = p.skim ? Math.exp(-SKIM_DRAG * dt) : Math.max(0, 1 - ((kd * sp + 0.05 + sprm.drag) * glide + 0.06 * ae + as * 2.2 + p.skid * 0.12 + p.sinkD * 0.7) * dt) // planing, only the water slows you
     fwd *= f
     lat *= f
-    if (as > 0 && sp > 0) {
+    if (as > 0 && sp > 0 && !p.skim) {
       // the edge bites: a steady pull that brings you to a dead stop and holds you on a steep face. Ice gives it little to bite.
       const k2 = Math.max(0, 1 - (as * 8.5 * Math.min(1.3, sprm.grip) * dt) / sp)
       fwd *= k2
@@ -533,6 +558,35 @@ function keepOut(p, cfg) {
 }
 
 // On foot with the board under your arm. A/D turn, W runs, S backs up. Deep snow and climbing are slower, a face
+// In the water. What speed you had dies in a board length, the cold closes in on your view (p.cold 0..1), and the only
+// way on is out: W swims the way you face, A and D turn. On the bank you are on foot, board in hand.
+export const SKIM_MIN = 6, SKIM_DRAG = 0.12, SWIM_SPEED = 1.5, SKIM_GRACE = 0.3
+function stepSwim(p, input, cfg, dt, events) {
+  const steer = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
+  p.h += steer * 1.8 * dt
+  const drift = Math.exp(-4 * dt)
+  p.vx *= drift
+  p.vz *= drift
+  const move = input.tuck ? 1 : input.brake ? -0.5 : 0
+  p.x += (p.vx + Math.sin(p.h) * move * SWIM_SPEED) * dt
+  p.z += (p.vz - Math.cos(p.h) * move * SWIM_SPEED) * dt
+  keepOut(p, cfg)
+  const { gx, gz } = gradAt(p.x, p.z, cfg), sf = surfaceAt(p.x, p.z, gx, gz, cfg, cfg.fresh || 0, p.y)
+  p.surf = sf
+  p.surfP = surfaceParams(sf, 0)
+  p.swimT = (p.swimT || 0) + dt
+  p.cold = Math.min(1, (p.cold || 0) + dt / 5)
+  const wet = sf.pond || sf.river
+  p.dip = (p.dip || 0) + ((wet ? 0.85 : 0) - (p.dip || 0)) * Math.min(1, 4 * dt) // chest deep
+  p.y = heightAt(p.x, p.z, cfg) - p.dip
+  p.vy = 0
+  p.grounded = true
+  if (!wet) { // the bank
+    Object.assign(p, { swim: false, swimT: 0, dip: 0, walking: true, walkV: 0, vx: 0, vz: 0, y: heightAt(p.x, p.z, cfg) })
+    events.push({ type: 'ashore' })
+  }
+}
+
 // steeper than about 55 degrees cannot be climbed, trees and boulders are in the way. The walk key straps you
 // back in, facing the way you are looking.
 function stepWalk(p, input, cfg, dt, events) {
@@ -544,6 +598,11 @@ function stepWalk(p, input, cfg, dt, events) {
   p.surf = sf
   p.surfP = sprm
   p.sinkD += (sprm.settle * SINK_MAX * 0.8 - p.sinkD) * Math.min(1, 4 * dt) // post-holing
+  if (p.human && sf.deep) { // walked off the bank
+    Object.assign(p, { walking: false, swim: true, vx: 0, vz: 0 })
+    events.push({ type: 'dunk', speed: 0, skim: 0 })
+    return
+  }
   const move = (input.tuck ? 1 : 0) - (input.brake ? 1 : 0)
   let fx = Math.sin(p.h) * move, fz = -Math.cos(p.h) * move
   const rise = gx * fx + gz * fz // how steeply the way you are going climbs

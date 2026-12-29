@@ -418,7 +418,7 @@ $('scout-back').addEventListener('click', () => state === 'scout' && endScout())
 const help = new KeyHelp($('keys'), $('touch'), $('touch-jump'))
 const grabHelp = new GrabList($('grabs'))
 fillGrabMenu($('grab-sets'))
-const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), bal: $('balance'), balDot: $('balance-dot'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow'), mute: $('mute'), look: $('look'), hint: $('hint') }
+const el = { speed: $('speed'), dist: $('dist'), score: $('score'), best: $('best'), combo: $('combo'), trick: $('trick'), frost: $('frost'), paused: $('paused'), chat: $('chat'), vig: $('vignette'), bal: $('balance'), balDot: $('balance-dot'), clock: $('clock'), place: $('place'), wx: $('weather'), snow: $('snow'), mute: $('mute'), look: $('look'), hint: $('hint') }
 let trickTimer, chatTimer
 let ridden = 0
 let flashUntil = 0
@@ -547,7 +547,16 @@ function goalTick(p, dt) {
 function handle(ev) {
   if (school) teach({ ev })
   else if (cfg.goals > 0) goalDone(goals.event(ev))
-  if (ev.type === 'walk') {
+  if (ev.type === 'skim') {
+    if (ev.on) flash('Skimming! Keep leaning back')
+    else if (ev.dist > 3) flash(`Water skim · ${Math.round(ev.dist)} m`)
+  } else if (ev.type === 'dunk') {
+    combo = 0
+    powder.splash(player.x, player.y, player.z, 0.6 + Math.min(1, ev.speed / 14))
+    flash(ev.skim > 3 ? `Skimmed ${Math.round(ev.skim)} m, then in! W swims out` : 'In the water! W swims, A D turn', true)
+  } else if (ev.type === 'ashore') {
+    flash('Out. Board in hand · F to strap in')
+  } else if (ev.type === 'walk') {
     flash(ev.denied ? `Stop first (under ${Math.round(WALK_ENTER * 3.6)} km/h) to step off` : ev.on ? 'On foot · W runs · click a spot to go there · F to strap in' : 'Strapped in')
   } else if (ev.type === 'tree') {
     combo = 0
@@ -1052,7 +1061,7 @@ function frame(now) {
     if (input.outPressed) getOut()
     // stuck in a hole: say how to get out, once each time
     const stuck = stuckTick(p, dt, !!(input.brake || input.halt))
-    if (stuck && !stuckTold) flash(touchOn ? 'Stuck? Tap Get out' : 'Stuck? U pulls you out · F to walk')
+    if (stuck && !stuckTold) flash(p.swim ? (touchOn ? 'Swim for the bank, or tap Get out' : 'W swims to the bank · U pulls you out') : touchOn ? 'Stuck? Tap Get out' : 'Stuck? U pulls you out · F to walk')
     stuckTold = stuck
     $('touch-out').hidden = !stuck
     if (school) teach({ p, input, dt, look: lookHeld })
@@ -1062,11 +1071,13 @@ function frame(now) {
     const speed = Math.hypot(p.vx, p.vz)
     const idle = crew.idle(dt, speed)
     if (idle) say(idle)
-    if (!p.walking) powder.carve('player', p, dt, true)
+    if (p.skim) powder.wake(p, dt)
+    else if (!p.walking && !p.swim) powder.carve('player', p, dt, true)
+    el.frost.style.opacity = (p.cold || 0) > 0.01 ? Math.min(1, p.cold * 1.15).toFixed(2) : '0'
     tracks.mesh.visible = cfg.tracks > 0
     // on foot you break a narrow trail instead of a board track
     const shape = p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
-    if (shape) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
+    if (shape && !p.swim && !(p.surf && p.surf.deep)) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
     else tracks.lift()
     world.update(p.x, p.z)
     mid.update(p.x, p.z)

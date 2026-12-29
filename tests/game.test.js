@@ -1371,7 +1371,7 @@ describe('companions', () => {
 })
 
 import { alpineAt, massifIn, massifAt, massifAdd, inMassif, plastered } from '../src/alpine.js'
-import { FIELD_R, featurePropsInRect, fromFeature, turnOf } from '../src/features.js'
+import { FIELD_R, featurePropsInRect, fromFeature, turnOf, caveSize, icefallLook, icefallIce, creekLen, pillowCountry, lakeOpen } from '../src/features.js'
 
 describe('the alpine', () => {
   const c = { ...DEFAULTS }
@@ -2033,9 +2033,79 @@ describe('real runs, lifts and parks', () => {
     }
     for (const f of caves) {
       for (const w of [-9, 0, 9]) { const q = fromFeature(f, 0, w); expect(propHit(q.x, heightAt(q.x, q.z, cc), q.z, cc)).toBeNull() } // straight through
-      expect([-1, 1].some((s) => [6, 7, 8, 9].some((v) => { const q = fromFeature(f, v * s, 0); return propHit(q.x, heightAt(q.x, q.z, cc), q.z, cc) }))).toBe(true) // not through its walls
+      expect([-1, 1].some((s) => [6, 7, 8, 9].some((v) => { const q = fromFeature(f, v * s * caveSize(f).sx, 0); return propHit(q.x, heightAt(q.x, q.z, cc), q.z, cc) }))).toBe(true) // not through its walls
       expect(turnOf(f)).toBeCloseTo(Math.atan2(-f.fx, -f.fz), 9)
     }
+  })
+  it('pillows lie in whole hillsides and boulders in gardens, low down and round the tree line; frozen waterfalls are fed by a creek; no two caves alike', () => {
+    const cc = { ...DEFAULTS, features: 1, pillows: 1, seed: 5 }
+    // pillow country: a good share of the lower mountain, in fields far bigger than the old 34 m patch, and bumpy
+    let on = 0, n = 0, run = 0, best = 0
+    for (let x = -2000; x < 2000; x += 40) { run = 0; for (let z = -4000; z < 0; z += 40) { n++; if (pillowCountry(x, z, cc) > 0.3) { on++; best = Math.max(best, ++run) } else run = 0 } }
+    expect(on / n).toBeGreaterThan(0.04)
+    expect(on / n).toBeLessThan(0.45)
+    expect(best * 40).toBeGreaterThan(4 * FIELD_R)
+    expect(pillowCountry(0, -20, cc)).toBe(0) // not at the start
+    expect(pillowCountry(300, -900, { ...cc, pillows: 0 })).toBe(0)
+    // boulder gardens: cells of the hill where the rocks lie many times thicker than on the rest
+    const count = (c2) => { const per = []; for (let x = -3000; x < 3000; x += 200) for (let z = -5000; z < -200; z += 200) per.push(rocksInRect(x, z, x + 200, z + 200, c2).length); return per.sort((a, b) => a - b) }
+    const per = count(cc), plain = count({ ...cc, features: 0 })
+    expect(per[per.length - 1]).toBeGreaterThan(100) // of some 236 places for a rock
+    expect(per[Math.floor(per.length * 0.97)]).toBeGreaterThan(plain[Math.floor(plain.length * 0.97)] * 1.25)
+    expect(per[Math.floor(per.length / 2)]).toBeLessThan(90) // most of the hill is not a garden
+    // every frozen waterfall has ice all the way down its creek to the lip and out over its foot, and none beside it
+    const props = featurePropsInRect(-4000, -6000, 4000, 0, cc), falls = props.filter((f) => f.type === 'icefall'), caves = props.filter((f) => f.type === 'cave')
+    expect(falls.length).toBeGreaterThan(3)
+    for (const f of falls) {
+      for (const du of [-38, -25, -12, -4].filter((d) => d > 3 - creekLen(f))) { const q = fromFeature(f, 3.2 * Math.sin(du * 0.11 + f.r1 * 6) * Math.min(1, -du / 9), -du); expect(surfaceAt(q.x, q.z, 0, 1, cc, 0, 0).water, du).toBe(true) }
+      expect(icefallIce(f, 0, 0) && icefallIce(f, 8, 0)).toBe(true)
+      expect(icefallIce(f, -25, 9) || icefallIce(f, 8, 20) || icefallIce(f, 30, 0)).toBe(false)
+    }
+    expect(falls.filter((f) => creekLen(f) > 30).length).toBeGreaterThan(falls.length / 3)
+    expect(new Set(falls.map((f) => icefallLook(f).kind)).size).toBeGreaterThan(1)
+    expect(new Set(falls.map((f) => icefallLook(f).tint.join())).size).toBeGreaterThan(1)
+    const sizes = caves.map(caveSize)
+    for (const k of ['sx', 'sy', 'sz', 'ice']) expect(Math.max(...sizes.map((q) => q[k])) / Math.min(...sizes.map((q) => q[k]))).toBeGreaterThan(1.25)
+    for (const f of caves) for (const w of [-0.4, 0, 0.4]) { const q = fromFeature(f, 0, w * 20 * caveSize(f).sz); expect(propHit(q.x, heightAt(q.x, q.z, cc), q.z, cc)).toBeNull() } // every one can be ridden through
+  })
+  it('some lakes are open water: lean back with speed and you skim across, otherwise you are in, cold, and swim out to walk', () => {
+    const cc = { ...DEFAULTS, features: 1, pillows: 0, treeDensity: 0, bumpiness: 0, cliffs: 0, park: 0, slope: 0.3, seed: 5 }
+    const lakes = []
+    for (let ix = -60; ix < 60; ix++) for (let iz = -80; iz < 0; iz++) { const f = naturalInCell(ix, iz, cc); if (f && f.type === 'lake') lakes.push(f) }
+    const open = lakes.filter(lakeOpen), frozen = lakes.filter((f) => !lakeOpen(f))
+    expect(open.length).toBeGreaterThan(3)
+    expect(frozen.length).toBeGreaterThan(3)
+    expect(surfaceAt(frozen[0].cx, frozen[0].cz, 0, 1, cc, 0, 0)).toMatchObject({ water: true }) // ice carries you
+    expect(featurePropsInRect(open[0].cx - 5, open[0].cz - 5, open[0].cx + 5, open[0].cz + 5, cc).some((f) => f.type === 'lake')).toBe(true) // its water is drawn
+    const f = open.find((q) => lakeAtF(q.cx, q.cz, cc).R > 12), R = lakeAtF(f.cx, f.cz, cc).R
+    expect(surfaceAt(f.cx, f.cz, 0, 1, cc, 0, 0)).toMatchObject({ pond: true, deep: true })
+    const cross = (input, secs = 4) => {
+      const p = createPlayer(cc), events = []
+      Object.assign(p, { human: true, x: f.cx, z: f.cz + R - 1, vx: 0, vz: -15, h: 0 })
+      p.y = heightAt(p.x, p.z, cc)
+      for (let i = 0; i < secs * 60; i++) events.push(...stepPlayer(p, typeof input === 'function' ? input(p, i) : input, cc, 1 / 60))
+      return { p, events }
+    }
+    // leaning back: across, dry
+    const dry = cross({ pressB: true }, 5)
+    expect(dry.events.some((e) => e.type === 'skim' && e.on)).toBe(true)
+    expect(dry.events.some((e) => e.type === 'dunk')).toBe(false)
+    expect(dry.p.swim).toBe(false)
+    expect(dry.events.find((e) => e.type === 'skim' && !e.on).dist).toBeGreaterThan(R)
+    // not leaning back: in, stopped, and the cold closes in
+    const wet = cross({}, 3)
+    expect(wet.events.filter((e) => e.type === 'dunk').length).toBe(1)
+    expect(wet.p.swim).toBe(true)
+    expect(Math.hypot(wet.p.vx, wet.p.vz)).toBeLessThan(0.5)
+    expect(wet.p.cold).toBeGreaterThan(0.4)
+    expect(wet.p.y).toBeLessThan(heightAt(wet.p.x, wet.p.z, cc) - 0.5)
+    // letting go of the lean half way over drops you in too
+    expect(cross((p, i) => ({ pressB: i < 25 }), 2).p.swim).toBe(true)
+    // W swims you to the bank, where you are on foot and warm up
+    const out = cross((p) => (p.swim ? { tuck: true } : {}), 60)
+    expect(out.events.some((e) => e.type === 'ashore')).toBe(true)
+    expect([out.p.swim, out.p.walking]).toEqual([false, true])
+    expect(out.p.cold).toBeLessThan(0.2)
   })
   it('a resort has its lifts, each of its own kind, with chalets and power lines, and all of it stands clear and solid', () => {
     const big = JSON.parse(readFileSync(new URL('../public/resorts/whistler-blackcomb-canada.json', import.meta.url)))

@@ -13,12 +13,12 @@ export function modeOf(p) {
 }
 export function keysFor(mode) {
   return {
-    ride: [['A D', 'Carve'], ['W', 'Faster, nose press'], ['S', 'Tail press'], ['W>D', 'Butter (S or A too)'], ['D>W', 'Brake (S or A too)'], ['Space', 'Hold: crouch'], ['C', 'Look back'], ['F', 'On foot (stopped)'], ['T', 'Look round, go'], ['U', 'Stuck: get out']],
+    ride: [['A D', 'Carve'], ['W', 'Faster, nose press'], ['S', 'Tail press · skims water'], ['W>D', 'Butter (S or A too)'], ['D>W', 'Brake (S or A too)'], ['Space', 'Hold: crouch'], ['C', 'Look back'], ['F', 'On foot (stopped)'], ['T', 'Look round, go'], ['U', 'Stuck: get out']],
     crouch: [['A D', 'Spin'], ['W', 'Front flip'], ['S', 'Back flip'], ['W>A', 'Rodeo'], ['W>D', 'Rodeo'], ['A>W', 'Cork'], ['D>W', 'Cork'], ['Space', 'Let go: jump']],
     air: [['A D', 'With your spin: faster, against: slower'], ['W S', 'Flip: faster, slower'], ['Space', 'Hold, then a direction: grab'], ['C', 'Look back']],
-    press: [['A D', 'Butter round'], ['W', 'Nose press'], ['S', 'Tail press'], ['Space', 'Pop off it']],
+    press: [['A D', 'Butter round'], ['W', 'Nose press'], ['S', 'Tail press · skims water'], ['Space', 'Pop off it']],
     toRail: [['A D', 'Hold: boardslide'], ['W', 'Hold: nose press'], ['S', 'Hold: tail press'], ['W+A', 'Nose slide'], ['W+D', 'Nose slide'], ['S+A', 'Tail slide'], ['S+D', 'Tail slide'], ['Space', 'Hold: crouch']],
-    rail: [['A D', 'Balance'], ['W', 'Nose press'], ['S', 'Tail press'], ['Space', 'Hold, let go: hop']],
+    rail: [['A D', 'Balance'], ['W', 'Nose press'], ['S', 'Tail press · skims water'], ['Space', 'Hold, let go: hop']],
     walk: [['W S', 'Run'], ['A D', 'Turn'], ['F', 'Strap in'], ['T', 'Look round, go'], ['Mouse', 'Drag: look'], ['Click', 'Go there']],
   }[mode]
 }

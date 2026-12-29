@@ -328,13 +328,16 @@ function dropRock(ix, iz, c) {
   const garden = f && f.type === 'garden' && Math.hypot(x - f.cx, z - f.cz) < GARDEN_R
   // and they roll into the gullies
   const choked = f && f.type === 'boulders' && Math.abs(acrossOf(f, x, z) - windOf(f, downOf(f, x, z))) < boulderSize(f).W + 2 && Math.abs(downOf(f, x, z)) < 38
-  if (garden) chance = 0.92
+  // boulder gardens: whole patches of hillside strewn with big blocks, most of all round the tree line and below it
+  const al = alpineAt(x, z, c), strewn = garden || !((c.features ?? 0) > 0) ? 0 : (c.features ?? 0) * smoothstep(0.55, 0.66, fbm(x * 0.0055 + 3, z * 0.0055, c.seed + 31, 2)) * Math.max(smoothstep(0.85, 0.6, al) * smoothstep(0.2, 0.45, al), 0.7 * smoothstep(0.6, 0.3, al))
+  if (strewn > 0) chance = Math.max(chance, 0.97 * Math.min(1, strewn * 1.5))
+  if (garden) chance = 0.97
   else if (choked) chance = 0.95
   else if (hash2(ix, iz, c.seed + 21) > chance) chance = 0.6 * gullyBed(x, z, c)
   if (hash2(ix, iz, c.seed + 21) > chance) return null
   // mostly small ones, and now and then a house
   const luck = hash2(ix, iz, c.seed + 24)
-  return { x, z, s: garden ? 1.1 + luck * 1.4 : crag > 0.25 ? 0.8 + luck * 1.7 : 0.5 + luck * 1.2 + 1.9 * luck ** 7 }
+  return { x, z, s: garden ? 1.7 + luck * 2.3 + 1.6 * luck ** 5 : strewn > 0.4 ? 1.2 + luck * 2.4 + 2.6 * luck ** 5 : crag > 0.25 ? 0.8 + luck * 1.7 : 0.5 + luck * 1.2 + 1.9 * luck ** 7 }
 }
 
 export function rocksInRect(x0, z0, x1, z1, c) {

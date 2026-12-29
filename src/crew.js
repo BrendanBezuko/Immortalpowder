@@ -224,7 +224,7 @@ export class Crew {
       if (p.crashT > 0) m.rotateZ(Math.sin(this.t * 14) * 0.15 * Math.min(1, p.crashT))
       r.tracks.mesh.visible = cfg.tracks > 0
       const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
-      if (shape) r.tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
+      if (shape && !(p.surf && p.surf.deep)) r.tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
       else r.tracks.lift()
       this.powder?.carve('c' + r.phase, p, dt)
     }

@@ -20,7 +20,7 @@ const NATURAL_TYPES = ['lip', 'pillows', 'gully', 'chute', 'spine', 'drop', 'cou
 const NATURAL_W = [0.16, 0.1, 0.1, 0.08, 0.08, 0.1, 0.12, 0.1, 0.1, 0.08, 0.06, 0.06, 0.12, 0.1, 0.09]
 export const NATURAL_NAMES = {
   lip: 'Wind lip', pillows: 'Pillow field', gully: 'Natural gully', chute: 'Chute', spine: 'Spine', drop: 'Cliff drop',
-  couloir: 'Couloir', cornice: 'Cornice', garden: 'Rock garden', icefall: 'Frozen waterfall', lake: 'Frozen lake', cave: 'Ice cave',
+  couloir: 'Couloir', cornice: 'Cornice', garden: 'Rock garden', icefall: 'Frozen waterfall', lake: 'Mountain lake', cave: 'Ice cave',
   boulders: 'Boulder gully', well: 'Rock well', bench: 'Bench',
 }
 // on a real mountain each is turned to face down the slope it lies on; its crests carry their own cornices (relief.js)
@@ -80,11 +80,11 @@ function makeNatural(ix, iz, c) {
 export const downOf = (f, x, z) => (x - f.cx) * f.fx + (z - f.cz) * f.fz
 export const acrossOf = (f, x, z) => (z - f.cz) * f.fx - (x - f.cx) * f.fz
 
-export const FIELD_R = 34
+export const FIELD_R = 40
 function pillowField(f, x, z, c) {
   const dx = x - f.cx, dz = z - f.cz
   const edge = smooth(FIELD_R, FIELD_R - 7, Math.hypot(dx * 1.15, dz))
-  return edge > 0 ? edge * pillowTops(downOf(f, x, z), acrossOf(f, x, z), f.type === 'garden' ? 7.5 : 9, f.ix, f.iz, c.seed) : 0
+  return edge > 0 ? edge * pillowTops(downOf(f, x, z), acrossOf(f, x, z), f.type === 'garden' ? 10 : 13, f.ix, f.iz, c.seed) * 1.35 : 0
 }
 
 // 1 in a feature .. 0 before the edge of its cell, whichever way it is turned
@@ -142,7 +142,9 @@ function naturalShape(f, x, z, c) {
     case 'icefall': { // a cliff band where a stream froze on its way over: tall, sheer, with a run-out
       const { D, W } = icefallSize(f)
       const w = smooth(W + 3, W - 1, av)
-      return -D * smooth(-1, 1, du) * (1 - smooth(10, 29, du)) * w
+      // and the bed of the creek that feeds it, coming down to the lip
+      const bed = du < 0 ? 0.9 * smooth(3.4, 1.2, Math.abs(v - creekOf(f, du))) * smooth(-creekLen(f), 11 - creekLen(f), du) : 0
+      return -D * smooth(-1, 1, du) * (1 - smooth(10, 29, du)) * w - bed
     }
     case 'boulders': { // a winding gully choked with boulders and pillows; the boulders come from rockInCell
       const { W, D } = boulderSize(f), a = Math.abs(v - windOf(f, du)), fa = smooth(-38, -22, du) * smooth(38, 22, du)
@@ -162,8 +164,8 @@ function naturalShape(f, x, z, c) {
       return ease * Math.max(-B, Math.min(B, du)) * smooth(-40, -B - 2, du) * smooth(41, B + 2, du) * smooth(W + 12, W, av)
     }
     case 'cave': { // a deep gully; the arch over it is a prop (see World)
-      const fa = smooth(-28, -14, du) * smooth(28, 14, du)
-      return -CAVE.D * fa * (0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, av / CAVE.W)))
+      const k = caveSize(f), fa = smooth(-28 * k.sz, -14 * k.sz, du) * smooth(28 * k.sz, 14 * k.sz, du)
+      return -CAVE.D * fa * (0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, av / (CAVE.W * k.sx))))
     }
     case 'drop': { // sudden drop with a built-in landing that rises back to grade
       const D = 4 + f.r1 * 5, W = 9 + f.r2 * 5
@@ -175,13 +177,36 @@ function naturalShape(f, x, z, c) {
 }
 
 export const CAVE = { W: 8, D: 3.6, R: 7.2, L: 20 }
+// No two caves are alike: each is that arch made wider or narrower, higher or lower, a short span or a long tunnel,
+// and more rock or more ice (ice 0..1).
+export const caveSize = (f) => ({ sx: 0.8 + 0.65 * f.r1, sy: 0.8 + 0.6 * f.r2, sz: 0.65 + 0.85 * ((f.r1 * 7.3 + f.r2 * 3.1) % 1), ice: (f.r1 * 3.7 + f.r2 * 5.9) % 1 })
+// A frozen waterfall does not come out of nowhere: a creek runs down to its lip, frozen over, and the ice spreads out
+// below it. creekOf: where the creek is, metres across, at du down the hill. icefallIce: is (du, v) on that ice.
+// how far up the hill the creek can be followed, metres: up to 40, less where the ground it would cross is not this
+// feature's own (0: no creek to speak of)
+export function creekLen(f) {
+  const ux = -f.fx, uz = -f.fz, M = 8, lim = (p, u, i) => (Math.abs(u) < 1e-6 ? Infinity : ((u > 0 ? (i + 1) * NCELL - M : i * NCELL + M) - p) / u)
+  const t = Math.min(40, lim(f.cx, ux, f.ix), lim(f.cz, uz, f.iz))
+  return t > 12 ? t : 0
+}
+export const creekOf = (f, du) => 3.2 * Math.sin(du * 0.11 + f.r1 * 6) * Math.min(1, Math.max(0, -du / 9))
+export function icefallIce(f, du, v) {
+  const W = icefallSize(f).W, av = Math.abs(v)
+  if (du < -1) return du > 1 - creekLen(f) && Math.abs(v - creekOf(f, du)) < 1.5 + 1.6 * Math.max(0, 1 + du / 9) * (W / 9)
+  if (du < 2.5) return av < W * 0.85
+  return du < 17 && av < W * 0.75 * (1 - (du - 2.5) / 19) + 1.5 * Math.sin(du * 1.3 + f.r2 * 5)
+}
+// which of its looks a frozen waterfall has (models.js), and the colour of its ice: clear grey-blue, blue, or nearly white
+export const icefallLook = (f) => ({ kind: Math.floor(((f.r1 * 5.3 + f.r2 * 2.9) % 1) * 3), tint: [[0.72, 0.84, 0.9], [0.5, 0.78, 1], [1, 1, 1]][Math.floor(((f.r1 * 2.3 + f.r2 * 7.7) % 1) * 3)] })
 export const icefallSize = (f) => ({ D: 8 + f.r1 * 8, W: 8 + f.r2 * 5 })
 // The point v metres across a feature and w metres up the hill from its middle (the frame its model is built in).
 export const fromFeature = (f, v, w) => ({ x: f.cx - w * f.fx - v * f.fz, z: f.cz - w * f.fz + v * f.fx })
 // how its model is turned to stand that way
 export const turnOf = (f) => Math.atan2(-f.fx, -f.fz)
 // A lake is level, so on a steep face a wide one would stand out of it like a shelf: the steeper, the smaller.
-export const lakeRadius = (f, c) => Math.min(13 + f.r1 * 5, Math.max(5, 7 / Math.max(0.1, c.slope)))
+export const lakeRadius = (f, c) => Math.min(14 + f.r1 * 14, Math.max(6, 11 / Math.max(0.1, c.slope)))
+// Half the lakes are frozen over; the others are open water, to skim across or fall into (physics.js).
+export const lakeOpen = (f) => (f.r2 * 7.9 + f.r1 * 3.3) % 1 < 0.5
 export const GARDEN_R = 30
 export const boulderSize = (f) => ({ W: 10 + f.r1 * 4, D: 2.8 + f.r2 * 1.8 })
 export const windOf = (f, du) => 4 * Math.sin(du * 0.09 + f.r1 * 6)
@@ -200,7 +225,7 @@ export function lakeAt(x, z, c) {
   if (!f || f.type !== 'lake') return null
   const R = lakeRadius(f, c)
   const m = 1 - smooth(R, R + 14, Math.hypot(x - f.cx, z - f.cz))
-  return m > 0 ? { m, cx: f.cx, cz: f.cz, R } : null
+  return m > 0 ? { m, cx: f.cx, cz: f.cz, R, open: lakeOpen(f) } : null
 }
 
 // True where a feature has to stay open to ride: no trees or boulders in a couloir's slot, under a cave arch,
@@ -212,9 +237,9 @@ export function keepClear(x, z, c) {
   if (f.type === 'well') return Math.hypot(du, av) < wellSize(f).R + 13
   if (f.type === 'chute') return av < 6 && Math.abs(du) < 34
   if (f.type === 'boulders') return Math.abs(acrossOf(f, x, z) - windOf(f, du)) < 3.2 && Math.abs(du) < 38
-  if (f.type === 'cave') return av < CAVE.R + 5 && Math.abs(du) < CAVE.L / 2 + 6
+  if (f.type === 'cave') return av < (CAVE.R + 5) * caveSize(f).sx && Math.abs(du) < (CAVE.L / 2 + 6) * caveSize(f).sz
   if (f.type === 'couloir') return av < 7 && Math.abs(du) < 32
-  if (f.type === 'icefall') return av < icefallSize(f).W + 2 && du > -6 && du < 26
+  if (f.type === 'icefall') return (av < icefallSize(f).W + 2 && du > -6 && du < 26) || (du <= -6 && du > -creekLen(f) && Math.abs(acrossOf(f, x, z) - creekOf(f, du)) < 4)
   if (f.type === 'cornice') return av < (c.dem ? 34 : 18) && du > -4 && du < 14
   return false
 }
@@ -226,7 +251,7 @@ export function featurePropsInRect(x0, z0, x1, z1, c) {
   for (let ix = Math.floor(x0 / NCELL); ix <= Math.floor(x1 / NCELL); ix++)
     for (let iz = Math.floor(z0 / NCELL); iz <= Math.floor(z1 / NCELL); iz++) {
       const f = naturalInCell(ix, iz, c)
-      if (f && (f.type === 'icefall' || f.type === 'cave')) out.push(f)
+      if (f && (f.type === 'icefall' || f.type === 'cave' || (f.type === 'lake' && !c.dem && lakeOpen(f)))) out.push(f)
     }
   return out
 }
@@ -252,6 +277,7 @@ export function moundInCell(ix, iz, c) {
   if (hash2(ix, iz, c.seed + 740) > c.pillows * (0.05 + 1.25 * tight) * (1 - 0.9 * alpineAt(cx, cz, c))) return null
   if (cx * cx + cz * cz < 28 * 28) return null // the start stays smooth
   if (nearPark(cx, cz, c) || c.resort?.on(cx, cz) > 0) return null // parks are groomed
+  if (pillowCountry(cx, cz, c) > 0.15) return null // pillow country has its own
   {
     // shaped features keep their run-in, lip and landing clean; pillow fields and rock gardens just get more
     const f = naturalAt(cx, cz, c)
@@ -290,6 +316,39 @@ export function moundAdd(x, z, c) {
   return top + (s - top) * 0.15 // neighbours keep a crease between them instead of melting together
 }
 
+// Pillow country: whole hillsides of it, hundreds of metres across, the way it really lies on steep ground in the
+// forest and up to the tree line, not one small patch. How much of it there is at a point, 0..1: worked out on a
+// 24 m grid (kept) and blended between, so a field fades in at its edge.
+const BCELL = 24
+function bigCorner(ix, iz, c) {
+  const store = (moundMap(c), (moundCache.big ||= new Map())), key = (ix + 50000) * 100000 + iz + 50000
+  let m = store.get(key)
+  if (m !== undefined) return m
+  const x = ix * BCELL, z = iz * BCELL
+  m = (c.pillows ?? 0) * smooth(0.52, 0.63, fbm(x * 0.0035 + 9, z * 0.0035, c.seed + 771, 2)) * smooth(0.6, 0.35, alpineAt(x, z, c))
+  if (m > 0 && x * x + z * z < 70 * 70) m = 0
+  if (m > 0 && c.dem) { const g = lieAt(x, z, c).g; m *= smooth(0.15, 0.3, g) * smooth(1.3, 1, g) }
+  if (m > 0 && (nearPark(x, z, c) || c.resort?.on(x, z) > 0 || c.resort?.under?.(x, z) || inMassif(x, z, c))) m = 0
+  if (m > 0) { const r = riverAt(x, z, c); if (r && r.d < r.w + 14) m = 0 }
+  if (m > 0 && (c.features ?? 0) > 0) { // shaped features keep their run-in and landing clean
+    const fx = Math.floor(x / NCELL), fz = Math.floor(z / NCELL)
+    for (let a = -1; a <= 1 && m > 0; a++) for (let b = -1; b <= 1; b++) {
+      const f = naturalInCell(fx + a, fz + b, c)
+      if (f && f.type !== 'pillows' && f.type !== 'garden' && Math.hypot(x - f.mx, z - f.mz) < 52) { m = 0; break }
+    }
+  }
+  store.set(key, m)
+  return m
+}
+export function pillowCountry(x, z, c) {
+  if (!((c.pillows ?? 0) > 0)) return 0
+  const gx = x / BCELL, gz = z / BCELL, ix = Math.floor(gx), iz = Math.floor(gz), u = gx - ix, v = gz - iz
+  const a = bigCorner(ix, iz, c), b = bigCorner(ix + 1, iz, c), d = bigCorner(ix, iz + 1, c), e = bigCorner(ix + 1, iz + 1, c)
+  return a + b + d + e > 0 ? (a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v : 0
+}
+// the pillows themselves: house-sized, packed shoulder to shoulder, twice head high and more in the thick of a field
+const countryAdd = (x, z, c) => { const m = pillowCountry(x, z, c); return m > 0.02 ? Math.min(1, m * 1.6) * (1.15 + 0.6 * m) * pillowTops(-z, x, 15, 3, 7, c.seed + 60) : 0 }
+
 // Snow piles where mounds and pillows overlap would add up into towers. Past head height the pile only creeps up.
 const PILE = 1.9
 export const settlePile = (s) => (s <= PILE ? s : PILE + 1.3 * (1 - Math.exp((PILE - s) / 1.3)))
@@ -307,8 +366,9 @@ export function featureAdd(x, z, c, coarse = false) {
   if ((c.features ?? 0) > 0) {
     const ix = Math.floor(x / NCELL), iz = Math.floor(z / NCELL)
     const f = naturalInCell(ix, iz, c)
-    if (f && (f.type === 'pillows' || f.type === 'garden')) h += naturalAdd(f, x, z, c) // one pillow deep everywhere, so nothing to settle
-    else if (f) h += naturalAdd(f, x, z, c)
+    const big = coarse ? 0 : countryAdd(x, z, c)
+    if (f && (f.type === 'pillows' || f.type === 'garden')) h += Math.max(big, naturalAdd(f, x, z, c)) // one pillow deep everywhere, so nothing to settle
+    else h += big + (f ? naturalAdd(f, x, z, c) : 0)
     h += massifAdd(x, z, c)
   }
   return h + settlePile(piles)

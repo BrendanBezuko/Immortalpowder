@@ -44,10 +44,12 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   if (run?.groomed) return fin({ depth: 0.9 + fresh * 0.1, hard: 0.52 - fresh * 0.4, crust: 0, wet: B.wet * 0.7, groomed: fresh < 0.4 })
   // water ice: a frozen lake, or the face of a frozen waterfall
   const lake = lakeAt(x, z, c)
-  if (lake && lake.m > 0.55) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
+  if (lake && lake.m > 0.55) return lake.open ? fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, pond: true, deep: lake.m > 0.75 }) : fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
   const nf = naturalAt(x, z, c)
-  if (nf && nf.type === 'icefall' && Math.abs(acrossOf(nf, x, z)) < 9 && Math.abs(downOf(nf, x, z)) < 2.5) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
-  if (openWater(x, z, c)) return fin({ depth: 0.5, hard: 0.3, crust: 0, wet: 0, river: true })
+  if (nf && nf.type === 'icefall' && icefallIce(nf, downOf(nf, x, z), acrossOf(nf, x, z))) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true, fall: true })
+  const ow = openWater(x, z, c)
+  if (ow && ow.w > 1.6 && ow.d < ow.w - 0.5) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, river: true, deep: true })
+  if (ow) return fin({ depth: 0.5, hard: 0.3, crust: 0, wet: 0, river: true }) // a wide one is deep enough to go into
   const n1 = fbm(x * 0.012, z * 0.012, c.seed + 31, 3)
   const n2 = fbm(x * 0.07, z * 0.07, c.seed + 32, 2)
   const steep = Math.hypot(gx, gz)
@@ -171,7 +173,7 @@ export function surfaceNoise(x, z, seed) {
 
 // kept here to avoid a cycle with features.js
 import { inPark } from './park.js'
-import { lakeAt, naturalAt, moundAdd, downOf, acrossOf } from './features.js'
+import { lakeAt, naturalAt, moundAdd, downOf, acrossOf, icefallIce } from './features.js'
 import { plastered } from './alpine.js'
 import { openWater, shoreAt } from './water.js'
 import { cragAt } from './relief.js'

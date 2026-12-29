@@ -1,12 +1,13 @@
 import { heightAt } from './terrain.js'
-import { naturalAt, icefallSize, CAVE, downOf, acrossOf, fromFeature } from './features.js'
+import { naturalAt, icefallSize, CAVE, caveSize, downOf, acrossOf, fromFeature } from './features.js'
 import { caveRadius, CAVE_SINK, CAVE_FLAT } from './shapes.js'
 
 // The arch lies along the slope it stands on: its floor height and how steeply it runs. Where the gully humps up in the
 // middle or at an end, the whole arch is lifted to leave headroom.
 export function caveBase(f, c) {
-  const h = [-1, -0.5, 0, 0.5, 1].map((k) => { const q = fromFeature(f, 0, (k * CAVE.L) / 2); return heightAt(q.x, q.z, c) }), grade = (h[4] - h[0]) / CAVE.L
-  return { y: Math.max(...h.map((y, i) => y - (grade * CAVE.L * (i - 2)) / 4)), grade }
+  const L = CAVE.L * caveSize(f).sz
+  const h = [-1, -0.5, 0, 0.5, 1].map((k) => { const q = fromFeature(f, 0, (k * L) / 2); return heightAt(q.x, q.z, c) }), grade = (h[4] - h[0]) / L
+  return { y: Math.max(...h.map((y, i) => y - (grade * L * (i - 2)) / 4)), grade }
 }
 
 const PAD = 0.5 // metres kept between your eye and the rock or ice
@@ -31,16 +32,17 @@ function hitIn(f, v, w, y, c) {
     return { nx: 0, nz: -1, d: 2.2 - du }
   }
   if (f.type !== 'cave') return null
-  const past = CAVE.L / 2 + PAD - Math.abs(w)
-  if (past <= 0 || Math.abs(v) > CAVE.R * 2 || Math.abs(v) < LANE) return null
-  const base = caveBase(f, c)
-  const up = y + EYE - (base.y + base.grade * w) + CAVE_SINK
+  // measured in the arch as it was built, before this cave was stretched to its own size
+  const k = caveSize(f), base = caveBase(f, c), V = v / k.sx, Wz = w / k.sz
+  const past = (CAVE.L / 2 - Math.abs(Wz)) * k.sz + PAD
+  if (past <= 0 || Math.abs(V) > CAVE.R * 2 || Math.abs(v) < LANE) return null
+  const up = (y + EYE - (base.y + base.grade * w)) / k.sy + CAVE_SINK
   if (up < 0) return null
-  const a = Math.atan2(up, v), r = Math.hypot(v, up), zz = Math.max(-CAVE.L / 2, Math.min(CAVE.L / 2, w))
-  const inA = Math.atan2(up / CAVE_FLAT, v), inR = Math.hypot(v, up / CAVE_FLAT)
-  const toIn = inR - (caveRadius(inA, zz, false, CAVE.R, CAVE.L) - PAD), toOut = caveRadius(a, zz, true, CAVE.R, CAVE.L) + PAD - r
+  const a = Math.atan2(up, V), r = Math.hypot(V, up), zz = Math.max(-CAVE.L / 2, Math.min(CAVE.L / 2, Wz)), pad = PAD / Math.min(k.sx, k.sy)
+  const inA = Math.atan2(up / CAVE_FLAT, V), inR = Math.hypot(V, up / CAVE_FLAT)
+  const toIn = (inR - (caveRadius(inA, zz, false, CAVE.R, CAVE.L) - pad)) * k.sx, toOut = (caveRadius(a, zz, true, CAVE.R, CAVE.L) + pad - r) * k.sx
   if (toIn <= 0 || toOut <= 0) return null
-  const side = Math.sign(v) || 1, flat = Math.max(0.05, Math.abs(Math.cos(a)))
+  const side = Math.sign(V) || 1, flat = Math.max(0.05, Math.abs(Math.cos(a)))
   const ways = [{ nx: 0, nz: Math.sign(w) || 1, d: past }]
   if (Math.sin(a) < 0.85) ways.push({ nx: -side, nz: 0, d: toIn / flat }, { nx: side, nz: 0, d: toOut / flat })
   const best = ways.reduce((m, q) => (q.d < m.d ? q : m))

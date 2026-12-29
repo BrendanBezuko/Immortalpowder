@@ -150,6 +150,32 @@ export class Powder {
     }
   }
 
+  // Planing across water: a sheet of it thrown up and out from each side of the board, like behind a jet ski, and a
+  // rooster tail off the back. More of it the faster you go.
+  wake(p, dt) {
+    const speed = Math.hypot(p.vx, p.vz)
+    if (speed < 1) return
+    const dx = p.vx / speed, dz = p.vz / speed, rx = -dz, rz = dx, WATER = [0.93, 0.97, 1]
+    const n = this.count('wake', 320 + speed * 30, dt)
+    for (let i = 0; i < n; i++) {
+      // two sheets, thrown up and out from under the board and carried along with it, and a rooster tail behind
+      const tail = Math.random() < 0.18, side = Math.random() < 0.5 ? -1 : 1, out = tail ? (Math.random() - 0.5) * 1.2 : side * (2.2 + Math.random() * 3.6)
+      const along = tail ? -0.8 - Math.random() * 0.6 : -0.6 + Math.random() * 1.6, keep = tail ? 0.55 : 0.8 + Math.random() * 0.14
+      this.emit(
+        p.x + rx * (tail ? 0 : side * 0.22) + dx * along, p.y + 0.08, p.z + rz * (tail ? 0 : side * 0.22) + dz * along,
+        dx * speed * keep + rx * out, (tail ? 5 : 2.4) + Math.random() * (2.6 + speed * 0.14), dz * speed * keep + rz * out,
+        { life: 0.55 + Math.random() * 0.6, s0: 0.09 + Math.random() * 0.07, s1: 0.22 + Math.random() * 0.4, alpha: 0.95, drag: 0.25, grav: 11, shade: WATER, hard: Math.random() < 0.8 ? 1 : 0 })
+    }
+  }
+  // going in: a column of water
+  splash(x, y, z, strength = 1) {
+    for (let i = 0; i < 110; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * 4.2 * strength
+      this.emit(x + Math.cos(a) * 0.3, y + 0.1, z + Math.sin(a) * 0.3, Math.cos(a) * r, 3 + Math.random() * 7.5 * strength, Math.sin(a) * r,
+        { life: 0.8 + Math.random() * 0.8, s0: 0.25, s1: 1.4 + Math.random() * 1.6, alpha: 0.65, drag: 0.8, grav: 11, shade: [0.78, 0.9, 1], hard: Math.random() < 0.3 ? 1 : 0 })
+    }
+  }
+
   burst(x, y, z, strength = 1) {
     const n = Math.round(35 + 45 * Math.min(2, strength))
     for (let i = 0; i < n; i++) {

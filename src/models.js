@@ -472,38 +472,75 @@ export function makeJuhyoGeometry() {
 }
 
 // Frozen waterfall, in a unit box (x -0.5..0.5 wide, y 0 at the lip down to -1 at the pool, z 0 back wall to +z
-// outward): a curtain of fused icicle columns, thick at the top and at the cone where they meet the ground.
-export function makeIcefallGeometry() {
-  const parts = []
-  const c = new THREE.Color()
-  const N = 22
-  for (let i = 0; i < N; i++) {
-    const u = (i + hash(i, 3) * 0.8) / N - 0.5
-    const full = hash(i, 5) > 0.3 // some columns reach the ground, some hang free
-    const len = full ? 1 : 0.35 + hash(i, 6) * 0.45
-    const r = 0.028 + hash(i, 7) * 0.04
-    const col = new THREE.CylinderGeometry(r * 1.6, full ? r * 1.9 : r * 0.12, len, 7, 6)
-    const p = col.attributes.position
-    for (let v = 0; v < p.count; v++) { // waists and bulges, like ice that froze in pulses
-      const y = p.getY(v)
-      const k = 1 + 0.3 * Math.sin(y * 19 + i) + 0.18 * Math.sin(y * 43 + i * 2.1)
-      p.setX(v, p.getX(v) * k)
-      p.setZ(v, p.getZ(v) * k * 4) // z is squashed by the instance scale, so pre-stretch it
-    }
-    col.translate(u, -len / 2, 0.06 + hash(i, 8) * 0.22)
-    col.computeVertexNormals()
-    parts.push(paint(col, (cc, x, y) => {
-      const deep = 0.5 + 0.5 * Math.sin(y * 9 + i * 1.7)
-      cc.setRGB(0.32, 0.56, 0.72).lerp(c.setRGB(0.8, 0.9, 0.97), 0.25 + 0.55 * deep * hash(i, 9))
-    }))
+// outward; it is drawn about 17 m wide, 10 m high and 2.2 m deep). Built the way they really freeze, in no order at
+// all: a sheet of ice over the rock that bulges out in tiers and wanders from side to side, cauliflower lumps where the
+// spray froze, curtains of icicles of every length under each tier, a few that grew down into pillars, a cone and broken
+// blocks at the foot. Rime white on top and on the bulges, blue in the hollows. kind 0: a broad curtain. 1: a narrow
+// one of pillars. 2: two flows side by side with bare rock between.
+export function makeIcefallGeometry(kind = 0) {
+  const parts = [], c = new THREE.Color(), WM = 17, HM = 10, DM = 2.2, S = kind * 37
+  const rnd = (i, n) => hash(i + S, n)
+  const WHITE = [0.94, 0.98, 1], BLUE = [0.46, 0.72, 0.9], DEEP = [0.22, 0.5, 0.74]
+  const tone = (cc, k, rime) => cc.setRGB(...DEEP).lerp(c.setRGB(...BLUE), Math.min(1, k * 2)).lerp(c.setRGB(...WHITE), Math.min(1, Math.max(0, k * 2 - 0.7) * 0.8 + rime * 0.6))
+  const tiers = [0.0, -0.22 - rnd(1, 2) * 0.12, -0.5 - rnd(2, 2) * 0.14, -0.8] // where the ice steps out, top first
+  // the middle of the flow at each height, and half its width
+  const flows = kind === 2 ? [[-0.24, 0.2], [0.25, 0.17]] : [[0, kind === 1 ? 0.24 : 0.44]]
+  const mid = (f, y) => f[0] + 0.07 * Math.sin(y * 7 + S) + 0.04 * Math.sin(y * 17 + S * 2)
+  const half = (f, y) => f[1] * (0.62 + 0.38 * Math.sin(-y * 2.6 + 0.4) + 0.14 * Math.sin(y * 13 + S))
+  // metres the ice stands out from the rock at (u across the flow -1..1, y)
+  const out = (u, y) => {
+    let o = 0.25 + 0.3 * (1 - u * u)
+    for (const t of tiers) if (y < t) o += 0.42 * Math.exp((y - t) * 9) + 0.16 // each tier bulges and then hangs back
+    return o + 0.16 * Math.sin(u * 9 + y * 23 + S) + 0.1 * Math.sin(u * 21 - y * 31)
   }
-  const cap = new THREE.SphereGeometry(0.5, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2) // snow bulge over the lip
-  cap.scale(1.06, 0.07, 0.5)
-  parts.push(paint(cap, (cc) => cc.copy(SNOW)))
-  const cone = new THREE.SphereGeometry(0.5, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2) // ice cone at the foot
-  cone.scale(0.9, 0.16, 0.9)
-  cone.translate(0, -1, 0.3)
-  parts.push(paint(cone, (cc, x, y) => cc.setRGB(0.5, 0.7, 0.84).lerp(SNOW, smoothstep(-0.98, -0.9, y))))
+  flows.forEach((f, n) => {
+    const sheet = new THREE.PlaneGeometry(1, 1, 22, 26), p = sheet.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i) * 2, y = p.getY(i) - 0.5
+      p.setXYZ(i, mid(f, y) + u * half(f, y), y, (out(u, y) * (1 - 0.75 * Math.pow(Math.abs(u), 4))) / DM)
+    }
+    sheet.computeVertexNormals()
+    parts.push(paint(sheet, (cc, x, y, z) => tone(cc, 0.25 + z * DM * 0.42 + 0.2 * Math.sin(x * 60 + y * 9), smoothstep(-0.08, 0, y))))
+    // lumps of spray ice, most of them low down
+    for (let k = 0; k < (kind === 1 ? 9 : 14); k++) {
+      const y = -Math.pow(rnd(k + n * 50, 11), 0.6) * 0.98, u = (rnd(k + n * 50, 12) - 0.5) * 1.7, r = 0.35 + rnd(k + n * 50, 13) * 0.75 + (y < -0.8 ? 0.5 : 0)
+      const b = new THREE.IcosahedronGeometry(1, 2), q = b.attributes.position
+      for (let v = 0; v < q.count; v++) { // knobbly, drawn down into drips: nothing like a ball
+        const bx = q.getX(v), by2 = q.getY(v), bz = q.getZ(v), w = 1 + 0.22 * Math.sin(bx * 5 + k) * Math.cos(bz * 6 + k * 2) + 0.16 * Math.sin(by2 * 9 + bx * 7)
+        q.setXYZ(v, bx * w, by2 * w * (by2 < 0 ? 1.7 : 0.8), bz * w)
+      }
+      b.scale(r / WM * 1.5, (r * (0.7 + 0.6 * rnd(k, 14))) / HM, (r * 0.45) / DM)
+      b.translate(mid(f, y) + u * half(f, y), y, (out(u, y) - 0.05) / DM)
+      b.computeVertexNormals()
+      parts.push(paint(b, (cc, bx, by) => tone(cc, 0.55 + 0.4 * rnd(k, 15) + (by - y) * 4, 0.3)))
+    }
+    // icicles: under the lip and under every tier, of every length; a few have grown down into pillars
+    for (let k = 0; k < (kind === 1 ? 90 : 150); k++) {
+      const t = tiers[Math.floor(rnd(k + n * 90, 21) * tiers.length)], u = Math.max(-0.97, Math.min(0.97, (rnd(Math.floor(k / 5) + n * 90, 22) - 0.5) * 1.9 + (rnd(k, 20) - 0.5) * 0.3)), y = t - 0.012 - rnd(k, 27) * 0.03
+      const pillar = rnd(k + n * 90, 23) < (kind === 1 ? 0.2 : 0.08), reach = pillar ? Math.min(1 + y, 0.3 + rnd(k, 24) * 0.5) * HM : Math.min((1 + y) * HM, 0.5 + Math.pow(rnd(k + n * 90, 24), 1.8) * 4.2)
+      const r = pillar ? 0.25 + rnd(k, 25) * 0.35 : 0.09 + rnd(k + n * 90, 25) * 0.13 + reach * 0.035
+      const ic = pillar ? new THREE.CylinderGeometry(r * 1.2, r * 1.5, reach, 7, 5) : new THREE.ConeGeometry(r, reach, 5, 3)
+      const q = ic.attributes.position
+      for (let v = 0; v < q.count; v++) { // waists and bulges, like ice that froze in pulses; and none hangs quite plumb
+        const yy = q.getY(v), w = 1 + (pillar ? 0.3 : 0.16) * Math.sin(yy * 5 + k) + 0.1 * Math.sin(yy * 13 + k * 2)
+        q.setXYZ(v, q.getX(v) * w + yy * (rnd(k, 28) - 0.5) * 0.06, yy, q.getZ(v) * w)
+      }
+      if (!pillar) ic.rotateX(Math.PI)
+      ic.scale(1 / WM, 1 / HM, 1 / DM)
+      ic.translate(mid(f, y) + u * half(f, y), y - reach / HM / 2, (out(u, y + 0.02) + 0.05 + rnd(k, 26) * 0.2) / DM)
+      ic.computeVertexNormals()
+      const clear = rnd(k + n * 90, 29)
+      parts.push(paint(ic, (cc, bx, by) => tone(cc, 0.35 + 0.6 * clear + (pillar ? 0.15 * Math.sin(by * 40) : 0), 0.15)))
+    }
+  })
+  // blocks that have broken off and lie about below
+  for (let k = 0; k < 9; k++) {
+    const r = 0.25 + rnd(k, 31) * 0.5, b = new THREE.DodecahedronGeometry(1, 0)
+    b.scale(r / WM, r / HM * 0.8, r / DM)
+    b.rotateY(rnd(k, 32) * 6)
+    b.translate((rnd(k, 33) - 0.5) * 0.9, -1.0 + r / HM * 0.3, 0.5 + rnd(k, 34) * 1.2)
+    parts.push(paint(b, (cc) => tone(cc, 0.5 + rnd(k, 35) * 0.5, 0.2)))
+  }
   return merge(parts)
 }
 

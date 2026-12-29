@@ -14,7 +14,7 @@ import { parksOf, schoolPark, SCHOOL } from './park.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
-import { featurePropsInRect, icefallSize, CAVE, fromFeature, turnOf } from './features.js'
+import { featurePropsInRect, icefallSize, icefallLook, caveSize, CAVE, fromFeature, turnOf, lakeRadius } from './features.js'
 
 const CHUNK = 40
 const SEGS = 32
@@ -232,7 +232,9 @@ export class World {
       this.group.add(m)
       return m
     }
-    this.icefalls = prop(makeIcefallGeometry(), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, emissive: 0x16303f, emissiveIntensity: 0.35 }))) // ice lets a little light through
+    this.icefalls = [0, 1, 2].map((kind) => prop(makeIcefallGeometry(kind), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, emissive: 0x16303f, emissiveIntensity: 0.35 })))) // ice lets a little light through
+    this.ponds = prop(new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b4a60, roughness: 0.05, metalness: 0.55, transparent: true, opacity: 0.9 }))
+    this.ponds.receiveShadow = true
     this.caves = prop(makeCaveGeometry(CAVE.R, CAVE.L), melts(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide })))
     this.mat = snowMaterial(this.shared)
     this.tmp = new THREE.Object3D()
@@ -315,7 +317,7 @@ export class World {
     const rock = new THREE.Color(0x4f4f52)
     const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
     const pines = new THREE.Color(0x3b4a40), river = new THREE.Color(0x2b4c58)
-    const lakeIce = new THREE.Color(0x3f7fa8)
+    const lakeIce = new THREE.Color(0x3f7fa8), fallIce = new THREE.Color(0x9cc4da)
     const gravel = new THREE.Color(0x4a4a44), moss = new THREE.Color(0x2c3d14)
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
@@ -342,7 +344,7 @@ export class World {
         if (sf.hard > 0.62) c.lerp(ice, Math.min(1, (sf.hard - 0.6) / 0.3) * 0.6)
         if (sf.crust > 0.15) c.lerp(crustC, Math.min(1, sf.crust) * 0.45)
         if (sf.wet > 0.5) c.lerp(slush, 0.4)
-        if (sf.water) c.lerp(lakeIce, 0.78 + 0.2 * Math.sin(x * 0.9 + z * 0.4) * Math.cos(z * 1.1)) // water ice: dark, clear, wind-swept
+        if (sf.water) c.lerp(sf.fall ? fallIce : lakeIce, 0.78 + 0.2 * Math.sin(x * 0.9 + z * 0.4) * Math.cos(z * 1.1)) // water ice: dark, clear, wind-swept
         if (sf.depth < 0.34) c.lerp(cfg.dem && y > treeLine(cfg) ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
         if (cfg.dem) {
           const low = Math.min(1, Math.max(0, (treeLine(cfg) - 500 - y) / 600))
@@ -359,7 +361,7 @@ export class World {
         if (!far) {
           // by the water: wet stones in its bed and along its edge, and moss on the banks that stand over it
           const r = riverAt(x, z, cfg)
-          if (sf.river) { c.copy(gravel); surf[(i / 3) * 4 + 3] = -0.95 }
+          if (sf.river || sf.pond) { c.copy(gravel); surf[(i / 3) * 4 + 3] = -0.95 }
           else if (r && r.d < r.w + 9) c.lerp(moss, 0.85 * Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26))) * Math.min(1, (r.w + 9 - r.d) / 5) * (0.55 + 0.45 * Math.sin(x * 1.7) * Math.cos(z * 1.3)))
         }
         if (far) {
@@ -492,10 +494,22 @@ export class World {
       m.count = nr[i]
       m.instanceMatrix.needsUpdate = true
     })
-    let nIce = 0, nCave = 0
+    let nCave = 0
+    const nIce = [0, 0, 0], tint = new THREE.Color()
+    let nPond = 0
     for (const f of featurePropsInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg)) {
       o.rotation.set(0, 0, 0)
-      if (f.type === 'icefall' && nIce < 24) {
+      if (f.type === 'lake') { // open water: dark, still and shining
+        if (nPond >= 24) continue
+        const R = lakeRadius(f, this.cfg) + 6.5
+        o.position.set(f.cx, heightAt(f.cx, f.cz, this.cfg) + 0.08, f.cz)
+        o.scale.set(R, 1, R)
+        o.updateMatrix()
+        this.ponds.setMatrixAt(nPond++, o.matrix)
+        continue
+      }
+      const look = f.type === 'icefall' ? icefallLook(f) : null
+      if (look && nIce[look.kind] < 24) {
         const { D, W } = icefallSize(f)
         const a = fromFeature(f, 0, 1.6), b = fromFeature(f, 0, -3), at = fromFeature(f, 0, -0.2)
         const top = heightAt(a.x, a.z, this.cfg), foot = heightAt(b.x, b.z, this.cfg)
@@ -504,20 +518,26 @@ export class World {
         o.scale.set(W * 1.7, Math.max(2, top - foot + 0.4), 2.2)
         void D
         o.updateMatrix()
-        this.icefalls.setMatrixAt(nIce++, o.matrix)
+        this.icefalls[look.kind].setColorAt(nIce[look.kind], tint.setRGB(...look.tint))
+        this.icefalls[look.kind].setMatrixAt(nIce[look.kind]++, o.matrix)
       } else if (f.type === 'cave' && nCave < 24) {
         // leaned along the slope it stands on: upright walls, a floor and ceiling that follow the gully
         const base = caveBase(f, this.cfg)
         o.position.set(f.cx, base.y, f.cz)
         o.rotation.y = turnOf(f)
-        o.scale.setScalar(1)
+        const k = caveSize(f)
+        o.scale.set(k.sx, k.sy, k.sz)
         o.updateMatrix()
-        o.matrix.elements[9] = base.grade // leaned along its own length, whichever way that lies
+        o.matrix.elements[9] = base.grade * k.sz // leaned along its own length, whichever way that lies
+        this.caves.setColorAt(nCave, tint.setRGB(1, 1, 1).lerp(new THREE.Color(0.6, 0.85, 1.25), k.ice * 0.8)) // some are nearly all ice
         this.caves.setMatrixAt(nCave++, o.matrix)
       }
     }
-    this.icefalls.count = nIce
+    this.icefalls.forEach((m, i) => { m.count = nIce[i]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true })
     this.caves.count = nCave
-    this.icefalls.instanceMatrix.needsUpdate = this.caves.instanceMatrix.needsUpdate = true
+    this.ponds.count = nPond
+    this.ponds.instanceMatrix.needsUpdate = true
+    this.caves.instanceMatrix.needsUpdate = true
+    if (this.caves.instanceColor) this.caves.instanceColor.needsUpdate = true
   }
 }

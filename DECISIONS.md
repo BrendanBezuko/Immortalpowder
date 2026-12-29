@@ -228,3 +228,19 @@ device, so it plays offline but never serves an old version while online.
 **Decision:** `icefall` and `cave` join the features placed on real elevation, turned to the fall line
 (`fromFeature`, `turnOf`); models, collisions and the icy surface all use the feature's own frame.
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Open water: skim or swim
+**Decision:** Half the lakes are open water (`lakeOpen`), drawn as a still dark disc over the level basin. Deep water
+(open lakes, and rivers wider than 3.2 m) is `surface.deep`: holding the tail press above 6 m/s planes across it
+(`p.skim`, only a slow water drag, 0.3 s of grace on the way in); otherwise the rider is in (`p.swim`): stopped, view
+iced over by `p.cold` (`#frost`), W swims at 1.5 m/s, the bank puts you on foot. Crew riders are not affected.
+Lakes stay a generated-mountain feature: real elevation has no level basins to put them in.
+**Alternatives:** Water as a plain crash (less to do, no way out but a reset); a deepened lake bed with a separate
+water level (truer, but every height query would need to know about it).
+**Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Pillow country and boulder gardens
+**Decision:** Besides the one-cell fields, `pillowCountry` lays pillows over whole hillsides from a low-frequency mask
+on a 24 m grid (15 m pillows, to about 7 m high), kept off runs, parks, rivers and shaped features. Boulder gardens
+come from a second mask in `dropRock`, strongest round the tree line and below; both follow the Features setting.
+**Decided by:** Owner request ("not big enough", "very dense"), approach by Claude.
