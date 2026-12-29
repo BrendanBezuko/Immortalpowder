@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { ResScaler } from './quality.js'
+import { MotionBlur, Grade } from './lens.js'
 
 // The frame is rendered in HDR, the brightest parts (sun, glitter, sunlit snow) bleed a soft glare like they do
-// through goggles or a lens, and only then is it tone mapped for the screen. "low" and "mobile" quality skip all
+// through goggles or a lens, and only then is it tone mapped for the screen
+// and graded. What rushes past you is blurred first (lens.js). "low" and "mobile" quality skip all
 // of this and render straight to the canvas; "mobile" also drops its resolution when frames are slow.
 export class Post {
   constructor(renderer, scene, camera) {
@@ -14,6 +15,8 @@ export class Post {
     this.scene = scene
     this.camera = camera
     this.composer = null
+    this.blur = new MotionBlur(camera)
+    this.grade = new Grade()
     this.quality = 'high'
     this.scaler = new ResScaler()
   }
@@ -24,12 +27,13 @@ export class Post {
 
   build(w, h) {
     const r = this.renderer
-    const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 })
+    const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) })
     this.composer = new EffectComposer(r, target)
     this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.composer.addPass(this.blur)
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.6, 1.6)
     this.composer.addPass(this.bloom)
-    this.composer.addPass(new OutputPass())
+    this.composer.addPass(this.grade)
   }
 
   setQuality(q) {
@@ -54,10 +58,16 @@ export class Post {
     this.renderer.setPixelRatio(this.scaler.scale)
   }
 
-  // glare: 0 at night or in a storm, 1 in full sun
-  render(glare = 1) {
+  // glare: 0 at night or in a storm, 1 in full sun. lens: { dt, blur 0..1, grade (grade.js) }
+  render(glare = 1, lens = null) {
     if (this.direct || !this.composer) return void this.renderer.render(this.scene, this.camera)
     this.bloom.strength = 0.08 + 0.14 * glare
+    if (lens) {
+      this.blur.amount = lens.blur
+      this.blur.enabled = lens.blur > 0
+      this.blur.step(lens.dt)
+      this.grade.set(lens.grade)
+    }
     this.composer.render()
   }
 }

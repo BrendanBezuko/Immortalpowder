@@ -1,4 +1,5 @@
 import { STATION_OPTIONS } from './music.js'
+import { LOOK_OPTIONS } from './grade.js'
 // All tweakable game settings live here. The settings panel (press O) is generated from SCHEMA.
 export const DEFAULTS = {
   seed: 7,
@@ -39,6 +40,9 @@ export const DEFAULTS = {
   music: 'rock',
   musicVolume: 0.4,
   quality: 'high',
+  look: 'cinema',
+  motionBlur: 0.5,
+  clouds: 1,
   viewDist: 1,
   touch: 'auto',
   minimap: 1,
@@ -89,6 +93,9 @@ export const SCHEMA = [
   { key: 'weatherPace', label: 'Weather change speed', type: 'range', min: 0.25, max: 4, step: 0.25 },
   { group: 'View & sound' },
   { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['low', 'Low (faster)'], ['mobile', 'Phone (low resolution)']], restart: true },
+  { key: 'look', label: 'Colour look (high graphics)', type: 'select', options: LOOK_OPTIONS },
+  { key: 'motionBlur', label: 'Motion blur (0 off, high graphics)', type: 'range', min: 0, max: 1, step: 0.05 },
+  { key: 'clouds', label: 'Deep clouds (0 = flat, high graphics)', type: 'range', min: 0, max: 1, step: 1 },
   { key: 'viewDist', label: 'View distance x (0 = short, not on phones)', type: 'range', min: 0, max: 1.5, step: 0.25, restart: true },
   { key: 'touch', label: 'Touch controls', type: 'select', options: [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']] },
   { key: 'showKeys', label: 'Show controls on screen (H)', type: 'range', min: 0, max: 1, step: 1 },

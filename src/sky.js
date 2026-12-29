@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { air, skyAir, AIR_GLSL, SKY_AIR_GLSL } from './air.js'
+import { CLOUD_MAP_GLSL } from './clouds.js'
 
 // Sky dome: scattered sunlight (air.js), sun disc, moon, and two cloud layers that are lit from
 // the sun's side (bright rims, darker cores). Stars are points. Everything follows the camera.
@@ -7,7 +8,8 @@ const FRAG = /* glsl */ `
   uniform vec3 top; uniform vec3 hor; uniform float cover; uniform float uTime; uniform vec2 uWind;
   uniform vec3 cloudLight; uniform vec3 cloudDark; uniform vec3 uSunDir; uniform vec3 uSunCol;
   uniform float uSunAmt; uniform float uMoonAmt; uniform float uAurora; uniform float uFlash; uniform vec4 uBolt; uniform float uFork; uniform float uDust; uniform float uDark;
-  varying vec3 vP;${AIR_GLSL}${SKY_AIR_GLSL}
+  varying vec3 vP;${AIR_GLSL}${SKY_AIR_GLSL}${CLOUD_MAP_GLSL}
+  uniform sampler2D uCloudA; uniform sampler2D uCloudB; uniform float uCloudMix; uniform float uVol;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }
@@ -50,22 +52,28 @@ const FRAG = /* glsl */ `
     }
     if (uAurora > 0.01) col += (aurora(d, 0.3) + aurora(d, 1.7) * 0.7) * uAurora * 0.6;
 
-    // clouds: a slow main deck plus finer detail moving a little faster
+    float n = 0.5, c = 0.0, cAmt = 0.0; vec3 cc = vec3(0.0);
+    if (uVol > 0.5) { // the deep ones (clouds.js)
+      vec4 v = mix(texture2D(uCloudA, cloudAt(d)), texture2D(uCloudB, cloudAt(d)), uCloudMix);
+      cAmt = v.a; cc = v.rgb / max(v.a, 0.001);
+    } else {
+    // flat ones: a slow main deck plus finer detail moving a little faster
     vec2 uv = d.xz / (h + 0.2) * 1.25 + uWind * uTime * 0.012;
-    float n = fbm(uv) * 0.74 + fbm(uv * 2.9 + uWind * uTime * 0.02 + 31.0) * 0.26;
+    n = fbm(uv) * 0.74 + fbm(uv * 2.9 + uWind * uTime * 0.02 + 31.0) * 0.26;
     float thr = 1.0 - cover * 0.97;
-    float c = smoothstep(thr - 0.03, thr + 0.3, n) * smoothstep(-0.01, 0.13, d.y);
+    c = smoothstep(thr - 0.03, thr + 0.3, n) * smoothstep(-0.01, 0.13, d.y);
     // how much cloud sits between this point and the sun: thin toward the sun = bright rim
     float toward = fbm(uv + normalize(uSunDir.xz + vec2(0.0001)) * 0.22) * 0.74 + 0.13;
     float lit = clamp(0.55 + (n - toward) * 3.2, 0.0, 1.0);
-    vec3 cc = mix(cloudDark, cloudLight, lit * (1.0 - 0.45 * smoothstep(thr + 0.15, thr + 0.6, n)));
+    cc = mix(cloudDark, cloudLight, lit * (1.0 - 0.45 * smoothstep(thr + 0.15, thr + 0.6, n)));
     // a storm's cloud hangs: bruised dark bellies with ragged paler seams between them
     if (uDark > 0.01) {
       float belly = fbm(uv * 0.55 + 9.0) * 0.72 + noise(uv * 2.6 - uWind * uTime * 0.03) * 0.28;
       cc = mix(cc, cc * mix(vec3(0.1, 0.12, 0.145), vec3(0.62, 0.66, 0.68), smoothstep(0.34, 0.7, belly)), uDark);
     }
     cc += uSunCol * (1.0 - uDark) * pow(mu, 8.0) * 0.5 * (1.0 - c * 0.8); // silver lining near the sun
-    float cAmt = c * (0.4 + 0.6 * cover);
+    cAmt = c * (0.4 + 0.6 * cover);
+    }
 
     float sunDisc = smoothstep(0.99972, 0.99988, mu) * uSunAmt;
     float moonDisc = smoothstep(0.99955, 0.99975, mu) * uMoonAmt;
@@ -92,7 +100,7 @@ const FRAG = /* glsl */ `
   }`
 
 export class Sky {
-  constructor(scene) {
+  constructor(scene, clouds) {
     this.top = new THREE.Color()
     this.hor = new THREE.Color()
     this.dome = new THREE.Mesh(
@@ -100,7 +108,7 @@ export class Sky {
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
         uniforms: {
-          ...air, ...skyAir,
+          ...air, ...skyAir, ...clouds.out,
           top: { value: this.top }, hor: { value: this.hor },
           cover: { value: 0.1 }, uTime: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0) },
           cloudLight: { value: new THREE.Color(1, 1, 1) }, cloudDark: { value: new THREE.Color(0.6, 0.65, 0.72) },

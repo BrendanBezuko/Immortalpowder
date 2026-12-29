@@ -341,3 +341,15 @@ on level water. Streams get standing waves in the shading only: their mesh has a
 **Alternatives:** three's Sky example (does not reach the fog or the ranges); ray marching per pixel (dear on a retina screen);
 FFT ocean (made for open sea, far more than a 30 m lake needs).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Deep clouds, motion blur and colour grading (high graphics only)
+**Decision:** Clouds are ray marched into a 1280 px round map of the whole sky, 1/64 of it a frame, and the dome fades between
+finished maps (`clouds.js`). The cost is fixed and nothing smears when the rider spins. Their noise is made at the start (0.2 s,
+`cloudnoise.js`). Motion blur (`lens.js`) works out from depth how each point moved with the camera; the board is told apart by the
+front sliver of depth it is drawn in. Tone mapping and grading share one pass; `grade.js` picks the grade from the hour and weather.
+Measured at 1920 x 831 with all of it on: median 13.3 ms, 95% under 14.4 ms, on a 75 Hz screen, the same as with it off.
+Known limits: only the camera's own motion blurs, not other riders'; cloud shadows on the snow do not match the clouds above;
+mountains always stand in front of the clouds. "Above the clouds" weather keeps its own layered sheets.
+**Alternatives:** Marching clouds per screen pixel with reprojection (ghosts in fast spins); grading by lookup texture (harder to
+change with the weather); three's afterimage pass (leaves trails, and smears the board).
+**Decided by:** Owner request, approach by Claude.

@@ -42,6 +42,8 @@ import { readPad, rumble } from './gamepad.js'
 import { setupMap } from './map.js'
 import { Tracks } from './tracks.js'
 import { Post } from './post.js'
+import { Clouds } from './clouds.js'
+import { gradeFor } from './grade.js'
 import { qualityOf } from './quality.js'
 import { Touch, mergePads } from './touch.js'
 import { windLabel } from './wind.js'
@@ -171,7 +173,7 @@ const snowfall = new Snowfall(scene)
 const cloudSea = new CloudSea(scene)
 const stormFront = new Front(scene)
 let buffet = 0, around = { cave: 0, trees: 0, wait: 0 }, strode = 0 // how the wind shoves you; what stands round you; metres walked since a step
-const skyDome = new Sky(scene)
+const clouds = new Clouds(), skyDome = new Sky(scene, clouds)
 const sound = new Sound()
 const tracks = new Tracks(scene)
 let lookBack = 0
@@ -1253,6 +1255,9 @@ function frame(now) {
   skyDome.update(camera.position, skyW, light, airNow, { cloud: wx.cloud, bright, wind: wx.wind, time: wxTime, windDir, aurora: wx.aurora, dust: wx.dust, flash: strike, bolt: storm.bolt, dark: wx.dark })
   stormFront.update(wx.front, wx.wall, camera.position, { x: Math.cos(windDir), z: Math.sin(windDir) }, wxTime, scene.fog.color, strike)
 
+  clouds.update(renderer, cfg.clouds > 0 && !post.direct, skyDome, camera.position)
+  const lens = { dt, blur: calmEyes.matches ? 0 : cfg.motionBlur, grade: gradeFor(cfg.look, sunDir(hour)[1], wx) }
+
   if (state === 'menu' || state === 'map') {
     el.look.hidden = true
     // slow cinematic orbit of the chosen mountain behind the menu
@@ -1261,7 +1266,7 @@ function frame(now) {
     camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z, cfg) + 2.5) // on a steep face the orbit would dip into the slope
     camera.lookAt(p.x, p.y + 1.3, p.z)
     rig.visible = hands.visible = hollow.visible = false
-    post.render(glare)
+    post.render(glare, lens)
     return
   }
 
@@ -1269,7 +1274,7 @@ function frame(now) {
     flyScout(dt)
     el.look.hidden = true
     rig.visible = hands.visible = hollow.visible = false
-    post.render(glare)
+    post.render(glare, lens)
     return
   }
 
@@ -1492,10 +1497,10 @@ function frame(now) {
     markSpot(spotUnder(mouse.x, mouse.y))
   } else pickMark.visible = false
   if (import.meta.env.DEV && window.__view) { const v = window.__view; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]) } // dev: look at a spot from anywhere
-  post.render(glare)
+  post.render(glare, lens)
 }
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, storm, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, crew, camera, world, mid, far, scene }
+if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, storm, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, crew, camera, world, mid, far, scene, post, renderer }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

@@ -2916,3 +2916,26 @@ describe('waves on a lake', () => {
   })
   it('are written into the shader as plain numbers', () => expect(WAVE_GLSL).not.toMatch(/NaN|undefined/))
 })
+
+import { makeCloudNoise } from '../src/cloudnoise.js'
+import { gradeFor, LOOKS, LOOK_OPTIONS } from '../src/grade.js'
+describe('clouds, colour and blur', () => {
+  it('cloud noise is spread evenly, so cover means the share of sky covered', () => {
+    const a = makeCloudNoise()
+    for (const c of [0, 1]) for (const cut of [0.2, 0.5, 0.8]) {
+      let n = 0
+      for (let i = c; i < a.length; i += 2) if (a[i] / 255 > cut) n++
+      expect(n / (a.length / 2)).toBeCloseTo(1 - cut, 1)
+    }
+  })
+  it('every look in the menu exists, and off changes nothing', () => {
+    expect(LOOK_OPTIONS.map((o) => o[0]).sort()).toEqual(Object.keys(LOOKS).sort())
+    const g = gradeFor('off', 0.06, { gray: 1, dark: 1 })
+    expect([g.sat, g.contrast, g.lift, g.vignette, ...g.shadow, ...g.high]).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+  })
+  it('warms a low sun and drains a storm', () => {
+    const calm = { gray: 0, dark: 0 }, noon = gradeFor('cinema', 0.9, calm), gold = gradeFor('cinema', 0.06, calm), storm = gradeFor('cinema', 0.9, { gray: 0.9, dark: 0.7 })
+    expect(gold.high[0] - gold.high[2]).toBeGreaterThan(noon.high[0] - noon.high[2])
+    expect(storm.sat).toBeLessThan(noon.sat)
+  })
+})
