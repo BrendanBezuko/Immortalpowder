@@ -1144,7 +1144,7 @@ function frame(now) {
   const pressed = p.press * (p.switch ? -1 : 1) // by the board's own nose and tail
   boardFlex.uPress.value = pressed
   // balance meter: only there when it matters
-  const showBal = state === 'playing' && cfg.balance > 0 && !p.walking && (p.grind || (p.grounded && (Math.abs(p.bal) > 0.15 || p.pressEnd !== 0)))
+  const showBal = state === 'playing' && cfg.balance > 0 && !p.walking && (p.grind || (p.grounded && (Math.abs(p.bal) > 0.15 || (p.pressEnd !== 0 && !p.pressLight))))
   el.bal.classList.toggle('show', showBal)
   el.bal.classList.toggle('danger', Math.abs(p.bal) > 0.65)
   el.balDot.style.left = 50 + Math.max(-1, Math.min(1, p.bal)) * 50 + '%'

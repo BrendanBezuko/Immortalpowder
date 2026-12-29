@@ -7,7 +7,7 @@ export function modeOf(p) {
   if (p.grind) return 'rail'
   if (!p.grounded) return 'air'
   if (p.charge > 0) return 'crouch'
-  if (p.pressEnd) return 'press'
+  if (p.pressEnd && !p.pressLean) return 'press'
   return 'ride'
 }
 export function keysFor(mode) {

@@ -1694,6 +1694,7 @@ describe('presses, butters and balance', () => {
     expect(W.p.press).toBeGreaterThan(0.9)
     expect(v(W.p)).toBeGreaterThan(v(N.p) + 0.5)
     expect(S.events.find((e) => e.type === 'butter').end).toBe('Tail')
+    expect([modeOf(W.p), modeOf(ride([[{ pressF: true }, 30]]).p)]).toEqual(['ride', 'press'])
     const tail = ride([[{ brake: true }, 60]]).p, brake = ride([[{ brake: true, left: true }, 60]]).p
     expect([tail.press < -0.9, Math.abs(tail.stop) < 0.01]).toEqual([true, true])
     expect([Math.abs(brake.stop) > 0.9, brake.press]).toEqual([true, 0])

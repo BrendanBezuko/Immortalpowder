@@ -241,6 +241,7 @@ export function stepPlayer(p, input, cfg, dt) {
     const pressing = (keyed || swing) && speed > (p.pressEnd ? 2.2 : 3) && p.crashT <= 0
     if (pressing) {
       p.pressLight = byLean > 0
+      p.pressLean = byLean !== 0 // on W or S, where A and D still carve and brake
       if (keyed && p.charge === 0 && Math.abs(lean) > 0.25) swing = lean
       if (p.charge > 0 || (swing * p.butter > 0 && Math.abs(p.butter) >= TAU * 1.1)) swing = 0
       p.butter += swing * 5.5 * dt
