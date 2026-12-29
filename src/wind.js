@@ -4,15 +4,14 @@
 // a rodeo:
 //   A / D       spin                     W / S         front flip / back flip
 //   A then W    cork                     W then A      rodeo        (D mirrors it, S does it backwards)
-// The longer it is held, the harder it is wound: a faster rotation and more turns. A / D count
-// whether they went down before jump or after, but out of a carve only once jump has been held a moment, so a quick tap is
-// just a pop. W / S that were already down (tucking, braking) go on doing what they did until pressed again, and so does
-// anything held through a landing with jump still down, as in a grab.
+// The longer it is held, the harder it is wound: a faster rotation, so more turns in the same air. It does not matter
+// whether a direction went down before jump or after, only that jump is held a moment, so a quick tap is just a pop.
+// What is held through a landing with jump still down, as in a grab, does not count until it is pressed again.
+// A carve into the take-off adds to it (see startThrow in physics.js), and in the air W / S speed it up or slow it down.
 const TAU = Math.PI * 2
 const FULL = 0.85 // seconds to wind right up
 const GRACE = 0.2 // fingers never all lift at once: what was wound stays this long after one comes off
-const CARRY = 0.15 // how long jump is held before a carve you were already in becomes a spin
-const KEYS = ['up', 'down', 'left', 'right']
+const CARRY = 0.15 // how long jump is held before a direction that was already down winds up
 
 export function trickOf(keys) {
   const v = keys.find((k) => k === 'up' || k === 'down'), s = keys.find((k) => k === 'left' || k === 'right')
@@ -23,6 +22,11 @@ export function trickOf(keys) {
 // Runs before the physics each step. Returns the input with the directions that are winding taken out of it, so a back
 // flip does not brake and a spin only leans you a little.
 export function stepWind(p, input, dt) {
+  const s = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
+  const now = { up: !!input.tuck, down: !!input.brake, left: s < -0.4, right: s > 0.4 }
+  // which went down first, crouched or not: a rodeo is a flip loaded before the spin
+  p.windOrder = (p.windOrder || []).filter((k) => now[k])
+  for (const k of ['left', 'right', 'up', 'down']) if (now[k] && !p.windOrder.includes(k)) p.windOrder.push(k)
   const crouched = input.jumpHeld && p.crashT <= 0 && !p.walking && !p.stall && (p.grounded || p.grind)
   if (!crouched) {
     // a wound trick waits for take-off, which reads and clears it
@@ -32,14 +36,13 @@ export function stepWind(p, input, dt) {
     p.windHeld = !!input.jumpHeld
     return input
   }
-  const s = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
-  const now = { up: !!input.tuck, down: !!input.brake, left: s < -0.4, right: s > 0.4 }
   if (!p.windOn) {
     p.windOn = true
     p.wind = null
-    const going = p.charge > 0, was = KEYS.filter((k) => now[k]) // going: a crouch that only skipped over a bump
-    p.windWait = going ? [] : was.filter((k) => p.windHeld || k === 'up' || k === 'down')
+    const going = p.charge > 0, was = [...p.windOrder] // going: a crouch that only skipped over a bump
+    p.windWait = going ? [] : p.windHeld ? was : []
     p.windKeys = going ? [] : was.filter((k) => !p.windWait.includes(k))
+    p.windNew = false
     p.windHold = p.windCarry = p.windKeys.length ? CARRY : 0
   }
   p.windGone = 0
@@ -51,11 +54,12 @@ export function stepWind(p, input, dt) {
   for (const k of ['left', 'right', 'up', 'down']) if (now[k] && !p.windKeys.includes(k) && !p.windWait.includes(k)) {
     p.windKeys.push(k)
     p.windHold = 0
+    if (k === 'up' || k === 'down') p.windNew = true
   }
   p.windHold -= dt
   if (p.windHold <= 0) {
     const t = trickOf(p.windKeys)
-    p.wind = t && { ...t, amt: Math.min(1, (p.wind?.amt || 0) + (dt + p.windCarry) / FULL) }
+    p.wind = t && { ...t, asked: p.windNew, amt: Math.min(1, (p.wind?.amt || 0) + (dt + p.windCarry) / FULL) }
     p.windCarry = 0 // that moment counted too
   }
   if (!p.windKeys.length) return input
@@ -63,19 +67,19 @@ export function stepWind(p, input, dt) {
   return { ...input, tuck: input.tuck && !w('up'), brake: input.brake && !w('down'), steer: w('left') || w('right') ? s * 0.25 : s }
 }
 
-// How many turns a wound trick is for, and how fast: { n, rate, max } or null when there is no air for even one.
-const LIMITS = { spin: [5.5, 11.5, 6], flip: [6, 9.5, 3], cork: [6, 9.5, 3], rodeo: [6, 9.5, 3] } // slowest and fastest rad/s, most turns (spins: half turns)
-export const turnsFor = (w) => 1 + Math.floor(Math.min(0.999, w.amt) * LIMITS[w.kind][2])
+// The rotation a wound trick leaves the snow with: { n, rate }, or null when there is no air for even one turn. The winding
+// sets how fast; it is then trimmed to the nearest whole number of turns the air has room for, so left alone it comes
+// round to land.
+const LIMITS = { spin: [3.6, 11.5], flip: [4.4, 9.5], cork: [4.4, 9.5], rodeo: [4.4, 9.5] } // slowest and fastest, rad/s
+export const unitOf = (kind) => (kind === 'spin' ? Math.PI : TAU)
 export function throwTurns(w, air) {
   const [lo, top] = LIMITS[w.kind], hi = w.kind === 'flip' && w.way > 0 ? 11.8 : top // forwards you can throw yourself into a tight tuck
-  const unit = w.kind === 'spin' ? Math.PI : TAU
-  const room = air * 0.84, max = lo + (hi - lo) * w.amt
-  const snap = w.kind === 'spin' ? lo + (14.6 - lo) * Math.min(1, w.amt * 1.4) : 0 // one quick 360 fits in a full ollie, with a little to spare for uneven snow
-  let n = turnsFor(w)
-  while (n > 1 && (n * unit) / room > (n === 2 ? Math.max(max, snap) : max)) n--
-  const rate = (n * unit) / room
-  if (room <= 0 || rate > Math.max(hi * 1.1, n === 2 ? snap : 0)) return null
-  return { n, rate: Math.max(4.2, rate), max: Math.max(max, rate) }
+  const unit = unitOf(w.kind), rate = lo + (hi - lo) * Math.min(1.25, w.amt)
+  if (air <= 0) return null
+  const cap = (n) => (n === 1 ? hi * 1.12 : w.kind === 'spin' && n === 2 ? 14.6 * Math.min(1, 0.25 + w.amt) : rate * 1.3)
+  let n = Math.max(1, Math.round((rate * air) / unit))
+  while (n > 1 && (n * unit) / air > cap(n)) n--
+  return (n * unit) / air > cap(n) ? null : { n, rate: (n * unit) / air }
 }
 
 // "Rodeo ●●○": what is being wound and how hard, for the screen. How far round it goes depends on the air you find.

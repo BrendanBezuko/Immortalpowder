@@ -5,7 +5,7 @@ import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
 import { rockReach } from './shapes.js'
 import { propHit } from './solids.js'
-import { stepWind, throwTurns } from './wind.js'
+import { stepWind, throwTurns, unitOf } from './wind.js'
 
 const TAU = Math.PI * 2
 export const wrapPi = (a) => a - TAU * Math.round(a / TAU)
@@ -56,7 +56,7 @@ function basePlayerState(cfg, at) {
     hang: 0, // the uphill edge holding you across the slope: -1 (hill on your left) .. 1 (on your right)
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
-    walking: false, walkT: 0, walkV: 0, // on foot, board under your arm
+    walking: false, walkT: 0, walkV: 0, setup: 0, grabLock: 0, leanWait: { up: true, down: true }, // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
     stop: 0, // hockey stop: -1 heel side (S+A) .. 1 toe side (S+D), how far the board is thrown across the line
     stall: null, wallT: 0, // hanging on a coping; seconds up on a wall ride
@@ -114,6 +114,11 @@ export function stepPlayer(p, input, cfg, dt) {
 
   const control = p.crashT > 0 ? 0.3 : 1
   const lean = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0) // before the crouch or a stop takes it over
+  // the carve you set up with: it stays in your shoulders a moment while you crouch for the take-off
+  if (p.grounded && !p.walking) {
+    const set = p.edge * Math.min(1, Math.hypot(p.vx, p.vz) / 9)
+    p.setup = input.jumpHeld ? (Math.abs(set) > Math.abs(p.setup || 0) ? set : (p.setup || 0) * Math.exp(-0.9 * dt)) : set
+  }
   if (p.human) input = stepWind(p, input, dt)
   let steer = (input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)) * control
   if (p.grounded && !p.walking && !p.stall && (input.pressF || input.pressB || input.brake)) steer *= 0.12 // it swings the board or picks the edge instead
@@ -314,7 +319,7 @@ export function stepPlayer(p, input, cfg, dt) {
       launch(p, events, false)
       p.flipHeld = true
       if (p.wind) startThrow(p, cfg) // off a lip still crouched: what you wound up goes with you
-      else if (p.human && p.spin) startThrow(p, cfg)
+      else if (p.human) startThrow(p, cfg)
     } else {
       p.gvy = (ground - p.y) / dt
       p.y = ground
@@ -334,25 +339,33 @@ export function stepPlayer(p, input, cfg, dt) {
         const pop = popSpeed(p.charge, cfg)
         p.vy += pop
         p.flipHeld = false
-        if (p.throw) p.wind = p.throw // already on its way round: there is more air for it now
-        startThrow(p, cfg, pop, events)
+        if (!p.throw) startThrow(p, cfg, pop, events)
         events.push({ type: 'launch', pop: true })
       }
       p.charge = 0
     }
     p.peak = Math.max(p.peak, p.y)
-    if (p.throw) stepThrow(p, input, cfg, dt)
+    if (p.throw) stepThrow(p, p.human && input.jumpHeld && !p.holdover && !p.grabLock ? { ...input, tuck: false, brake: false } : input, cfg, dt)
     else if (!p.human) p.spin += ((input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)) * 7 * dt
     // thrown by a bump while tucking or braking: that is not asking for a flip until you press again
     if (!input.tuck && !input.brake) p.flipHeld = false
     if (input.jumpPressed && p.grabTime > 0) p.grabSet = 1 - p.grabSet // let go and grab again: the second set of grabs
     if (!input.jumpHeld) p.holdover = false
     if (input.jumpHeld && !p.holdover) {
-      // grabbing: direction keys pick the grab instead of flipping
+      // hold jump, then a direction picks the grab, and it is locked in: from there W and S are free to work the
+      // rotation. Let go of jump to let go of the board. (A moment's grace lets two keys make a corner.)
+      if (p.grabName === null) p.grabLock = p.grabAim = p.grabHold = 0
       p.grabTime += dt
-      const gn = grabName(input.grabX, input.grabY, p.grabSet)
-      p.grabName = gn
-      p.grabTimes[gn] = (p.grabTimes[gn] || 0) + dt
+      p.grabHold += dt
+      if (!p.grabLock) {
+        p.grabName = grabName(input.grabX, input.grabY, p.grabSet)
+        if (input.grabX || input.grabY) p.grabAim += dt
+        if (p.grabAim > 0.09 || p.grabHold > 0.45) {
+          p.grabLock = 1
+          p.leanWait = { up: true, down: true } // the key that picked it does nothing more until it is pressed again
+        }
+      }
+      p.grabTimes[p.grabName] = (p.grabTimes[p.grabName] || 0) + dt
     } else {
       if (!p.human && !p.throw && !p.flipHeld) p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
       p.grabName = null
@@ -549,9 +562,7 @@ function fall(p, what, events) {
   events.push({ type: 'tree', what })
 }
 
-// The rotation you leave the snow with. How long it was wound up sets how fast it goes and how many turns it is for;
-// if the air is shorter than that, fewer. You open up on a turn that lands. Keep the same keys held, and it goes round
-// once more if there is still room.
+// Seconds until you meet the snow again, falling free from here.
 export function airLeft(p, cfg) {
   let y = p.y, vy = p.vy
   const s = 0.04
@@ -576,22 +587,29 @@ function lipKick(p, cfg) {
   const near = h(0.8), mid = h(2.3), far = h(8) // from just behind you: the lip itself may be under you already
   return Math.max(0, Math.min(1, ((near - mid) / 1.5 - (mid - far) / 5.7) / 0.3))
 }
-// pop: the part of the take-off that was your own legs. On those alone there is only time for a spin (a 360 from a full crouch) and a quick front
-// flip, tucked and wound right up; a back flip, cork or rodeo needs a jump or a drop.
+// Three things make the rotation you leave the snow with: how hard it was wound up in the crouch, the carve you rode into
+// the take-off (it adds to a spin the same way, and is a spin by itself on a proper jump), and a butter still going round.
+// Then it carries on until you land, as anything turning in the air does.
+// pop: the part of the take-off that was your own legs. On those alone there is only time for a spin (a 360 from a full
+// crouch) and a quick front flip, asked for and wound right up; a back flip, cork or rodeo needs a jump or a drop.
+const CARVED = 0.45 // how hard a carve has to be before it turns you by itself
 export function startThrow(p, cfg, pop = 0, events = null) {
-  const w = p.wind || (p.human && p.spin ? { kind: 'spin', dir: Math.sign(p.spin), way: 1, amt: 0 } : null) // a butter carries on round
+  const carve = p.human ? p.setup || 0 : 0
+  let w = p.wind || (p.human && p.spin ? { kind: 'spin', dir: Math.sign(p.spin), way: 1, amt: 0 } : null) // a butter carries on round
   p.wind = null
+  const air = airLeft(p, cfg)
+  if (!w && Math.abs(carve) > CARVED && air > 0.7 && realAir(p, pop, cfg)) w = { kind: 'spin', dir: Math.sign(carve), way: 1, amt: 0 }
   if (!w) return false
-  if (w.kind !== 'spin' && !realAir(p, pop, cfg) && (w.kind !== 'flip' || w.way < 0 || w.amt < 0.55)) {
-    if (p.human) events?.push({ type: 'nojump', what: w.kind !== 'flip' ? w.kind[0].toUpperCase() + w.kind.slice(1) : w.way < 0 ? 'Back flip' : '' })
-    return false
+  if (w.kind !== 'spin' && !realAir(p, pop, cfg) && (w.kind !== 'flip' || w.way < 0 || w.amt < 0.55 || !w.asked)) {
+    if (p.human && w.asked) events?.push({ type: 'nojump', what: w.kind !== 'flip' ? w.kind[0].toUpperCase() + w.kind.slice(1) : w.way < 0 ? 'Back flip' : '' })
+    if (w.kind === 'flip') return false
+    w = { ...w, kind: 'spin', way: 1 } // no room to go upside down, but you still turned your shoulders
   }
-  const off = w.kind === 'cork' || w.kind === 'rodeo', unit = w.kind === 'spin' ? Math.PI : TAU
-  const plan = throwTurns(w, airLeft(p, cfg))
+  if (w.kind !== 'flip') w = { ...w, amt: w.amt + 0.35 * Math.max(0, carve * w.dir) }
+  const off = w.kind === 'cork' || w.kind === 'rodeo', unit = unitOf(w.kind)
+  const plan = throwTurns(w, air)
   if (!plan) return false
-  const field = off ? 'cork' : w.kind, sign = off ? 1 : w.kind === 'spin' ? w.dir : w.way
-  const from = w.kind === 'spin' ? Math.abs(p.spin) * (Math.sign(p.spin) === sign ? 1 : -1) : 0
-  p.throw = { ...w, field, sign, unit, rate: plan.rate, max: plan.max, to: (Math.floor(from / unit + 0.05) + plan.n) * unit, held: true }
+  p.throw = { field: off ? 'cork' : w.kind, sign: off ? 1 : w.kind === 'spin' ? w.dir : w.way, unit, rate: plan.rate, lean: 1, trim: 1, left: air, look: 0 }
   if (off) {
     p.corkDir = w.dir
     p.corkWay = w.way
@@ -603,16 +621,28 @@ export function startCork(p, cfg) {
   p.wind = { kind: 'cork', dir: p.corkDir, way: 1, amt: 0.2 }
   return startThrow(p, cfg)
 }
+// The turn has momentum: nothing in the air stops it. Pulling in (W) speeds it up, opening out (S) slows it down, and that
+// is how you put it down where you want. Hands off, you spot the landing and ease it a little faster or slower so that it
+// comes round to one.
+const PULL_IN = 1.55, OPEN_OUT = 0.45
 function stepThrow(p, input, cfg, dt) {
   const t = p.throw
-  const s = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
-  const keys = (t.field === 'flip' || Math.sign(Math.abs(s) > 0.4 ? s : 0) === t.dir) && (t.kind === 'spin' || (t.way > 0 ? input.tuck : input.brake))
-  if (!keys || input.jumpHeld) t.held = false
-  const left = t.to - p[t.field] * t.sign
-  p[t.field] += t.sign * Math.min(left, t.rate * Math.min(1, 0.4 + left / 0.8) * dt) // opens up to spot the landing
-  if (left > 0.03) return
-  if (t.held && airLeft(p, cfg) > t.unit / t.max + 0.12) t.to += t.unit
-  else p[t.field] = t.sign * t.to
+  if (!input.tuck) p.leanWait.up = false
+  if (!input.brake) p.leanWait.down = false
+  const lean = p.human ? (input.tuck && !p.leanWait.up ? 1 : 0) - (input.brake && !p.leanWait.down ? 1 : 0) : 0
+  t.lean += ((lean > 0 ? PULL_IN : lean < 0 ? OPEN_OUT : 1) - t.lean) * Math.min(1, 9 * dt)
+  t.left -= dt
+  if ((t.look -= dt) <= 0) {
+    t.look = 0.06
+    t.left = airLeft(p, cfg)
+  }
+  let trim = 1
+  if (!lean && t.left > 0.04) {
+    const at = p[t.field] * t.sign, end = Math.round((at + t.rate * t.left) / t.unit) * t.unit
+    trim = Math.max(0.55, Math.min(1.5, (end - at) / (t.rate * t.left)))
+  } else if (!lean) trim = t.trim
+  t.trim += (trim - t.trim) * Math.min(1, 14 * dt)
+  p[t.field] += t.sign * t.rate * t.lean * t.trim * dt
 }
 function endCork(p) {
   p.corkOff = wrapPi(p.cork)
@@ -644,6 +674,7 @@ function launch(p, events, pop) {
   p.cork = p.corkOff = p.grabSet = 0
   p.throw = null
   p.holdover = p.charge > 0
+  p.leanWait = { up: true, down: true } // what is still held from the take-off is not steering the air
   p.grabTimes = {}
   p.airTime = 0
   p.grabTime = 0
@@ -734,6 +765,7 @@ function startGrind(p, rr, cfg, events, soft = false) {
   p.grounded = false
   p.grind = { rail: r, sign, name: name + (r.label ? ' ' + r.label : ''), time: 0, speed: sp, s: rr.s, lat: rr.lat, dir: dirAng }
   p.wind = null
+  p.leanWait = { up: true, down: true }
   // a crooked landing leaves you off centre from the first metre
   p.bal = p.human ? Math.max(-0.4, Math.min(0.4, (Math.abs(m) < RAIL_ALIGN ? m : m - Math.sign(m) * Math.PI / 2) * 0.6)) : 0
   p.balV = 0
@@ -764,7 +796,10 @@ function stepGrind(p, input, lean, cfg, dt, events) {
   p.skid = 0
   g.time += dt
   // on a press: the rail trick is worth more, and harder to hold
-  const end = (input.pressF ? 1 : 0) - (input.pressB ? 1 : 0)
+  // (W and S do it on metal, where there is no pushing or braking; not while still held from the way in)
+  if (!input.tuck) p.leanWait.up = false
+  if (!input.brake) p.leanWait.down = false
+  const end = Math.sign((input.pressF ? 1 : 0) - (input.pressB ? 1 : 0) + (p.human && input.tuck && !p.leanWait.up ? 1 : 0) - (p.human && input.brake && !p.leanWait.down ? 1 : 0))
   p.press += (end - p.press) * Math.min(1, 9 * dt)
   if (end) {
     g.pressT = (g.pressT || 0) + dt
@@ -809,6 +844,8 @@ function stepGrind(p, input, lean, cfg, dt, events) {
     p.peak = p.y
     p.flipHeld = true // still in a tuck off the end is not a flip
     p.throw = null
+    p.setup = 0
+    p.leanWait = { up: true, down: true }
     p.holdover = p.charge > 0
     if (hop) p.charge = 0
     if (p.wind) startThrow(p, cfg, hop ? popSpeed(0.5, cfg) : 1, events)

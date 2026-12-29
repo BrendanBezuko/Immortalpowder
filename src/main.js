@@ -576,7 +576,6 @@ function handle(ev) {
 
 // ---------- input ----------
 const MAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', Space: 'jump' }
-const both = (a, b) => keys.has(a) && keys.has(b)
 // C (hold) = look back at your line
 const settingsEl = $('settings')
 const grabMenu = $('grab-menu')
@@ -656,8 +655,8 @@ function readInput(pad) {
   const i = {}
   for (const [code, name] of Object.entries(MAP)) if (keys.has(code)) i[name] = true
   i.jumpHeld = !!i.jump
-  i.pressF = both('KeyQ', 'KeyE')
-  i.pressB = both('KeyZ', 'KeyX')
+  i.pressF = keys.has('KeyQ') || keys.has('KeyE')
+  i.pressB = keys.has('KeyZ') || keys.has('KeyX')
   i.jumpPressed = jumpPressed
   jumpPressed = false
   i.walkPressed = walkPressed

@@ -246,3 +246,8 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 85. As a rider, W gives me a smooth push forward, strongest from a standstill, with no judder in the view.
 86. As a player on foot, I run fast (over 50 km/h), so getting somewhere is quick and fun.
 87. As a player, I can look around: drag the mouse while riding or on foot, or press T to rise above the snow, fly about and click a spot to go there. On foot a click takes me straight there.
+88. As a rider, my spin comes from the carve I set up with and how hard I preload it, and it never just stops in mid-air.
+89. As a rider, I control a spin or flip in the air by leaning: W speeds it up, S slows it down.
+90. As a rider, I do not have to press Space before the directions. Order only matters for a rodeo (load the flip first) against a cork.
+91. As a rider, a grab locks in: Space, then the direction. I let go with Space and can grab again, and meanwhile W and S work the rotation.
+92. As a rider, a press needs one key: Q nose, Z tail, or W and S on a rail or box.

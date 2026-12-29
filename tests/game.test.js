@@ -1012,9 +1012,61 @@ describe('corks and the second set of grabs', () => {
     const half = (crouch) => { const { land } = jump({ right: true }, { crouch, slope: 0 }); return [Math.round(land.spin / Math.PI), land.clean] }
     expect([half(20), half(40), half(70)]).toEqual([[1, true], [2, true], [2, true]])
   })
-  it('a tuck held from before the crouch does not flip you, and a tap with no air is just a pop', () => {
-    expect(wound({ tuck: 0, jumpHeld: 6 })).toBe(null)
-    expect(wound({ tuck: 0, right: 0, jumpHeld: 6 })).toMatchObject({ kind: 'spin' })
+  it('no direction has to wait for Space, and only a rodeo cares that the flip was loaded first', () => {
+    expect(wound({ tuck: 0, jumpHeld: 10 })).toMatchObject({ kind: 'flip', way: 1 })
+    expect(wound({ tuck: 0, right: 5, jumpHeld: 10 })).toMatchObject({ kind: 'rodeo', dir: 1 })
+    expect(wound({ right: 0, tuck: 5, jumpHeld: 10 })).toMatchObject({ kind: 'cork', dir: 1 })
+    expect(wound({ tuck: 0, jumpHeld: 34 })).toBe(null) // a quick tap in a tuck is just a pop
+    const p = Object.assign(createPlayer({ ...c, slope: 0 }), { human: true, vx: 0, vz: -12 }) // an ollie on the flat, W down all the way: still no flip
+    for (let i = 0; i < 160; i++) { stepPlayer(p, { tuck: true, jumpHeld: i > 20 && i < 80 }, { ...c, slope: 0 }, 1 / 60); expect(p.flip).toBe(0) }
+  })
+  const fly = (setup, input = () => none, n = 60) => { // in the air with plenty of room, the throw already made
+    const p = Object.assign(createPlayer(c), { human: true, vx: 0, vz: -10, vy: 14, grounded: false, airTime: 0.2 }, setup)
+    startThrow(p, c)
+    const at = []
+    for (let i = 0; i < n && !p.grounded; i++) { stepPlayer(p, input(i), c, 1 / 60); at.push(p.spin + p.flip) }
+    return { p, at }
+  }
+  const spun = { wind: { kind: 'spin', dir: 1, way: 1, amt: 0.6 } }
+  it('a spin never stops in the air: it is still turning right down to the snow', () => {
+    for (const wind of [spun.wind, { kind: 'flip', dir: 1, way: 1, amt: 0.5 }]) {
+      const { at } = fly({ wind }, () => none, 400)
+      const steps = at.slice(0, -1).map((v, i) => at[i + 1] - v).slice(0, -2)
+      expect(steps.length).toBeGreaterThan(40)
+      expect(Math.min(...steps) * 60).toBeGreaterThan(1.5)
+    }
+  })
+  it('in the air W speeds the rotation up and S slows it down, without stopping it', () => {
+    const end = (input) => fly(spun, (i) => (i < 5 ? none : input), 50).at.pop()
+    expect(end({ tuck: true })).toBeGreaterThan(end(none) * 1.2)
+    expect(end({ brake: true })).toBeLessThan(end(none) * 0.8)
+    expect(end({ brake: true })).toBeGreaterThan(end(none) * 0.35)
+  })
+  it('carving into a jump spins you that way, and adds to what you wound up', () => {
+    expect(fly({ setup: 0 }).p.throw).toBe(null)
+    expect(fly({ setup: 0.9 }).at.pop()).toBeGreaterThan(2)
+    expect(fly({ setup: -0.9 }).at.pop()).toBeLessThan(-2)
+    const rate = (setup) => throwRate({ ...spun, setup })
+    expect(rate(0.9)).toBeGreaterThan(rate(0))
+    expect(rate(-0.9)).toBe(rate(0)) // against the carve it is only what you wound
+  })
+  const throwRate = (setup) => { const p = Object.assign(createPlayer(c), { human: true, vx: 0, vz: -10, vy: 14, grounded: false }, setup); startThrow(p, c); return p.throw.rate }
+  it('a grab locks in: Space, then a direction, and W and S are free again', () => {
+    const p = Object.assign(createPlayer(c), { human: true, vx: 0, vz: -10, vy: 16, grounded: false })
+    const hold = (input, n) => { for (let i = 0; i < n; i++) stepPlayer(p, { jumpHeld: true, jumpPressed: false, grabX: 0, grabY: 0, ...input }, c, 1 / 60) }
+    hold({ grabX: 1 }, 3)
+    hold({ grabX: 1, grabY: 1, tuck: true }, 6)
+    expect(p.grabName).toBe('Method') // two keys a moment apart still make a corner
+    hold({}, 5)
+    hold({ grabY: -1, brake: true }, 10)
+    expect(p.grabName).toBe('Method')
+    stepPlayer(p, none, c, 1 / 60)
+    expect(p.grabName).toBe(null)
+    hold({ grabX: -1, jumpPressed: true }, 1)
+    hold({ grabX: -1 }, 8)
+    expect(p.grabName).toBe('Seatbelt')
+  })
+  it('a tap with no air is just a pop', () => {
     const small = jump({ right: true, tuck: true }, { crouch: 1, slope: 0 }).land
     expect([small.cork, small.flip, small.clean]).toEqual([0, 0, true]) // no room for more than a quick 180
   })
@@ -1063,7 +1115,7 @@ import { deflateSync } from 'node:zlib'
 import { decodePng } from '../src/png.js'
 import { despike } from '../src/dem.js'
 import { naturalAt, settlePile } from '../src/features.js'
-import { clearSpot } from '../src/physics.js'
+import { clearSpot, startThrow } from '../src/physics.js'
 import { treeHit, rockHit } from '../src/terrain.js'
 
 describe('elevation is read exactly', () => {
@@ -1627,7 +1679,7 @@ describe('presses, butters and balance', () => {
     expect(ride([[{ pressB: true, left: true }, 30]]).p.butter).toBeLessThan(-2)
     expect(Math.abs(ride([[{ pressB: true, left: true }, 30]]).p.h)).toBeLessThan(0.15) // you keep going where you were going
   })
-  it('Q+E is always a nose press and Z+X a tail press, whichever end of the board leads', () => {
+  it('Q is always a nose press and Z a tail press, whichever end of the board leads', () => {
     const end = (input, sw) => {
       const r = ride([[(p) => { if (sw !== undefined && !p.pressEnd) p.switch = sw; return input }, 60], [none, 2]])
       return r.events.find((e) => e.type === 'butter').end
@@ -1685,6 +1737,8 @@ describe('presses, butters and balance', () => {
     }
     expect(slide(() => ({ right: true })).some((e) => e.what === 'SLIPPED OFF')).toBe(true)
     expect(slide(keep).some((e) => e.type === 'grind')).toBe(true)
+    const end = (k) => slide((p, i) => ({ ...keep(p), [k]: i > 4 })).find((e) => e.type === 'grind')?.name
+    expect([end('tuck'), end('brake')]).toEqual([expect.stringMatching(/nose press$/), expect.stringMatching(/tail press$/)]) // W and S on metal
     const hop = slide((p, i) => ({ ...keep(p), jumpHeld: i > 5 && i < 20 })).find((e) => e.type === 'grind')
     expect(hop.time).toBeLessThan(0.6)
   })

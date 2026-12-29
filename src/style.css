@@ -338,4 +338,3 @@ body.touch #paused:not([hidden]) ~ #goals:not([hidden]) { display: block; left: 
 body.scouting :is(#keys, #grabs, #goals, #balance, #hint, #trick, #chat) { visibility: hidden; }
 body.scouting #game { cursor: crosshair; }
 #touch #touch-scout { right: calc(env(safe-area-inset-right) + 88px); top: calc(env(safe-area-inset-top) + 142px); width: auto; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 12px; }
-@media (max-height: 500px) { #touch #touch-scout { top: calc(env(safe-area-inset-top) + 124px); } }
