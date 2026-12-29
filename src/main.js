@@ -6,6 +6,8 @@ import { plastered } from './alpine.js'
 import { MiniMap, insideDem } from './mini.js'
 import { pickSnow } from './pick.js'
 import { setTileCache } from './tiles.js'
+import { stuckTick, wayOut } from './escape.js'
+import { openWater } from './water.js'
 import { createPlayer, clearSpot, stepPlayer, corkAxisOf, STOP_YAW, WALK_ENTER, grindName } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk } from './scoring.js'
 import { GRABS } from './tricks.js'
@@ -21,6 +23,8 @@ import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './places.js'
 import { fallLine, steepFor, RunWatch, RUN_WORD } from './resort.js'
 import { parksOf, parkTop, parkOutline } from './park.js'
+import { boardTexture } from './gear.js'
+import { boardGeo } from './models.js'
 import { makeFirstPersonRig, makeHollowGeometry, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
 import { Sky } from './sky.js'
 import { skyAt, lightDir, clock } from './daynight.js'
@@ -69,7 +73,7 @@ lampTarget.position.set(0, -0.4, -10)
 camera.add(lamp, lampTarget)
 lamp.target = lampTarget
 
-const boardMat = new THREE.MeshStandardMaterial({ roughness: 0.32 }) // glossy topsheet
+const boardMat = new THREE.MeshStandardMaterial({ roughness: 0.32, map: boardTexture() }) // glossy topsheet, with its graphics
 const accentMat = new THREE.MeshStandardMaterial({ roughness: 0.4 })
 const { rig, board, hands, mitts } = makeFirstPersonRig(boardMat, accentMat)
 rig.position.set(0, -EYE + 0.2, -2.1)
@@ -196,7 +200,8 @@ function applyLive() {
   if (post.quality !== cfg.quality) post.setQuality(cfg.quality)
   camera.fov = baseFov()
   camera.updateProjectionMatrix()
-  boardMat.color.set(cfg.boardColor)
+  boardMat.map.userData.paint(cfg.boardColor)
+  board.userData.deck.geometry = boardGeo(cfg.boardShape)
   accentMat.color.set(cfg.boardAccent)
   sound.setVolume(cfg.volume)
   weather.pace = cfg.weatherPace
@@ -279,6 +284,21 @@ function dropAt(x, z) {
   if (state === 'paused' || state === 'scout') state = 'playing'
   keys.clear()
   hud()
+}
+// Out of a hole: set down at the nearest spot with a clear line downhill, facing down it, with everything else as it was.
+let stuckTold = false
+function getOut() {
+  const roomy = (x, z) => { const q = clearSpot(x, z, cfg); return Math.hypot(q.x - x, q.z - z) < 0.5 && !openWater(x, z, cfg) }
+  const to = wayOut(player.x, player.z, cfg, roomy)
+  if (!to) return void flash('No way out near here: R starts again', true)
+  const was = { o: origin, m: nextMilestone, c: combo }
+  dropAt(to.x, to.z)
+  Object.assign(player, { h: to.h, vx: Math.sin(to.h) * 3, vz: -Math.cos(to.h) * 3, walking: false })
+  origin = was.o
+  nextMilestone = was.m
+  combo = was.c
+  stuckTold = false
+  flash('Pulled out')
 }
 const mini = new MiniMap($('mini'), {
   onDrop: dropAt,
@@ -617,6 +637,7 @@ addEventListener('keydown', (e) => {
     return
   }
   if (state === 'menu') return
+  if (e.code === 'KeyU' && state === 'playing' && !e.repeat) return void getOut()
   if (e.code === 'KeyG') return void openMap()
   if (e.code === 'KeyN') return void mini.resize()
   if (e.code === 'KeyP' && settingsEl.hidden) {
@@ -676,6 +697,7 @@ function readInput(pad) {
     i.jumpHeld ||= pad.jumpHeld
     i.jumpPressed ||= pad.jumpPressed
     i.walkPressed ||= pad.walkPressed
+    i.outPressed ||= pad.outPressed
   }
   // which grab: Space + direction (A/D side, W/S nose/tail)
   const sx = pad && pad.steer ? Math.sign(pad.steer) * (Math.abs(pad.steer) > 0.4 ? 1 : 0) : 0
@@ -1025,6 +1047,12 @@ function frame(now) {
     const input = readInput(pad)
     if (suppressJump) input.jumpPressed = false
     for (const ev of stepPlayer(p, input, cfg, dt)) handle(ev)
+    if (input.outPressed) getOut()
+    // stuck in a hole: say how to get out, once each time
+    const stuck = stuckTick(p, dt, !!(input.brake || input.halt))
+    if (stuck && !stuckTold) flash(touchOn ? 'Stuck? Tap Get out' : 'Stuck? U pulls you out · F to walk')
+    stuckTold = stuck
+    $('touch-out').hidden = !stuck
     if (school) teach({ p, input, dt, look: lookHeld })
     else if (cfg.goals > 0) goalTick(p, dt)
     if (cfg.resort && (runWait -= dt) < 0) followRun(p)

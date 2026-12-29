@@ -197,3 +197,20 @@ power line positions would need a new download from OpenStreetMap, which needs t
 **Alternatives:** Fetch buildings and power lines from OpenStreetMap (more true to each resort; ask the owner).
 Riding the lifts back up (not done; they are scenery for now).
 **Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Free assets from the web are allowed, bundled; gear modelled after real kit without branding
+**Decision:** The owner approved downloading free assets. Only CC0 files are taken (Poly Haven so far), resized and
+saved in `public/textures`, listed in `docs/references.md`, so the game needs no internet for them. Boots, bindings and
+gloves are built in code (`src/gear.js`) in the style the owner named (Nitro Team Pro boots, Union Force bindings) but
+with no names, logos or copied graphics. Board shape (twin, directional, wide, race) is a look only; it does not change
+how the board rides.
+**Rationale:** Owner: "lean heavily on free assets and textures online", "cached locally without internet", and the
+gear should "look like real snowboarding stuff". Project rule: art is original or CC0.
+**Decided by:** Owner request, approach by Claude.
+
+### 2026-12-29 — Escaping terrain traps
+**Decision:** After 4 s at a crawl (not braking, not on foot) the game offers a way out; U (touch button, Back + B on a
+gamepad) sets the rider down at the nearest roomy spot whose fall line keeps dropping for 56 m (`src/escape.js`).
+Score and distance carry on. G was already the map, so the key is U.
+**Alternatives:** Rewind to an earlier position (puts you back above the same trap); restart only (R, loses the run).
+**Decided by:** Owner request, approach by Claude.

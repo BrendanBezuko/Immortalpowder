@@ -8,17 +8,17 @@ Make the game look like a real winter day (story 25, 26) without downloading ass
 
 ## Key facts
 - Rendering is HDR + ACES; lights are balanced in `main.js` (sun ~5x sky when clear). Custom shaders must include `<tonemapping_fragment>`.
-- All scenery is procedural (`models.js`, `world.js` shaders, `far.js`, `sky.js`). Asset downloads need the owner's approval (stories 15, 24).
+- Scenery is mostly procedural. Since 2026-12-29 the owner allows free CC0 downloads, bundled in `public/` (textures via `tex()` in `gear.js`), credited in `docs/references.md`. Real product looks are fine as a style; never brand names or logos.
 - `quality` setting: high = long view + bloom, low = short view, no post.
 - Dev server exposes `window.__game` (player, cfg) for moving the rider to a feature when testing; not in production builds.
 - Real-mountain mode needs network consent in the map; it was not exercised in the 2026-12-21 session.
 
 ## Open questions
 - Fetch real buildings and power lines from OpenStreetMap for resorts, and make lifts rideable?
-- Approve CC0 texture/model downloads (story 24)?
 - Approve OSM piste/lift data for real resorts (story 21)?
 
 ## Progress log
+- 2026-12-29 — Gear overhaul (`gear.js`: boots, bindings, gloves, board graphics; board shapes in `models.js`, setting `boardShape`), escape from terrain traps (`escape.js`, key U). The board deck's upward face is its second layer (the mesh is inside out); UVs account for it.
 - 2026-12-29 — Resorts: lifts of every kind on their real lines with moving chairs and cabins, stations, chalets, power lines (`lifts.js` plan and cable heights, `liftmodels.js` drawing, `resort.under` tree clearing, `resort.solid` collisions). Checked in the browser with Whistler's lift data on a made-up slope; not on its downloaded elevation.
 - 2026-12-29 — Crests and summits (`ridgeAt`, `cragAt`, `crestAdd` in relief.js): sharpened edge, summit horn, lee cornices, rock teeth with scoured snow and loose blocks. Checked in the browser on a synthetic elevation map set through `__game.cfg.dem`; not on a downloaded real mountain.
 - 2026-12-29 — Streams: gorges and gentle banks (`bankAt`, `gorgeAt`), snow-covered ice sheets (`iceAt`, terrain raised over the water), clear water over a painted bed of stones, mossy stones and logs (`stuffAlong`, drawn in `watermesh.js`). Dev hook `window.__view = [ex, ey, ez, tx, ty, tz]` fixes the camera for checking scenery.

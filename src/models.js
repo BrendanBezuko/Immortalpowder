@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { FORM_H, YOUNG_H } from './trees.js'
+import { bindingGeometry, bootGeometry, gloveGeometry, legGeometry, tex } from './gear.js'
 import { hash, rockPoint, caveRadius, CAVE_SINK, CAVE_FLAT } from './shapes.js'
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -142,16 +143,27 @@ function stripeGeometry(length = 1.24, half = 0.79) {
   g.computeVertexNormals()
   return g
 }
-function boardGeometry(len = 1.58, waist = 0.25, tip = 0.292) {
-  const N = 48, M = 7 // along length, across width
+// The shapes a board comes in. len, waist: metres. nose, tail: the widest point at each end. round: how much of each end
+// is its rounded tip (a race board's tail is cut nearly square). rise: how far each tip turns up, against a twin's.
+// back: how far the bindings sit behind the middle.
+export const BOARD_SHAPES = {
+  twin: { len: 1.58, waist: 0.25, nose: 0.292, tail: 0.292, round: [0.12, 0.12], rise: [1, 1], back: 0 },
+  directional: { len: 1.62, waist: 0.252, nose: 0.302, tail: 0.284, round: [0.17, 0.085], rise: [1.35, 0.6], back: 0.035 },
+  wide: { len: 1.6, waist: 0.272, nose: 0.312, tail: 0.312, round: [0.12, 0.12], rise: [1, 1], back: 0 },
+  race: { len: 1.78, waist: 0.2, nose: 0.25, tail: 0.236, round: [0.2, 0.025], rise: [0.8, 0.12], back: 0.05 },
+}
+function boardGeometry(shape = BOARD_SHAPES.twin) {
+  const { len, waist, back } = shape
+  const N = 56, M = 7 // along length, across width
   const half = len / 2
-  const widthAt = (u) => { // u in -1..1 along the board
-    const a = Math.abs(u)
+  const widthAt = (u) => { // u in -1..1 along the board, the nose at -1
+    const a = Math.abs(u), tip = u < 0 ? shape.nose : shape.tail, r = shape.round[u < 0 ? 0 : 1]
     const sidecut = waist / 2 + (tip - waist) / 2 * Math.pow(a, 2.2)
-    const round = a > 0.88 ? Math.sqrt(Math.max(0, 1 - Math.pow((a - 0.88) / 0.12, 2))) : 1
+    const round = a > 1 - r ? Math.sqrt(Math.max(0, 1 - Math.pow((a - (1 - r)) / r, 2))) : 1
     return sidecut * (0.18 + 0.82 * round)
   }
-  const pos = [], idx = []
+  const profile = (u) => { const a = Math.abs(u); return a < 0.72 ? boardProfile(u) : boardProfile(u) * shape.rise[u < 0 ? 0 : 1] }
+  const pos = [], idx = [], uv = []
   const T = 0.028
   for (let k = 0; k < 2; k++) // 0 = top, 1 = base
     for (let i = 0; i <= N; i++) {
@@ -160,8 +172,9 @@ function boardGeometry(len = 1.58, waist = 0.25, tip = 0.292) {
         const v = (m / M) * 2 - 1
         const x = v * widthAt(u)
         const edgeRoll = Math.pow(Math.abs(v), 3) * 0.012
-        const y = boardProfile(u) + (k === 0 ? T - edgeRoll : 0)
-        pos.push(x, y, u * half)
+        const y = profile(u) + (k === 0 ? T - edgeRoll : 0)
+        pos.push(x, y, u * half - back)
+        uv.push((1 - k + (v + 1) / 2) / 2, 1 - i / N) // the picture: topsheet on its left half, base on its right, nose at the top. (The layer that faces up is the second one.)
       }
     }
   const row = M + 1
@@ -185,27 +198,34 @@ function boardGeometry(len = 1.58, waist = 0.25, tip = 0.292) {
     }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   g.setIndex(idx)
   g.computeVertexNormals()
   g.translate(0, -0.02, 0)
   return g
 }
-const BOARD_GEO = boardGeometry()
+const BOARD_GEOS = {}
+// the deck of a board of that shape (made once)
+export const boardGeo = (shape) => { const k = BOARD_SHAPES[shape] ? shape : 'twin'; return (BOARD_GEOS[k] ||= boardGeometry(BOARD_SHAPES[k])) }
 export const STRIPE_GEO = stripeGeometry()
 
-export function makeBoard(boardMat, accentMat) {
+const BINDING_GEO = bindingGeometry()
+export const STANCE_TURN = [0.26, -0.16] // duck stance: the front foot turned to the nose, the back foot a little to the tail
+export function makeBoard(boardMat, accentMat, shape = 'twin') {
   const g = new THREE.Group()
-  const deck = new THREE.Mesh(BOARD_GEO, boardMat)
+  const deck = new THREE.Mesh(boardGeo(shape), boardMat)
   const stripe = new THREE.Mesh(STRIPE_GEO, accentMat)
-  const dark = new THREE.MeshStandardMaterial({ color: 0x232936, roughness: 0.55 })
-  for (const z of [-0.3, 0.3]) { // binding: base plate, heel cup and highback
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.025, 0.17), dark)
-    plate.position.set(0, 0.026, z)
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.2, 0.17), dark) // highback on the heel edge
-    back.position.set(-0.12, 0.13, z)
-    back.rotation.z = 0.25
-    g.add(plate, back)
-  }
+  const gearMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 })
+  g.userData.bindings = [-0.3, 0.3].map((z, i) => {
+    const b = new THREE.Group()
+    b.position.set(-0.008, 0.014, z)
+    b.rotation.y = STANCE_TURN[i]
+    b.add(new THREE.Mesh(BINDING_GEO, gearMat))
+    g.add(b)
+    return b
+  })
+  g.userData.stripe = stripe
+  g.userData.deck = deck
   g.add(deck, stripe)
   deck.castShadow = true
   return g
@@ -257,43 +277,29 @@ export function makeFirstPersonRig(boardMat, accentMat) {
   const board = makeBoard(boardMat, accentMat)
   rig.add(board)
   const std = (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 })
-  const boot = std(0x2c3038, 0.65), sole = std(0x121418, 0.9), strap = std(0x8d939c, 0.45)
-  for (const z of [-0.3, 0.3]) { // boots sit across the board, toes to the toe edge
-    const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.17, 6, 12), boot)
-    foot.rotation.z = Math.PI / 2
-    foot.scale.set(1, 1, 1.05)
-    foot.position.set(0.02, 0.105, z)
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.035, 0.125), sole)
-    base.position.set(0.02, 0.05, z)
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.075, 0.2, 14), boot)
-    cuff.position.set(-0.075, 0.23, z)
-    cuff.rotation.z = -0.22
-    board.add(foot, base, cuff)
-    for (const [x, y, rz] of [[0.08, 0.15, 0.15], [-0.02, 0.185, -0.35]]) { // toe and ankle straps
-      const st = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.014, 0.165), strap)
-      st.position.set(x, y, z)
-      st.rotation.z = rz
-      board.add(st)
-    }
+  // lace-up boots in the bindings, and the bottoms of your trouser legs over them
+  board.userData.stripe.visible = false // the topsheet has its own graphics
+  const weave = tex('weave_n', { repeat: 3 })
+  const bootMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, normalMap: tex('leather_n'), normalScale: new THREE.Vector2(0.6, 0.6) })
+  const legMat = new THREE.MeshStandardMaterial({ color: 0x26324a, vertexColors: true, transparent: true, roughness: 0.9, normalMap: weave, normalScale: new THREE.Vector2(0.5, 0.5) })
+  const bootGeo = bootGeometry(), legGeo = legGeometry()
+  for (const b of board.userData.bindings) {
+    const boot = new THREE.Mesh(bootGeo, bootMat), leg = new THREE.Mesh(legGeo, legMat)
+    boot.position.y = leg.position.y = 0.019
+    leg.renderOrder = 2
+    b.add(boot, leg)
   }
   board.children.forEach((o) => { if (o.position.z) o.userData.rest = { x: o.position.x, y: o.position.y, z: o.position.z, q: o.quaternion.clone() } }) // boots and bindings ride on the flex
-  // Grabs: a glove with no arm, closed over the edge of the board. Fingers wrap under, the cuff points up at you.
+  // Grabs: a glove closed over the edge of the board, leather fingers wrapped under it, the sleeve fading out towards you.
+  const glove = gloveGeometry()
+  const shellMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, normalMap: weave, normalScale: new THREE.Vector2(0.7, 0.7) })
+  const leatherMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, map: tex('leather', { color: true }), normalMap: tex('leather_n') })
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0xc93a26, vertexColors: true, transparent: true, roughness: 0.9, normalMap: weave, normalScale: new THREE.Vector2(0.5, 0.5) })
   const mitts = [0, 1].map(() => {
     const m = new THREE.Group()
-    const skin = std(0x24262c, 0.7), trim = std(0xf2b632, 0.8)
-    const add = (geo, mat, x, y, z, rz = 0) => {
-      const o = new THREE.Mesh(geo, mat)
-      o.position.set(x, y, z)
-      o.rotation.z = rz
-      m.add(o)
-    }
-    const back = new THREE.SphereGeometry(0.062, 16, 12)
-    back.scale(0.8, 0.95, 1)
-    add(back, skin, 0.035, 0.05, 0)
-    for (let i = 0; i < 4; i++) add(new THREE.CapsuleGeometry(0.017, 0.06, 4, 8), skin, 0.032, -0.004, (i - 1.5) * 0.031, 0.35)
-    add(new THREE.CapsuleGeometry(0.019, 0.05, 4, 8), skin, -0.03, 0.04, -0.03, 1.2) // thumb on the topsheet
-    add(new THREE.CylinderGeometry(0.058, 0.046, 0.09, 14), trim, 0.052, 0.125, 0, -0.2)
-    m.scale.setScalar(1.45)
+    m.add(new THREE.Mesh(glove.shell, shellMat), new THREE.Mesh(glove.leather, leatherMat), new THREE.Mesh(glove.sleeve, sleeveMat))
+    m.children[2].renderOrder = 2
+    m.scale.setScalar(1.25)
     m.visible = false
     board.add(m)
     return m
@@ -301,7 +307,7 @@ export function makeFirstPersonRig(boardMat, accentMat) {
   // Arms in a sideways stance, in the body's frame (board nose is -z, chest faces +x for a regular rider):
   // the lead arm reaches down the hill over the nose, the rear arm is carried forward over the toe edge. The
   // group turns part of the way with the board, since the shoulders stay more open to the hill than the feet.
-  const glove = std(0x24262c, 0.7), palm = std(0x3a3d45, 0.85), sleeve = std(0xc93a26, 0.9)
+  const gloveM = std(0x24262c, 0.7), palm = std(0x3a3d45, 0.85), sleeve = std(0xc93a26, 0.9)
   const hands = new THREE.Group()
   const up = new THREE.Vector3(0, 1, 0)
   for (const [sh, hd] of [
@@ -315,9 +321,9 @@ export function makeFirstPersonRig(boardMat, accentMat) {
     limb.quaternion.setFromUnitVectors(up, dir.normalize())
     const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, len - 0.2, 6, 12), sleeve)
     arm.position.y = len / 2 - 0.06
-    const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.13, 14), glove)
+    const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.13, 14), gloveM)
     gauntlet.position.y = len - 0.1
-    const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), glove)
+    const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), gloveM)
     mitt.scale.set(0.8, 1.15, 0.6)
     mitt.position.y = len + 0.04
     const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.06, 4, 8), palm)

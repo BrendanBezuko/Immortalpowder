@@ -6,6 +6,18 @@ Most models are generated in code (`src/models.js`). The ones that are not are l
 - Stylized Nature MegaKit by Quaternius, CC0 (pines, dead, twisted and broadleaf trees, bush, grass): https://quaternius.com/packs/stylizednaturemegakit.html, https://opengameart.org/content/stylized-nature-megakit
 - dead_tree_trunk and tree_stump_01 by Rob Tuytel, Poly Haven, CC0: https://polyhaven.com/a/dead_tree_trunk, https://polyhaven.com/a/tree_stump_01
 
+## Bundled in `public/textures` (Poly Haven, CC0, resized to 512 px)
+- weathered_brown_planks (`planks`, `planks_n`): https://polyhaven.com/a/weathered_brown_planks
+- stacked_stone_wall (`stone`, `stone_n`): https://polyhaven.com/a/stacked_stone_wall
+- rock_face_03 (`rock`, `rock_n`): https://polyhaven.com/a/rock_face_03
+- fabric_leather_02 (`leather`, `leather_n`): https://polyhaven.com/a/fabric_leather_02
+- caban, normal map only (`weave_n`): https://polyhaven.com/a/caban
+- ash_veneer (`veneer`): https://polyhaven.com/a/ash_veneer
+
+## Rider gear (`src/gear.js`)
+- Boots, bindings, gloves and board graphics are original models built in code. Their general style follows current
+  freestyle gear (speed-lace boots, ribbed-highback strap bindings); no maker's name, logo or graphic is copied.
+
 ## Trees (`src/trees.js`)
 - Heights and trunk widths of the North American species: Silvics of North America, USDA Forest Service, https://research.fs.usda.gov/silvics (one page per species, e.g. https://research.fs.usda.gov/silvics/giant-sequoia). The others, which species stand where, and the tree line of each region are approximate and written by hand.
 

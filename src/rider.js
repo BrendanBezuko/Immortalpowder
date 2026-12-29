@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { makeBoard, PRESS_FLAT } from './models.js'
+import { makeBoard, PRESS_FLAT, STANCE_TURN } from './models.js'
 import { GRABS } from './tricks.js'
 
 // A companion: one smooth skinned body in loose snow clothes, on a board. Every limb is solved from where its boot is
@@ -219,15 +219,10 @@ export function makeRider(jacketColor, boardColor, variant = 0, style = 'real') 
   const feet = [-1, 1].map((s) => {
     const f = new THREE.Group()
     f.position.set(-0.012, 0.022, s * STANCE)
-    f.rotation.y = -s * 0.22 // duck stance: toes turned out
+    f.rotation.y = STANCE_TURN[s < 0 ? 0 : 1] // duck stance: toes turned out, as the bindings are
     board.add(f)
     mesh(G.boot, dark, f)
     mesh(G.sole, strapM, f)
-    for (const [x, y, k] of [[0.08, 0.075, 0.95], [0.015, 0.13, 1.02]]) {
-      const st = mesh(G.strap, strapM, f, x, y, 0)
-      st.rotation.set(0, Math.PI / 2, 0)
-      st.scale.set(k, 0.75, 1.6)
-    }
     return f
   })
 

@@ -13,7 +13,7 @@ export function modeOf(p) {
 }
 export function keysFor(mode) {
   return {
-    ride: [['A D', 'Carve'], ['W', 'Faster, nose press'], ['S', 'Tail press'], ['W>D', 'Butter (S or A too)'], ['D>W', 'Brake (S or A too)'], ['Space', 'Hold: crouch'], ['C', 'Look back'], ['F', 'On foot (stopped)'], ['T', 'Look round, go']],
+    ride: [['A D', 'Carve'], ['W', 'Faster, nose press'], ['S', 'Tail press'], ['W>D', 'Butter (S or A too)'], ['D>W', 'Brake (S or A too)'], ['Space', 'Hold: crouch'], ['C', 'Look back'], ['F', 'On foot (stopped)'], ['T', 'Look round, go'], ['U', 'Stuck: get out']],
     crouch: [['A D', 'Spin'], ['W', 'Front flip'], ['S', 'Back flip'], ['W>A', 'Rodeo'], ['W>D', 'Rodeo'], ['A>W', 'Cork'], ['D>W', 'Cork'], ['Space', 'Let go: jump']],
     air: [['A D', 'With your spin: faster, against: slower'], ['W S', 'Flip: faster, slower'], ['Space', 'Hold, then a direction: grab'], ['C', 'Look back']],
     press: [['A D', 'Butter round'], ['W', 'Nose press'], ['S', 'Tail press'], ['Space', 'Pop off it']],

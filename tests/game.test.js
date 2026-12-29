@@ -1889,6 +1889,67 @@ describe('presses, butters and balance', () => {
 
 import { Goals, GOALS, rankOf } from '../src/goals.js'
 import { keysFor, stickFor, modeOf } from '../src/keyhelp.js'
+import { stuckTick, wayOut, STUCK_AFTER } from '../src/escape.js'
+import { BOARD_SHAPES, boardGeo } from '../src/models.js'
+import { bootGeometry, bindingGeometry, gloveGeometry } from '../src/gear.js'
+
+describe('getting out of a terrain trap', () => {
+  const c = { ...DEFAULTS, features: 0, pillows: 0, park: 0 }
+  it('you are stuck after crawling for a while, but not while you hold the brake, walk, or fly', () => {
+    const p = { vx: 0.2, vz: 0.1, grounded: true }
+    for (let t = 0; t < STUCK_AFTER - 0.5; t += 0.1) expect(stuckTick(p, 0.1)).toBe(false)
+    for (let t = 0; t < 1; t += 0.1) stuckTick(p, 0.1)
+    expect(stuckTick(p, 0.1)).toBe(true)
+    p.vz = -6
+    expect(stuckTick(p, 0.1)).toBe(false)
+    p.vz = 0
+    for (let t = 0; t < 10; t += 0.1) expect(stuckTick(p, 0.1, true)).toBe(false)
+    for (let t = 0; t < 10; t += 0.1) expect(stuckTick({ ...p, walking: true }, 0.1)).toBe(false)
+  })
+  it('the way out is near, has room, and the ground runs on downhill from it', () => {
+    const blocked = (x, z) => Math.hypot(x - 300, z + 400) > 9 // a hole 9 m across with no room in it
+    const to = wayOut(300, -400, c, blocked)
+    expect(to).toBeTruthy()
+    const d = Math.hypot(to.x - 300, to.z + 400)
+    expect(d).toBeGreaterThan(9)
+    expect(d).toBeLessThan(60)
+    // facing down the hill, and it keeps going down for a good way
+    const fx = Math.sin(to.h), fz = -Math.cos(to.h)
+    expect(heightAt(to.x + fx * 8, to.z + fz * 8, c)).toBeLessThan(heightAt(to.x, to.z, c) - 1)
+    expect(heightAt(to.x + fx * 40, to.z + fz * 40, c)).toBeLessThan(heightAt(to.x, to.z, c) - 5)
+    expect(wayOut(300, -400, c, () => false)).toBeNull() // nowhere to stand anywhere: say so
+  })
+})
+
+describe('the board and what is strapped to it', () => {
+  it('comes in four shapes: a twin is the same both ways, a directional is not, a wide is wider, a race board long and narrow', () => {
+    const size = (name) => { const g = boardGeo(name); g.computeBoundingBox(); const b = g.boundingBox; return { len: b.max.z - b.min.z, wide: b.max.x - b.min.x, nose: -b.min.z, tail: b.max.z } }
+    const twin = size('twin'), dir = size('directional'), wide = size('wide'), race = size('race')
+    expect(Object.keys(BOARD_SHAPES)).toEqual(['twin', 'directional', 'wide', 'race'])
+    expect(twin.nose).toBeCloseTo(twin.tail, 3)
+    expect(dir.nose).toBeGreaterThan(dir.tail + 0.05) // set back
+    expect(wide.wide).toBeGreaterThan(twin.wide + 0.015)
+    expect(race.len).toBeGreaterThan(twin.len + 0.15)
+    expect(race.wide).toBeLessThan(twin.wide - 0.03)
+    expect(boardGeo('nonsense')).toBe(boardGeo('twin'))
+    for (const n of Object.keys(BOARD_SHAPES)) expect(boardGeo(n).attributes.uv.count).toBe(boardGeo(n).attributes.position.count)
+  })
+  it('boots, bindings and gloves are built to the size of a foot and a hand', () => {
+    const box = (g) => { g.computeBoundingBox(); return g.boundingBox }
+    const boot = box(bootGeometry()), binding = box(bindingGeometry()), glove = gloveGeometry()
+    expect(boot.max.x - boot.min.x).toBeGreaterThan(0.28)
+    expect(boot.max.x - boot.min.x).toBeLessThan(0.34)
+    expect(boot.max.y).toBeGreaterThan(0.29)
+    expect(boot.min.y).toBeGreaterThan(-0.01)
+    expect(binding.max.y).toBeGreaterThan(0.25) // the highback comes well up the calf
+    expect(binding.max.z - binding.min.z).toBeLessThan(0.2)
+    for (const g of [glove.shell, glove.leather, glove.sleeve]) for (const v of g.attributes.position.array) expect(Number.isFinite(v)).toBe(true)
+    const hand = box(glove.leather)
+    expect(hand.max.z - hand.min.z).toBeGreaterThan(0.09)
+    expect(hand.max.z - hand.min.z).toBeLessThan(0.16)
+  })
+})
+
 
 describe('goals, close calls and rank', () => {
   it('counts what a goal asks for, pays once and draws a different one', () => {

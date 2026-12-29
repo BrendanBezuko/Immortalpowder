@@ -337,6 +337,8 @@ body.touch #paused:not([hidden]) ~ #goals:not([hidden]) { display: block; left: 
 #scout button { padding: 6px 14px; }
 body.scouting :is(#keys, #grabs, #goals, #balance, #hint, #trick, #chat) { visibility: hidden; }
 body.scouting #game { cursor: crosshair; }
+#touch #touch-out { left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 150px); width: auto; height: 44px; padding: 0 18px; border-radius: 22px; font-size: 14px; background: rgba(255,77,46,.85); }
+#touch #touch-out[hidden] { display: none; }
 #touch #touch-scout { right: calc(env(safe-area-inset-right) + 88px); top: calc(env(safe-area-inset-top) + 142px); width: auto; height: 38px; padding: 0 14px; border-radius: 19px; font-size: 12px; }
 
 /* ----- the tutorial ----- */
