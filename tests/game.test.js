@@ -2700,8 +2700,8 @@ describe('a real mountain', () => {
   })
   it('each region has its own trees', () => {
     const kinds = (lat, lon) => {
-      const s = new Set()
-      for (const [x, z] of spots(70)) for (const t of treesInRect(x, z, x + 48, z + 48, at(lat, lon))) s.add(t.sp)
+      const s = new Set(), here = at(lat, lon) // one mountain for each region: its lakes and streams are worked out once
+      for (const [x, z] of spots(70)) for (const t of treesInRect(x, z, x + 48, z + 48, here)) s.add(t.sp)
       return s
     }
     const has = (s, ...l) => { for (const k of l) expect([...s]).toContain(k) }
