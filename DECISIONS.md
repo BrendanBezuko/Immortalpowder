@@ -400,3 +400,20 @@ Sound 17 ms with the water and 17 without.
 **Limits:** Canada's map is in whole metres, so a small pond there can be missed or a flat meadow taken for one.
 **Alternatives:** Lake outlines from OpenStreetMap (exact, but a new download, which needs the owner's approval).
 **Decided by:** Owner (rules), approach by Claude.
+
+### 2026-12-30 — Tracks are cut into the snow by its shader
+**Decision:** Every track within 15 m is drawn from above into a 1024 x 1024 picture of how deep the snow is dug and how high it is
+heaped (`SnowCut` in `tracks.js`). The snow's shader (`cutshader.js`) follows the line of sight down into that picture, so a trench
+has walls that hide what is behind them, its own shadow and blue light at the bottom. Only the squares of mountain near the rider
+pay for it. Further off, on faces near vertical and on roofs the old kind of strip is drawn, without its dark outline.
+**Alternatives:** Moving the snow's own mesh (its points are far too coarse for a 30 cm trench, and finer ones cost more);
+a normal map only (light changes but nothing is hidden, so it still looks painted on).
+**Limits:** The phone quality setting keeps the strip.
+**Decided by:** Owner (cut into the snow, by shader), approach by Claude.
+
+### 2026-12-30 — Roofs, and how you get up on them
+**Decision:** `roofs.js` (pure) holds the top of the snow on every house and lift station. It only counts for someone up there or
+coming down on it, so walking under the eaves works as before. Nobody can jump on to a roof from flat ground, so where there is room
+the wind has laid a drift against a house, at most 5.2 m high, to ride up by. Parks take down any house, pole or party in their way;
+real lift towers stay where they are.
+**Decided by:** Owner (ridable roofs, empty parks), drifts by Claude.

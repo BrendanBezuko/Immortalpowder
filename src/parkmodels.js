@@ -123,12 +123,7 @@ export function buildParkMeshes(park, heightAt) {
       }
       every(3, (i) => { for (const s of [-1, 1]) leg(beside(pts, i, s * R * 0.75, R * 1.35), 0.045, DARK) })
     } else if (look === 'coping') pipe(pts, 0.07, DYE, { bucket: 'paint', y: 0 })
-    else if (look === 'log') { // peeled and worn smooth on top, in cradles of short posts
-      pipe(pts, 0.27, WOOD, { bucket: 'paint', n: 14 })
-      sweep(pts, slab(-0.1, 0.1, -0.02, 0.004), 0xc79a66)
-      for (const [i, k] of [[0, 1], [last, last - 1]]) pipe([pts[i], { ...pts[k], x: pts[i].x + (pts[k].x - pts[i].x) * 0.06, y: pts[i].y, z: pts[i].z + (pts[k].z - pts[i].z) * 0.06 }], 0.275, 0xd9b27c, { bucket: 'paint', y: -0.27, n: 14 })
-      every(3.4, (i) => { for (const s of [-1, 1]) leg(beside(pts, i, s * 0.26, 0.3), 0.075, 0x5d4126, 0) })
-    } else if (look === 'table') {
+    else if (look === 'table') {
       for (const x of [-0.72, -0.36, 0, 0.36, 0.72]) sweep(pts, slab((x - 0.17) * r.hw / 0.9, (x + 0.17) * r.hw / 0.9, -0.07, 0), WOOD)
       for (const s of [-1, 1]) sweep(pts.map((P) => ({ ...P, y: P.y - 0.35 })), slab(s * (r.hw + 0.38) - 0.16, s * (r.hw + 0.38) + 0.16, -0.06, 0), 0x9c7044)
       every(2, (i) => { for (const s of [-1, 1]) tube({ ...beside(pts, i, s * (r.hw + 0.35), 0), y: beside(pts, i, 0, 0).snow - 0.2 }, beside(pts, i, s * r.hw * 0.35, 0.08), 0.06, 0x5d4126, false, 6) })

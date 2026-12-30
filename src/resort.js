@@ -3,6 +3,7 @@ import { FAMOUS } from './places.js'
 import { planLifts, solidsOf, distTo } from './lifts.js'
 import { planParties, partySolids } from './party.js'
 import { onStill } from './still.js'
+import { planDrifts, DRIFT } from './roofs.js'
 
 // A resort's real runs, lifts and terrain parks, from OpenStreetMap (downloaded by scripts/fetch-resorts.mjs). Runs are
 // cut through the trees, clear of boulders and rock, and the easier ones are groomed. Pure, so it can be tested.
@@ -162,6 +163,20 @@ export function layResort(data, place, dem) {
     plan.lifts.every((l) => l.pts.every((q, i) => !i || distTo(l.pts[i - 1], q, x, z) > r + l.spec.swath * 0.6)) && plan.power.every((l) => l.pts.every((q) => Math.hypot(q.x - x, q.z - z) > r + 1))
   const tilt = (x, z) => Math.hypot(H({ x: x + 12, z }) - H({ x: x - 12, z }), H({ x, z: z + 12 }) - H({ x, z: z - 12 })) / 24
   plan.parties = planParties(plan.chalets, roomy, tilt)
+  // a drift up to the roof of each house that has room for one behind it or beside it
+  const drifts = planDrifts(plan.chalets, H, (x, z, r, own) => roomy(x, z, r, own) && plan.parties.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + r)), laid = new Uint16Array(n * n)
+  drifts.forEach((d, i) => {
+    const end = { x: d.x + d.nx * DRIFT, z: d.z + d.nz * DRIFT }, R = d.crown + 11, back = { x: d.x - d.nx * 2, z: d.z - d.nz * 2 }
+    swath(back, end, d.crown + 6)
+    for (let a = Math.floor((Math.min(back.z, end.z) - R - z0) / CELL); a <= Math.ceil((Math.max(back.z, end.z) + R - z0) / CELL); a++) for (let b = Math.floor((Math.min(back.x, end.x) - R - x0) / CELL); b <= Math.ceil((Math.max(back.x, end.x) + R - x0) / CELL); b++)
+      if (a >= 0 && b >= 0 && a < n && b < n && !laid[a * n + b]) laid[a * n + b] = i + 1
+  })
+  out.drifts = drifts
+  // the drift that reaches (x, z), if any
+  out.drift = (x, z) => {
+    const i = Math.floor((x - x0) / CELL + 0.5), j = Math.floor((z - z0) / CELL + 0.5), d = i >= 0 && j >= 0 && i < n && j < n ? laid[j * n + i] : 0
+    return d && out.chalets.includes(drifts[d - 1].house) ? drifts[d - 1] : null
+  }
   for (const k of plan.chalets) swath(k, k, k.r + 7)
   for (const k of plan.parties) swath(k, k, k.r + 2)
   Object.assign(out, plan)
@@ -170,11 +185,23 @@ export function layResort(data, place, dem) {
     const i = Math.round((x - x0) / CELL), j = Math.round((z - z0) / CELL)
     return i >= 0 && j >= 0 && i < n && j < n && cut[j * n + i] === 1
   }
-  const BLOCK = 24, blocks = new Map(), slot = (x, z) => (Math.floor(x / BLOCK) + 32768) * 65536 + Math.floor(z / BLOCK) + 32768
-  for (const s of [...solidsOf(plan), ...partySolids(plan.parties).map((q) => ({ ...q, party: true }))]) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+  const BLOCK = 24, slot = (x, z) => (Math.floor(x / BLOCK) + 32768) * 65536 + Math.floor(z / BLOCK) + 32768
+  let blocks
+  const settle = () => {
+  blocks = new Map()
+  for (const s of [...solidsOf(out), ...partySolids(out.parties).map((q) => ({ ...q, party: true }))]) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     const k = slot(s.x + a * BLOCK, s.z + b * BLOCK)
     if (!blocks.has(k)) blocks.set(k, [])
     blocks.get(k).push(s)
+  }
+  }
+  settle()
+  // takes down whatever stands where inside(x, z, r) says it may not: houses, poles and parties, not the lifts
+  out.clear = (inside) => {
+    out.chalets = plan.chalets.filter((k) => !inside(k.x, k.z, k.r))
+    out.parties = plan.parties.filter((k) => !inside(k.x, k.z, k.r) && out.chalets.includes(k.house))
+    out.power = plan.power.map((l) => ({ ...l, pts: l.pts.filter((q) => !inside(q.x, q.z, 1)) })).filter((l) => l.pts.length > 1)
+    settle()
   }
   // out.quiet: the parties are switched off
   // the tower, pole or building within `reach` of (x, z), or null

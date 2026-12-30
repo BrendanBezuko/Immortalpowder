@@ -19,7 +19,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const Y = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3(), axis = new THREE.Vector3(), pivot = new THREE.Vector3()
 const q = new THREE.Quaternion(), qInv = new THREE.Quaternion(), turnQ = new THREE.Quaternion()
 export class Crew {
-  constructor(scene) {
+  constructor(scene, cut) {
+    this.cut = cut // where the near snow is really cut (tracks.js)
     this.group = new THREE.Group()
     scene.add(this.group)
     this.riders = []
@@ -42,7 +43,7 @@ export class Crew {
       this.riders.push({
         mesh: g,
         p: createPlayer(cfg),
-        tracks: new Tracks(this.group, { segments: 700, opacity: 0.9 }),
+        tracks: new Tracks(this.group, { segments: 700, opacity: 0.9, cut: this.cut?.at }),
         side: (i - (cfg.crewCount - 1) / 2) * 8 + (i % 2 ? 3 : -3),
         along: i % 2 ? -14 : 12 + i * 3,
         pitch: 1 + i * 0.12,
@@ -239,7 +240,7 @@ export class Crew {
       }
       r.tracks.mesh.visible = cfg.tracks > 0
       const shape = p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
-      if (shape && !(p.surf && p.surf.deep)) r.tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge))
+      if (shape && !(p.surf && p.surf.deep)) r.tracks.add(p.x, p.z, shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.abs(p.edge), { side: -p.edge * 0.9 })
       else r.tracks.lift()
       this.powder?.carve('c' + r.phase, p, dt)
     }

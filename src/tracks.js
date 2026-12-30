@@ -1,64 +1,77 @@
 import * as THREE from 'three'
 import { heightAt } from './terrain.js'
 
-// Persistent snow tracks: a ring buffer of quads in world space, so your line stays on the slope. Each strip is
-// shaded as a real trench: a compacted floor with fine grooves along the direction of travel, walls that catch
-// or lose the sun, and a berm of displaced snow along each rim. How deep, how ragged and what colour comes from
-// the snow it was cut in (see SNOW_FX in snow.js).
+// The marks boards and boots leave. Every line is a ring buffer of strips in world space, and it is used twice. Near you
+// they are drawn from straight above into a picture of how deep the snow has been cut and how high it is heaped (SnowCut),
+// and the snow's own shader looks down into that picture (cutshader.js): a trench has walls, a floor and a shadow, and
+// what is behind its near edge is hidden by it. Further off than that picture reaches, on faces too steep to be seen from
+// above, and up on roofs, the strips themselves are drawn on the snow.
 const COMMON = /* glsl */ `
-  float tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+  float tHash(vec2 p){ return fract(sin(dot(mod(p, 289.0), vec2(127.1,311.7)))*43758.5453); }
   float tNoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(tHash(i),tHash(i+vec2(1.0,0.0)),f.x), mix(tHash(i+vec2(0.0,1.0)),tHash(i+vec2(1.0,1.0)),f.x), f.y); }`
+const ATTRS = /* glsl */ `attribute vec3 aAcross; attribute vec3 aRight; attribute vec4 aStyle; attribute vec3 aFlat;
+  varying vec3 vAcross; varying vec3 vRight; varying vec4 vStyle; varying vec3 vFlat; varying vec3 vAt;`
+const VARY = 'varying vec3 vAcross; varying vec3 vRight; varying vec4 vStyle; varying vec3 vFlat; varying vec3 vAt;'
+const PASS = 'vAcross = aAcross; vRight = aRight; vStyle = aStyle; vFlat = aFlat; vAt = position;'
+const STEP = 0.35 // metres from one row to the next
 
+// Metres deep, and metres heaped beside it, for a snow's track style (SNOW_FX in snow.js). Soft snow goes far deeper than firm.
+export const cutDepth = (fx, bite = 0) => 0.27 * Math.pow(Math.min(1, fx.depth * (0.78 + 0.45 * bite)), 1.6)
+export const heapOf = (fx) => 0.12 * Math.pow(fx.berm, 1.3)
+const wallOf = (depth) => 0.025 + depth * 0.5, brimOf = (berm) => 0.06 + berm * 2.2 // how wide the wall and the heap are
+
+const zero = { value: new THREE.Vector4(0, 0, 1, 0) }
 export class Tracks {
-  constructor(parent, { segments = 1600, opacity = 1 } = {}) {
+  // cut: the uniform saying where the picture of the cuts lies (SnowCut.at)
+  constructor(parent, { segments = 2000, opacity = 1, cut = zero } = {}) {
     this.n = segments
     const V = segments * 6 // left, middle and right, at the back and the front of each strip: it folds over the snow it lies on
+    const g = new THREE.BufferGeometry(), nor = new Float32Array(V * 3)
     this.pos = new Float32Array(V * 3)
-    this.across = new Float32Array(V * 3) // u (-1..1 across the strip), distance along, 0 where a line ends and fades out
+    this.across = new Float32Array(V * 3) // metres across from the middle, metres along, 0 where a line ends and fades out
     this.right = new Float32Array(V * 3)
-    this.style = new Float32Array(V * 3) // depth, berm, ragged
+    this.style = new Float32Array(V * 4) // metres deep, metres heaped on the left and on the right, how ragged
+    this.flat = new Float32Array(V * 3) // half the width of the floor, 1 for boots, 1 where it cannot be cut into the snow
     this.col = new Float32Array(V * 3)
-    const nor = new Float32Array(V * 3)
     for (let i = 1; i < nor.length; i += 3) nor[i] = 1
     const idx = new Uint32Array(segments * 12)
     for (let s = 0; s < segments; s++) idx.set([0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 4].map((i) => s * 6 + i), s * 12)
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3))
+    this.parts = []
+    for (const [name, array, size] of [['position', this.pos, 3], ['aAcross', this.across, 3], ['aRight', this.right, 3], ['aStyle', this.style, 4], ['aFlat', this.flat, 3], ['color', this.col, 3]]) {
+      const a = new THREE.BufferAttribute(array, size)
+      g.setAttribute(name, a)
+      this.parts.push(a)
+    }
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
-    g.setAttribute('aAcross', new THREE.BufferAttribute(this.across, 3))
-    g.setAttribute('aRight', new THREE.BufferAttribute(this.right, 3))
-    g.setAttribute('aStyle', new THREE.BufferAttribute(this.style, 3))
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3))
     g.setIndex(new THREE.BufferAttribute(idx, 1))
-    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
+    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
     this.mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uCutAt = cut
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aAcross; attribute vec3 aRight; attribute vec3 aStyle; varying vec3 vAcross; varying vec3 vRight; varying vec3 vStyle;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAcross = aAcross; vRight = aRight; vStyle = aStyle;')
+        .replace('#include <common>', '#include <common>\n' + ATTRS)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + PASS)
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vAcross; varying vec3 vRight; varying vec3 vStyle; float tAu; float tEdge;' + COMMON)
+        .replace('#include <common>', '#include <common>\nuniform vec4 uCutAt; float tFloor; float tHeap; float tWall;' + VARY + COMMON)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-          tAu = abs(vAcross.x);
-          // broken rim: crust and crud leave a jagged edge, powder a clean one
-          float jag = (tNoise(vec2(vAcross.y * 5.0, sign(vAcross.x) * 3.0)) - 0.5) * vStyle.z * 0.5;
-          tEdge = 1.0 - smoothstep(0.82, 1.0, tAu + jag);
-          float floorM = 1.0 - smoothstep(0.42, 0.6, tAu + jag * 0.5);
-          // the floor is compacted and sits in its own shade; the rim is loose snow thrown out of the trench
-          vec3 rim = vec3(0.9, 0.93, 0.98);
-          diffuseColor.rgb = mix(rim, diffuseColor.rgb * (1.0 - 0.42 * vStyle.x), floorM);
-          diffuseColor.rgb *= 0.93 + 0.14 * tNoise(vec2(vAcross.x * 22.0, vAcross.y * 0.7));
-          diffuseColor.a *= tEdge * mix(0.6, 1.0, vStyle.x) * smoothstep(0.0, 1.0, vAcross.z);`)
+          {
+            vec2 rel = abs(vAt.xz - uCutAt.xy) / uCutAt.z;
+            float inside = uCutAt.w * (1.0 - smoothstep(0.8, 0.98, max(rel.x, rel.y))) * (1.0 - vFlat.z);
+            float side = vAcross.x < 0.0 ? vStyle.y : vStyle.z, jag = (tNoise(vec2(vAcross.y * 6.0, sign(vAcross.x) * 3.0)) - 0.5) * vStyle.w * 0.12;
+            float a = abs(vAcross.x) + jag, w = vFlat.x, wall = 0.025 + vStyle.x * 0.5, brim = 0.06 + side * 2.2;
+            tFloor = 1.0 - smoothstep(w, w + wall, a);
+            tWall = smoothstep(w - 0.01, w + wall * 0.5, a) * (1.0 - smoothstep(w + wall * 0.5, w + wall + 0.01, a));
+            tHeap = smoothstep(w + wall, w + wall + brim * 0.4, a) * (1.0 - smoothstep(w + wall + brim * 0.5, w + wall + brim, a));
+            float deep = clamp(vStyle.x * 5.0, 0.0, 1.0);
+            diffuseColor.rgb = mix(vec3(0.9, 0.93, 0.98), diffuseColor.rgb * (1.0 - 0.18 * deep), tFloor);
+            diffuseColor.a *= max(tFloor * (0.35 + 0.55 * deep), max(tWall * (0.3 + 0.5 * deep), tHeap * 0.5)) * (1.0 - inside) * smoothstep(0.0, 1.0, vAcross.z);
+            if (diffuseColor.a < 0.004) discard;
+          }`)
         .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
           {
-            // cross-section slope, rising outward: up the wall, over the berm, back down to the slope
-            float wall = smoothstep(0.4, 0.52, tAu) * (1.0 - smoothstep(0.56, 0.7, tAu));
-            float fall = smoothstep(0.7, 0.82, tAu) * (1.0 - smoothstep(0.86, 1.0, tAu));
-            float slope = wall * (3.2 * vStyle.x + 0.8 * vStyle.y) - fall * 1.9 * vStyle.y;
-            slope += (tNoise(vec2(vAcross.x * 30.0, vAcross.y * 0.5)) - 0.5) * 0.9 * (1.0 - smoothstep(0.3, 0.5, tAu)) * (0.3 + vStyle.x); // grooves
-            slope += (tNoise(vec2(vAcross.y * 7.0, vAcross.x * 4.0)) - 0.5) * vStyle.z * 1.2 * smoothstep(0.5, 0.8, tAu); // lumpy berm
-            vec3 outward = (viewMatrix * vec4(normalize(vRight), 0.0)).xyz * sign(vAcross.x);
-            normal = normalize(normal - outward * slope);
+            float side = vAcross.x < 0.0 ? vStyle.y : vStyle.z;
+            float slope = tWall * min(1.3, 0.25 + vStyle.x * 5.0) - tHeap * side * 3.0;
+            normal = normalize(normal - (viewMatrix * vec4(normalize(vRight), 0.0)).xyz * sign(vAcross.x) * slope);
           }`)
     }
     this.mesh = new THREE.Mesh(g, this.mat)
@@ -69,6 +82,7 @@ export class Tracks {
     this.prev = null
     this.written = 0
     this.dist = 0
+    this.depth = 0 // how deep the last of it is, metres
   }
 
   clear() {
@@ -76,45 +90,58 @@ export class Tracks {
     this.head = 0
     this.prev = null
     this.written = 0
-    for (const a of Object.values(this.mesh.geometry.attributes)) a.needsUpdate = true
+    for (const a of this.parts) { a.clearUpdateRanges(); a.needsUpdate = true }
   }
 
   // end the current line (e.g. while airborne) so jumps leave a gap
   lift() {
     this.prev = null
+    this.depth = 0
   }
 
   // x,z: board centre. rx,rz: unit vector across the track. hw: half-width of what the board touches.
   // fx: the snow's track style ({ depth, berm, ragged, floor }). bite: 0..1 extra depth from edge pressure.
-  add(x, z, rx, rz, hw, cfg, fx = { depth: 0.5, berm: 0.5, ragged: 0.3, floor: [0.8, 0.85, 0.93] }, bite = 0) {
-    const w = hw * 1.9 // the strip also carries the walls and berms either side of the contact patch
+  // more: { side: -1..1 the way the snow is thrown (+ to the right), feet: true on foot, top: the ground's height }
+  add(x, z, rx, rz, hw, cfg, fx = { depth: 0.5, berm: 0.5, ragged: 0.3, floor: [0.8, 0.85, 0.93] }, bite = 0, { side = 0, feet = false, top = heightAt, roof = false } = {}) {
+    const depth = cutDepth(fx, bite) * (feet ? 1.15 : 1), heap = heapOf(fx) * (feet ? 0.4 : 1) * Math.min(1.25, 0.75 + hw), bl = heap * (1 - 0.8 * side), br = heap * (1 + 0.8 * side)
+    const w = hw + wallOf(depth) + brimOf(Math.max(bl, br)) + 0.03 // the strip carries the walls and the heaps too
+    this.depth = depth
+    const prev = this.prev, step = prev ? Math.hypot(x - prev.x, z - prev.z) : 0
+    if (prev && step < 0.04) return
     const lx = x - rx * w, lz = z - rz * w, qx = x + rx * w, qz = z + rz * w
-    const cur = { p: [lx, heightAt(lx, lz, cfg) + 0.1, lz, x, heightAt(x, z, cfg) + 0.1, z, qx, heightAt(qx, qz, cfg) + 0.1, qz], x, z, rx, rz, end: 0 }
-    const prev = this.prev
+    const yl = top(lx, lz, cfg), y = top(x, z, cfg), yq = top(qx, qz, cfg)
+    const cur = { p: [lx, yl + 0.1, lz, x, y + 0.1, z, qx, yq + 0.1, qz], x, y, z, rx, rz, w, end: 0, style: [depth, bl, br, fx.ragged], hw, up: 0 }
     if (!prev) {
       this.prev = cur
       return
     }
-    const step = Math.hypot(x - prev.x, z - prev.z)
-    if (step < 0.4) return
-    const o = this.head * 18
+    // seen from above a wall is squeezed to nothing: there, and on a roof, the strip is drawn as it is
+    const tilt = Math.hypot((yq - yl) / (2 * w), step > 0.02 ? (y - prev.y) / step : 0), ny = 1 / Math.hypot(1, tilt)
+    cur.up = roof ? 1 : 1 - Math.min(1, Math.max(0, (ny - 0.3) / 0.2))
+    const s = this.head * 6, o = s * 3
     this.pos.set(prev.p, o)
     this.pos.set(cur.p, o + 9)
     if (prev.end) for (let v = 0; v < 3; v++) this.across[prev.end + v * 3 + 2] = 1 // the line goes on: no longer its end
-    const d0 = this.dist, d1 = (this.dist += step)
-    const on = prev.end ? 1 : 0
-    this.across.set([-1, d0, on, 0, d0, on, 1, d0, on, -1, d1, 0, 0, d1, 0, 1, d1, 0], o)
-    for (let v = 0; v < 6; v++) this.right.set(v < 3 ? [prev.rx, 0, prev.rz] : [rx, 0, rz], o + v * 3)
-    cur.end = o + 9
-    const depth = Math.min(1, fx.depth * (0.75 + 0.5 * bite))
+    const d0 = this.dist, d1 = d0 + step, on = prev.end ? 1 : 0
+    this.across.set([-prev.w, d0, on, 0, d0, on, prev.w, d0, on, -w, d1, 0, 0, d1, 0, w, d1, 0], o)
     for (let v = 0; v < 6; v++) {
-      this.style.set([depth, fx.berm, fx.ragged], o + v * 3)
+      const q = v < 3 ? prev : cur
+      this.right.set([q.rx, 0, q.rz], o + v * 3)
+      this.style.set(q.style, (s + v) * 4)
+      this.flat.set([q.hw, feet ? 1 : 0, Math.max(q.up, cur.up)], o + v * 3)
       this.col.set(fx.floor, o + v * 3)
     }
+    for (const a of this.parts) {
+      if (prev.end) a.addUpdateRange(((prev.end - 9) / 3) * a.itemSize, 6 * a.itemSize)
+      a.addUpdateRange(s * a.itemSize, 6 * a.itemSize)
+      a.needsUpdate = true
+    }
+    if (step < STEP) return // the last strip is drawn out up to the board until it is long enough to stay
+    this.dist = d1 % 4096
+    cur.end = o + 9
     this.head = (this.head + 1) % this.n
     this.written = Math.min(this.n, this.written + 1)
     this.prev = cur
-    for (const a of Object.values(this.mesh.geometry.attributes)) a.needsUpdate = true
   }
 
   dispose() {
@@ -122,4 +149,101 @@ export class Tracks {
     this.mesh.geometry.dispose()
     this.mat.dispose()
   }
+}
+
+// The picture from above. Red: metres dug out. Green: metres heaped up. Blue: how much of the floor is dirt and not snow.
+// Alpha: how packed the snow is there. Where lines cross, the deepest and the highest win.
+const SIZE = 1024
+export const HALF_CUT = 15 // metres from its middle to its edge
+export class SnowCut {
+  constructor(renderer) {
+    this.renderer = renderer
+    this.at = { value: new THREE.Vector4(0, 0, HALF_CUT, 0) } // its middle, half its width, and 1 while it is in use
+    this.map = { value: null }
+    this.scene = new THREE.Scene()
+    this.scene.matrixWorldAutoUpdate = false
+    this.camera = new THREE.Camera()
+    const mat = (vertex, fragment, uniforms) => new THREE.ShaderMaterial({
+      uniforms: { uCutAt: this.at, ...uniforms }, vertexShader: vertex, fragmentShader: fragment, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true,
+      blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    })
+    this.strip = mat(ATTRS + /* glsl */ `attribute vec3 color; uniform vec4 uCutAt; varying vec3 vCol;
+      void main(){ ${PASS} vCol = color; gl_Position = vec4((position.xz - uCutAt.xy) / uCutAt.z, 0.0, aFlat.z > 0.99 ? -2.0 : 1.0); }`, VARY + COMMON + /* glsl */ `
+      varying vec3 vCol;
+      void main(){
+        float x = vAcross.x, along = vAcross.y, end = smoothstep(0.0, 1.0, vAcross.z) * (1.0 - vFlat.z);
+        float deep = vStyle.x, side = x < 0.0 ? vStyle.y : vStyle.z, w = vFlat.x, wall = 0.025 + deep * 0.5, brim = 0.06 + side * 2.2;
+        // where the snow breaks off in plates and clods the edge wanders; loose snow runs smooth
+        float n1 = tNoise(vec2(along * 5.0, sign(x) * 7.0)) - 0.5, n2 = tNoise(vec2(along * 17.0, x * 13.0)) - 0.5;
+        float a = abs(x) + (n1 * 0.16 + n2 * 0.09) * vStyle.w * (0.35 + 6.0 * deep) * 0.6;
+        float dug, pack;
+        if (vFlat.y > 0.5) { // boots: one hole after another, left and right
+          float k = along / 0.42, i = floor(k), s = mod(i, 2.0) * 2.0 - 1.0;
+          vec2 q = vec2(x - s * 0.13, (fract(k) - 0.5) * 0.42) / vec2(0.075 + deep * 0.18, 0.15 + deep * 0.12);
+          float r = length(q);
+          dug = deep * (1.0 - smoothstep(0.6, 1.0, r));
+          pack = 1.0 - smoothstep(0.5, 0.8, r);
+          side *= smoothstep(0.9, 1.15, r) * (1.0 - smoothstep(1.3, 2.0, r)) * 1.6;
+          a = w + wall + brim * 0.35;
+        } else {
+          pack = 1.0 - smoothstep(w - 0.01, w + 0.02, a);
+          float t = clamp((a - w) / wall, 0.0, 1.0);
+          dug = deep * (1.0 - t * t * (3.0 - 2.0 * t));
+          // on edge it cuts deeper on the side away from the snow it throws, and the base leaves its fine lines
+          float lean = (vStyle.z - vStyle.y) / max(vStyle.y + vStyle.z, 0.001);
+          dug *= 1.0 - 0.3 * lean * clamp(x / max(w, 0.02), -1.0, 1.0) * pack;
+          dug += (sin(x * 95.0) * 0.0022 + n2 * 0.004 + (tNoise(vec2(along * 1.3, x * 40.0)) - 0.5) * 0.006) * pack * smoothstep(0.0, 0.03, deep);
+        }
+        float b = (a - w - wall * 0.8) / brim;
+        float clods = 0.72 + 0.5 * tNoise(vec2(along * 6.0, x * 9.0)) + (tNoise(vec2(along * 21.0, x * 24.0)) - 0.5) * (0.5 + 0.9 * vStyle.w);
+        float heap = side * smoothstep(0.0, 0.3, b) * (1.0 - smoothstep(0.3, 1.0, b)) * clods;
+        float dirt = clamp((0.6 - vCol.b) * 1.6, 0.0, 1.0) * pack;
+        gl_FragColor = vec4(max(dug, 0.0), max(heap, 0.0), dirt, pack) * end;
+      }`, {})
+    // the board itself, pressed into the snow where it is now
+    this.own = { uBoard: { value: new THREE.Vector4() }, uPress: { value: new THREE.Vector4() } } // x, z and which way it points; metres deep, heaped, ragged, on or off
+    this.board = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat(/* glsl */ `uniform vec4 uCutAt; uniform vec4 uBoard; varying vec2 vQ;
+      void main(){ vQ = position.xy * vec2(0.62, 1.2); vec2 at = uBoard.xy + vec2(-uBoard.w, uBoard.z) * vQ.x + uBoard.zw * vQ.y; gl_Position = vec4((at - uCutAt.xy) / uCutAt.z, 0.0, 1.0); }`, COMMON + /* glsl */ `
+      uniform vec4 uPress; uniform vec4 uBoard; varying vec2 vQ;
+      void main(){
+        float d = length(max(abs(vQ) - vec2(0.0, 0.64), 0.0)) - 0.145, wall = 0.02 + uPress.x * 0.4;
+        d += (tNoise(vQ * 14.0 + uBoard.xy * 3.0) - 0.5) * (0.02 + 0.08 * uPress.z);
+        float t = clamp(d / wall, 0.0, 1.0), brim = 0.05 + uPress.y * 2.0, b = (d - wall * 0.8) / brim;
+        gl_FragColor = vec4(uPress.x * (1.0 - t * t * (3.0 - 2.0 * t)), uPress.y * smoothstep(0.0, 0.3, b) * (1.0 - smoothstep(0.3, 1.0, b)) * (0.7 + 0.6 * tNoise(vQ * 11.0 + uBoard.xy * 5.0)), 0.0, 1.0 - smoothstep(-0.02, 0.02, d));
+      }`, this.own))
+    this.board.frustumCulled = false
+    this.stamps = new Map()
+    this.clear = new THREE.Color()
+  }
+  // lines: every Tracks there is. x, z: the middle of what you can see close to. board: { x, z, dx, dz, deep, heap, ragged } or null
+  draw(lines, x, z, board) {
+    if (!this.target) {
+      this.target = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter })
+      this.map.value = this.target.texture
+    }
+    const px = (2 * HALF_CUT) / SIZE, r = this.renderer
+    this.at.value.set(Math.round(x / px) * px, Math.round(z / px) * px, HALF_CUT, 1) // whole dots at a time, or the edges would crawl
+    for (const [t, m] of this.stamps) if (!lines.includes(t)) { this.scene.remove(m); this.stamps.delete(t) }
+    for (const t of lines) {
+      if (this.stamps.has(t)) continue
+      const m = new THREE.Mesh(t.mesh.geometry, this.strip)
+      m.frustumCulled = false
+      this.stamps.set(t, m)
+      this.scene.add(m)
+    }
+    if (board) {
+      this.own.uBoard.value.set(board.x, board.z, board.dx, board.dz)
+      this.own.uPress.value.set(board.deep, board.heap, board.ragged, 1)
+      if (!this.board.parent) this.scene.add(this.board)
+    } else this.board.removeFromParent()
+    const was = r.getRenderTarget(), alpha = r.getClearAlpha()
+    r.getClearColor(this.clear)
+    r.setClearColor(0x000000, 0)
+    r.setRenderTarget(this.target)
+    r.clear(true, false, false)
+    r.render(this.scene, this.camera)
+    r.setRenderTarget(was)
+    r.setClearColor(this.clear, alpha)
+  }
+  off() { this.at.value.w = 0 }
 }

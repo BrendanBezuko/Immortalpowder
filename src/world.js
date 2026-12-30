@@ -17,6 +17,7 @@ import { FORM_H, KIT_H, YOUNG, YOUNG_H } from './trees.js'
 import { surfaceAt } from './snow.js'
 import { parksOf, schoolPark, SCHOOL, parkDig, combAt } from './park.js'
 import { buildParkSnow } from './parksnow.js'
+import { CUT_PARS, CUT_FIND, CUT_COLOR, CUT_NORMAL, CUT_LIGHT } from './cutshader.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
@@ -51,8 +52,10 @@ const flatN = () => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 
 const snowSkin = { uSnowN: { value: flatN() }, uDriftN: { value: flatN() } }
 if (typeof document !== 'undefined') for (const [key, file] of [['uSnowN', 'snow_n.jpg'], ['uDriftN', 'drift_n.jpg']])
   new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/' + file, (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; snowSkin[key].value = t }, undefined, () => {})
-export function snowMaterial(shared) {
+// cut: { map, at } from SnowCut, for the squares near enough to have cuts in them (cutshader.js)
+export function snowMaterial(shared, cut = null) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 })
+  if (cut) mat.defines.CUT = ''
   mat.onBeforeCompile = (sh) => {
     for (const k of ['uSparkle', 'uTime', 'uDrift', 'uBlow', 'uClouds']) sh.uniforms[k] = shared[k]
     addRock(sh)
@@ -148,6 +151,16 @@ export function snowMaterial(shared) {
           }
         }
         #include <opaque_fragment>`)
+    if (!cut) return
+    sh.uniforms.uCut = cut.map
+    sh.uniforms.uCutAt = cut.at
+    // everything the snow is made of is worked out where the eye meets it, not on the smooth surface over it
+    const main = sh.fragmentShader.indexOf('void main() {')
+    sh.fragmentShader = sh.fragmentShader.slice(0, main) + CUT_PARS + '\n' + sh.fragmentShader.slice(main).replace(/vWPos/g, 'gP')
+      .replace('#include <color_fragment>', CUT_FIND + '\n#include <color_fragment>\n' + CUT_COLOR)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + CUT_NORMAL)
+      .replace('g = mix(g, corduroy(q, nf), smoothstep(0.2, 0.48, vSurf.w));', 'g = mix(g, corduroy(q, nf), smoothstep(0.2, 0.48, vSurf.w)) * (1.0 - 0.85 * max(cutPack, cutHeap));')
+      .replace('// snow on the move:', CUT_LIGHT + '\n// snow on the move:')
   }
   return mat
 }
@@ -337,7 +350,7 @@ function propMaterial(shared) {
 }
 
 export class World {
-  constructor(scene) {
+  constructor(scene, cut = null) {
     this.group = new THREE.Group()
     scene.add(this.group)
     this.chunks = new Map()
@@ -401,6 +414,8 @@ export class World {
     this.caves = prop(makeCaveRock(CAVE.R, CAVE.L), this.rockMat)
     this.caveIce = prop(makeCaveIce(CAVE.R, CAVE.L), iceMaterial())
     this.mat = snowMaterial(this.shared)
+    this.cutMat = cut && snowMaterial(this.shared, cut)
+    this.cut = cut
     this.tmp = new THREE.Object3D()
     this.color = new THREE.Color()
   }
@@ -508,9 +523,9 @@ export class World {
         const il = 1 / Math.hypot(gx, 1, gz)
         pos.set([x, (rim ? y - rimDrop : y) - drop - (far ? 0 : parkDig(x, z, cfg, step * 1.45) * (step > 1.5 ? 1.9 : 1)), z], i)
                 nor.set([-gx * il, il, -gz * il], i)
-        const steep = bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg))
-        c.copy(snow)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
+        const steep = sf.groomed ? 0 : bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg)) // the wall of a pipe is cut snow, not rock
+        c.copy(snow)
         surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 0.5 + 0.499 * combAt(x, z, cfg) : sf.water ? 0 : -Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26)) * 0.9)], (i / 3) * 4)
         const stripe = 1
         if (sf.hard > 0.62) c.lerp(ice, Math.min(1, (sf.hard - 0.6) / 0.3) * 0.6)
@@ -567,6 +582,20 @@ export class World {
     mesh.userData.segs = segs
     this.group.add(mesh)
     return mesh
+  }
+
+  // The squares that reach into the picture of the cuts look down into it; the others need not.
+  cutNear() {
+    if (!this.cutMat) return
+    const { x, y, z: R, w } = this.cut.at.value, on = w > 0 && !('LITE' in (this.mat.defines || {}))
+    for (const [key, ch] of this.chunks) {
+      const [cx, cz] = key.split(',')
+      ch.material = on && Math.abs(cx * CHUNK + CHUNK / 2 - x) < CHUNK / 2 + R && Math.abs(cz * CHUNK + CHUNK / 2 - y) < CHUNK / 2 + R ? this.cutMat : this.mat
+    }
+    for (const g of this.park.children) for (const s of g.children) if (s.userData.skin) for (const m of s.children) {
+      const b = m.geometry.boundingSphere
+      m.material = on && Math.hypot(b.center.x - x, b.center.z - y) < b.radius + R * 1.42 ? this.cutMat : this.mat
+    }
   }
 
   // is there a stream or its banks in this square

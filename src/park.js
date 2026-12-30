@@ -131,7 +131,6 @@ export const FEATURES = {
   donkey: slide('donkey rail', { L: 12, off: [[0, 1.3], [0.65, 0.5], [1, 1.3]], worth: 45 }),
   gapRail: slide('gap to rail', { L: 11, off: [[0, 0.9], [1, 0.7]], gap: 3, worth: 40 }),
   poleJam: slide('pole jam', { L: 4.5, off: [[0, 0.04], [1, 2.5]], hw: 0.7, look: 'pole', worth: 40, ramp: 1, long: 1 }),
-  log: slide('log', { L: 11, off: [[0, 0.6], [1, 0.6]], hw: 0.5, look: 'log', worth: 25 }),
   table: slide('picnic table', { L: 3, off: [[0, 0.8], [1, 0.8]], hw: 0.9, look: 'table', worth: 40 }),
   container: slide('container', { L: 12, long: 1.5, off: [[0, 2.2], [1, 2.2]], hw: 1.25, look: 'container', worth: 50, ramp: 9 }),
   double: {
@@ -267,7 +266,7 @@ export function pipeAt(x, z, c) {
 //   triple    Breckenridge's Park Lane: lines of three jumps, two sizes next to each other
 //   kickers   Absolut Park's five in a row, with the jibs before and after
 //   laax      long runs of rails with quarter pipes between them, and a line of four big kickers
-//   stash     The Stash: logs, wall rides, hips and bumps, hardly any metal
+//   stash     The Stash: tables, wall rides, hips and bumps, hardly any metal
 //   olympic   a slopestyle course: three rail sections, then three jumps, each bigger than the one before
 //   pipe      just that, with a few rails above it
 //   first     somewhere to learn: wide boxes, rollers and small jumps
@@ -287,13 +286,13 @@ export const STYLES = {
 const KNOWN = [[/stash/i, 'stash'], [/freeway/i, 'freeway'], [/park lane/i, 'triple'], [/absolut|penken|stubai|main park/i, 'kickers'], [/laax|curnius|plauns/i, 'laax'], [/slopestyle|freestyle|3 kings|carinthia|buttermilk/i, 'olympic'], [/powder park/i, 'all'], [/pipe$/i, 'pipe'], [/beginner|small|kids|mini|grom|easy|junior|progression|play/i, 'first']]
 export const styleOf = (def) => KNOWN.find(([re]) => re.test(def.name))?.[1] || (def.size === 1 ? 'first' : ['olympic', 'kickers', 'laax', 'triple', 'freeway'][Math.floor(hash2(def.name.length, def.name.charCodeAt(0), 77) * 5)])
 const DECKS = {
-  easy: ['box', 'wide', 'rail', 'rainbow', 'tube', 'updown', 'log', 'poleJam', 'aframe', 'double'],
-  hard: ['rail', 'tube', 'down', 'crail', 'box', 'rainbow', 'kink', 'poleJam', 'gapRail', 'updown', 'srail', 'double', 'wide', 'dfd', 'rainbowRail', 'aframe', 'donkey', 'coaster', 'up', 'table', 'log'],
+  easy: ['box', 'wide', 'rail', 'rainbow', 'tube', 'updown', 'poleJam', 'aframe', 'double'],
+  hard: ['rail', 'tube', 'down', 'crail', 'box', 'rainbow', 'kink', 'poleJam', 'gapRail', 'updown', 'srail', 'double', 'wide', 'dfd', 'rainbowRail', 'aframe', 'donkey', 'coaster', 'up', 'table'],
   centre: ['battleship', 'stairs', 'container'],
   tap: ['barrel', 'ball', 'tyre', 'mailbox'],
   flow: ['hip', 'spine', 'stepUp', 'volcano', 'gapJump', 'stepDown', 'rollers'],
   hips: ['hipRight', 'hip', 'hipLeft', 'doubleHip', 'gapHip'],
-  natural: ['log', 'table', 'poleJam', 'log', 'rainbow', 'log', 'wide'],
+  natural: ['table', 'poleJam', 'rainbow', 'wide', 'aframe'], // no logs: nothing in a park should look like something that fell there
   mound: ['hip', 'spine', 'volcano', 'rollers'],
 }
 const PIPE_V = 27 // where the pipe lies in a wide park, with the jump lines beside it
@@ -488,7 +487,7 @@ function findStrips(defs, place, c) {
   for (const def of defs) {
     // one that is on the map lies there; the others are looked for around the resort
     const [cx, cz, REACH, GRID] = def.at ? [def.at.x, def.at.z, 280, 35] : [ox, oz, 1500, 75]
-    const hw = def.size > 2 ? 42 : 28
+    const hw = def.size > 2 ? 42 : 28, towers = (c.resort?.lifts || []).flatMap((l) => l.towers).filter((t) => Math.hypot(t.x - cx, t.z - cz) < REACH + 900)
     let best = null
     for (const k of [1, 0.8, 0.62, 0.45, 0.33]) {
       const L = Math.max(240, Math.round([560, 850, 1250, 1600][def.size - 1] * k))
@@ -515,6 +514,8 @@ function findStrips(defs, place, c) {
         const avg = (top - prev) / L
         ys.forEach((y, i) => (cost += Math.abs(y - (top - (avg * L * i) / 8)) / 8))
         cost += 90 * Math.max(0, 0.17 - avg) + 50 * Math.max(0, avg - 0.38)
+        // a lift tower cannot be moved, so the park goes where there is none
+        for (const t of towers) { const px = (t.x - x0) * dx + (t.z - z0) * dz, pv = -(t.x - x0) * dz + (t.z - z0) * dx; if (px > -20 && px < L + 10 && Math.abs(pv) < hw + 2) cost += 7 }
         if (best && cost >= best.cost) continue
         // longer than the hill allows would mean digging it into a pit, or piling it up
         const { dev } = groomed(H, { x0, z0, dx, dz, L, hw }, true)
@@ -569,6 +570,8 @@ export function parksOf(c) {
     ? findStrips(defsOf(c), c.place, c)
     : [{ name: 'Powder Park', size: 4, pipe: true, x0: 0, z0: -PARK.s0, dx: 0, dz: -1, L: PARK.s1 - PARK.s0, hw: 42 }]
   const parks = defs.map((d) => makePark(d, c, c.dem))
+  // what is built on the mountain keeps off them: no house, pole or party stands in a park
+  if (c.resort?.clear) c.resort.clear((x, z, r) => parks.some((p) => { const q = p.local(x, z); return q.a > -30 - r && q.a < p.L + 16 + r && Math.abs(q.v) < p.hw + 4 + r }))
   kept = { parks, dem: c.dem, place: c.place, resort: c.resort, relief: c.relief, seed: c.seed, slope: c.slope, bumpiness: c.bumpiness, cliffs: c.cliffs }
   return parks
 }

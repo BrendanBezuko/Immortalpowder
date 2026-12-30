@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import './style.css'
 import { DEFAULTS, loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt, bareRock, treesInRect } from './terrain.js'
+import { roofAt, floorAt, floorGrad } from './roofs.js'
 import { plastered } from './alpine.js'
 import { MiniMap, insideDem } from './mini.js'
 import { pickSnow } from './pick.js'
@@ -40,7 +41,7 @@ import { swellAt } from './waves.js'
 import { lakeAt, SHORE } from './features.js'
 import { readPad, rumble } from './gamepad.js'
 import { setupMap } from './map.js'
-import { Tracks } from './tracks.js'
+import { Tracks, SnowCut, heapOf, cutDepth } from './tracks.js'
 import { Post } from './post.js'
 import { Clouds } from './clouds.js'
 import { gradeFor } from './grade.js'
@@ -211,15 +212,18 @@ const post = new Post(renderer, scene, camera)
 // offline: the built game keeps a copy of itself on the device (public/sw.js). Not while developing.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {})
 let glare = 1
-const world = new World(scene)
+const cut = new SnowCut(renderer)
+const world = new World(scene, cut)
 const far = new FarTerrain(scene)
 const mid = new MidTerrain(scene, world, () => snowMaterial(world.shared))
 far.mat.uniforms.uHole = mid.outer
-const crew = new Crew(scene)
+const crew = new Crew(scene, cut)
 const powder = new Powder(scene)
 const wake = new Wake(scene, world.shared.uTime)
 // How high open water stands at a point, waves and all, or null on land. Where the water is does not change: remembered.
 let shores = new Map()
+// what is under the player's feet there: the snow, or up on a roof the roof
+const floor = (x, z) => floorAt(x, z, player.y, cfg), floorSlope = (x, z) => floorGrad(x, z, player.y, cfg, gradAt)
 const waterAt = (x, z) => {
   if (shores.size > 60000) shores.clear()
   const k = Math.round(x * 3) * 4194304 + Math.round(z * 3) // one number for the two: much quicker to look up than text
@@ -246,7 +250,7 @@ const stormFront = new Front(scene)
 let buffet = 0, around = { cave: 0, trees: 0, wait: 0 }, strode = 0 // how the wind shoves you; what stands round you; metres walked since a step
 const clouds = new Clouds(), skyDome = new Sky(scene, clouds)
 const sound = new Sound()
-const tracks = new Tracks(scene)
+const tracks = new Tracks(scene, { cut: cut.at })
 let lookBack = 0
 
 // ---------- state ----------
@@ -720,7 +724,7 @@ function handle(ev) {
       setTimeout(() => say(crew.shout('oops')), 500)
     } else if (r.good) {
       bank(r.points)
-      flash(`${r.name}${ev.pipe > 0.8 ? ` · ${Math.round(ev.pipe * 3.28)} ft out of the pipe` : ''}  +${r.points}`)
+      flash(`${r.name}${ev.pipe > 0.8 ? ` · ${Math.round(ev.pipe * 3.28)} ft out of the pipe` : ev.out ? ' · out on the deck' : ''}  +${r.points}`)
       sound.thump(Math.min(2, ev.impact / 12))
       sound.land(Math.min(1, ev.impact / 16))
       rumble(0.45, 140, cfg.rumble)
@@ -1212,7 +1216,7 @@ function frame(now) {
     // it all flies up from the board you see, out in front of you, not from under your chin
     const ox = Math.sin(p.h + neck), oz = -Math.cos(p.h + neck)
     sprayAt.x = p.x + ox * cutAt; sprayAt.z = p.z + oz * cutAt
-    sprayAt.y = p.skim ? waterAt(sprayAt.x, sprayAt.z) ?? p.y : heightAt(sprayAt.x, sprayAt.z, cfg)
+    sprayAt.y = p.skim ? waterAt(sprayAt.x, sprayAt.z) ?? p.y : floor(sprayAt.x, sprayAt.z)
     if (p.skim && p.grounded) powder.wake(p, dt, sprayAt)
     else if (!p.walking && !p.swim) powder.carve('player', p, dt, true, sprayAt)
     {
@@ -1223,7 +1227,7 @@ function frame(now) {
     tracks.mesh.visible = cfg.tracks > 0
     // on foot you break a narrow trail instead of a board track
     const shape = p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
-    if (shape && !tumble && !p.swim && !(p.surf && p.surf.deep)) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)))
+    if (shape && !tumble && !p.swim && !(p.surf && p.surf.deep)) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)), { side: -p.edge * 0.9, feet: p.walking, top: floor, roof: !!roofAt(p.x, p.z, p.y, cfg) })
     else tracks.lift()
     world.update(p.x, p.z)
     mid.update(p.x, p.z)
@@ -1365,7 +1369,7 @@ function frame(now) {
   if (tumble) {
     const hit = stepTumble(tumble, dt, Math.hypot(p.vx, p.vz), p.crashT, p.grounded)
     if (hit > 1.2) {
-      powder.burst(p.x + Math.sin(p.h) * 1.8, heightAt(p.x + Math.sin(p.h) * 1.8, p.z - Math.cos(p.h) * 1.8, cfg), p.z - Math.cos(p.h) * 1.8, Math.min(1.2, hit / 5))
+      powder.burst(p.x + Math.sin(p.h) * 1.8, floor(p.x + Math.sin(p.h) * 1.8, p.z - Math.cos(p.h) * 1.8), p.z - Math.cos(p.h) * 1.8, Math.min(1.2, hit / 5))
       sound.thump(Math.min(1.4, hit / 4))
       sound.land(Math.min(1, hit / 6))
       shake = Math.max(shake, Math.min(0.8, hit / 6))
@@ -1378,10 +1382,10 @@ function frame(now) {
   const fx = Math.sin(p.h), fz = -Math.cos(p.h)
   let targetPitch
   if (p.walking) {
-    const { gx, gz } = gradAt(p.x, p.z, cfg)
+    const { gx, gz } = floorSlope(p.x, p.z)
     targetPitch = Math.atan(gx * fx + gz * fz) * 0.5 - 0.1 // on foot you look more level than the slope
   } else if (p.grounded) {
-    const { gx, gz } = gradAt(p.x, p.z, cfg)
+    const { gx, gz } = floorSlope(p.x, p.z)
     targetPitch = Math.atan(gx * fx + gz * fz) - 0.12
   } else {
     targetPitch = Math.atan2(p.vy, Math.hypot(p.vx, p.vz)) * 0.6 - 0.1
@@ -1389,8 +1393,8 @@ function frame(now) {
   // On the wall of a halfpipe you stand out from the snow, not up from the map: you and your view lean over with it, and
   // stay leaned in the air until you are back on the same wall.
   const P = cfg.park && !p.walking ? pipeAt(p.x, p.z, cfg) : null, inAir = p.pipeAir
-  const wallT = inAir ? inAir.side * 1.0 : P && p.grounded ? Math.atan(P.k) : P ? lean3.at * 0.98 : 0
-  lean3.at += (wallT - lean3.at) * Math.min(1, (inAir ? 3 : 14) * dt)
+  const wallT = inAir ? inAir.side * inAir.lean : P && p.grounded ? Math.atan(P.k) : P ? lean3.at * 0.98 : 0
+  lean3.at += (wallT - lean3.at) * Math.min(1, 14 * dt)
   if (P || inAir) [lean3.dx, lean3.dz] = [(P || inAir.P).p.dx, (P || inAir.P).p.dz]
   const banked = lean3.at * (calmEyes.matches ? 0.35 : 0.78), out = Math.abs(lean3.at) > 0.01
   let yawTo = p.h
@@ -1399,7 +1403,7 @@ function frame(now) {
     const a = fx * lean3.dx + fz * lean3.dz, w = (-fx * lean3.dz + fz * lean3.dx) / Math.max(0.12, Math.cos(lean3.at))
     yawTo = Math.atan2(lean3.dx * a - lean3.dz * w, -(lean3.dz * a + lean3.dx * w))
     if (P && p.grounded) targetPitch = Math.atan(P.up * a / Math.hypot(a, w)) - 0.14
-    else if (inAir) targetPitch = -0.32
+    else if (inAir) targetPitch = inAir.exit ? -0.2 : -0.24
   }
   const bankYaw = Math.atan2(Math.sin(yawTo - p.h), Math.cos(yawTo - p.h))
   pitch += (targetPitch - pitch) * Math.min(1, 5 * dt)
@@ -1466,10 +1470,10 @@ function frame(now) {
   // never let the eye go under the snow: not where it is, and not just ahead of it on a roll or a landing
   {
     const cx = camera.position.x, cz = camera.position.z
-    const ahead = heightAt(cx + fx * 1.2, cz + fz * 1.2, cfg) + 0.4
+    const ahead = floor(cx + fx * 1.2, cz + fz * 1.2) + 0.4
     // a steep bank or a crouch brings the slope beside you close too: keep half a metre off it all round
-    const beside = Math.max(heightAt(cx + fz * 0.6, cz - fx * 0.6, cfg), heightAt(cx - fz * 0.6, cz + fx * 0.6, cfg), heightAt(cx - fx * 0.6, cz - fz * 0.6, cfg)) + 0.25
-    if (!out) camera.position.y = Math.max(camera.position.y, heightAt(cx, cz, cfg) + 0.6, Math.min(Math.max(ahead, beside), camera.position.y + 0.5))
+    const beside = Math.max(floor(cx + fz * 0.6, cz - fx * 0.6), floor(cx - fz * 0.6, cz + fx * 0.6), floor(cx - fx * 0.6, cz - fz * 0.6)) + 0.25
+    if (!out) camera.position.y = Math.max(camera.position.y, floor(cx, cz) + 0.6, Math.min(Math.max(ahead, beside), camera.position.y + 0.5))
   }
   boardFlex.uFlex.value = Math.max(-0.6, Math.min(1.4, p.flex))
   const pressed = p.press * (p.switch ? -1 : 1) // by the board's own nose and tail
@@ -1523,7 +1527,7 @@ function frame(now) {
     const off = pressed * 0.3
     rig.position.set(Math.sin(rig.rotation.y) * off, rig.position.y, -2.1 + Math.cos(rig.rotation.y) * off)
   }
-  const under = gradAt(p.x, p.z, cfg)
+  const under = floorSlope(p.x, p.z)
   const bare = 1 - bareRock(under.gx, under.gz) * (1 - plastered(p.x, p.z, cfg)) // no snow to sink into on a bare face
   const onSnow = p.grounded && !p.grind && walkAmt < 0.02
   {
@@ -1548,7 +1552,7 @@ function frame(now) {
   if (lookBack < 0.02 && p.grounded && !p.walking) {
     // follow the line of sight through the board to the surface
     tmpV.copy(boardAt).sub(camera.position)
-    const over = (k) => camera.position.y + tmpV.y * k - heightAt(camera.position.x + tmpV.x * k, camera.position.z + tmpV.z * k, cfg)
+    const over = (k) => camera.position.y + tmpV.y * k - floor(camera.position.x + tmpV.x * k, camera.position.z + tmpV.z * k)
     let lo = 0, hi = 1.6
     for (let i = 0; i < 6; i++) { const k = (lo + hi) / 2; if (over(k) > 0) lo = k; else hi = k }
     cutAt += (Math.hypot(tmpV.x, tmpV.z) * lo - cutAt) * Math.min(1, 10 * dt)
@@ -1556,7 +1560,7 @@ function frame(now) {
   {
     const wasUp = lay > 0.02
     lay += ((p.grounded && !p.walking ? 1 : 0) - lay) * Math.min(1, 14 * dt)
-    const g = gradAt(boardAt.x, boardAt.z, cfg)
+    const g = floorSlope(boardAt.x, boardAt.z)
     tmpV.set(-g.gx, 1, -g.gz).normalize()
     snowUp.lerp(tmpV, wasUp ? Math.min(1, 16 * dt) : 1).normalize()
     tmpV.copy(snowUp).applyQuaternion(tmpQ.copy(camera.quaternion).invert())
@@ -1599,7 +1603,7 @@ function frame(now) {
     // the far end follows the lie of the snow behind the board, not the camera's own flat plane
     const len = trailLen * (1 - 0.45 * Math.abs(Math.sin(backAng - p.h - neck + hollow.userData.yaw))) // broadside it is as wide as the board is long
     const bx = -Math.sin(backAng) * len, bz = Math.cos(backAng) * len
-    trailEnd.set(bx, heightAt(boardAt.x + bx, boardAt.z + bz, cfg) - heightAt(boardAt.x, boardAt.z, cfg), bz)
+    trailEnd.set(bx, floor(boardAt.x + bx, boardAt.z + bz) - floor(boardAt.x, boardAt.z), bz)
     trailEnd.addScaledVector(snowUp, -Math.max(0, trailEnd.dot(snowUp))) // never up over the tail of the board
     trailEnd.applyQuaternion(tmpQ.copy(camera.quaternion).invert())
     trailBack.value.copy(trailEnd).applyQuaternion(tmpQ.copy(hollow.quaternion).invert())
@@ -1640,11 +1644,30 @@ function frame(now) {
     camera.updateMatrixWorld()
     markSpot(spotUnder(mouse.x, mouse.y))
   } else pickMark.visible = false
+  cutSnow(p, onSnow)
   if (import.meta.env.DEV && window.__view) { const v = window.__view; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]) } // dev: look at a spot from anywhere
   post.render(glare, lens)
+}
+// Presses the board and every track near you into the snow, for the snow to be drawn with (cutshader.js).
+function cutSnow(p, onSnow) {
+  if (cfg.quality === 'mobile' || !(cfg.tracks > 0) || state === 'menu' || state === 'map') { cut.off(); world.cutNear(); return }
+  hollow.visible = false // the snow itself has the hollow in it
+  camera.updateMatrixWorld()
+  hollow.getWorldQuaternion(tmpQ)
+  tmpV.set(0, 0, -1).applyQuaternion(tmpQ).setY(0).normalize()
+  let bx = boardAt.x, bz = boardAt.z
+  if (lookBack > 0.02) { // the drawn board turns away with your head; the one in the snow stays under you
+    tmpV.set(Math.sin(p.h + p.butter), 0, -Math.cos(p.h + p.butter))
+    bx = p.x + tmpV.x * 1.15
+    bz = p.z + tmpV.z * 1.15
+  }
+  const fx = snowFx(p.surf?.kind), board = onSnow && !p.skim && !tumble && !roofAt(p.x, p.z, p.y, cfg) ? { x: bx, z: bz, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx), heap: heapOf(fx) * (0.4 + 0.6 * Math.min(1, Math.hypot(p.vx, p.vz) / 8)), ragged: fx.ragged } : null
+  camera.getWorldDirection(tmpV)
+  cut.draw([tracks, ...crew.riders.map((r) => r.tracks)], camera.position.x + tmpV.x * 7, camera.position.z + tmpV.z * 7, board)
+  world.cutNear()
 }
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, wake, crew, camera, world, mid, far, scene, post, renderer }
+if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, wake, crew, cut, camera, world, mid, far, scene, post, renderer }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

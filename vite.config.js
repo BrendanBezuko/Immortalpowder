@@ -5,5 +5,6 @@ export default defineConfig({
   base: './', // relative paths so GitHub Pages project sites work
   server: { host: 'localhost', port: 5173 },
   preview: { host: 'localhost', port: 4173 },
-  test: { environment: 'node' },
+  // the long tests ride whole parks: a few seconds each, more on a busy machine
+  test: { environment: 'node', testTimeout: 20000 },
 })

@@ -8,6 +8,7 @@ export function modeOf(p) {
   if (!p.grounded) return 'air'
   if (p.charge > 0) return 'crouch'
   if (p.railIn > 0) return 'toRail'
+  if (p.wallV != null) return 'pipe'
   if (p.pressEnd) return 'press'
   return 'ride'
 }
@@ -18,6 +19,7 @@ export function keysFor(mode) {
     air: [['A D', 'With your spin: faster, against: slower'], ['W S', 'Flip: faster, slower'], ['Space', 'Hold, then a direction: grab'], ['C', 'Look back']],
     press: [['A D', 'Butter round'], ['W', 'Nose press'], ['S', 'Tail press · skims water'], ['Space', 'Pop off it']],
     toRail: [['A D', 'Hold: boardslide'], ['W', 'Hold: nose press'], ['S', 'Hold: tail press'], ['W+A', 'Nose slide'], ['W+D', 'Nose slide'], ['S+A', 'Tail slide'], ['S+D', 'Tail slide'], ['Space', 'Hold: crouch']],
+    pipe: [['A D', 'Carve'], ['W', 'Straight at the wall: out on the deck'], ['S', 'At an angle: pump, back in'], ['Space', 'Hold: crouch, let go: pop'], ['C', 'Look back'], ['U', 'Stuck: get out']],
     rail: [['A D', 'Balance'], ['W', 'Nose press'], ['S', 'Tail press · skims water'], ['Space', 'Hold, let go: hop']],
     walk: [['W S', 'Run'], ['A D', 'Turn'], ['F', 'Strap in'], ['T', 'Look round, go'], ['Mouse', 'Drag: look'], ['Click', 'Go there']],
   }[mode]
@@ -27,6 +29,7 @@ export function stickFor(mode, set = 0) {
   if (mode === 'crouch') return { up: 'Front flip', down: 'Back flip', left: 'Spin', right: 'Spin', tl: 'Up first: rodeo', tr: 'Side first: cork' }
   if (mode === 'air') return { up: grabName(0, 1, set), down: grabName(0, -1, set), left: grabName(-1, 0, set), right: grabName(1, 0, set) }
   if (mode === 'ride') return { up: 'Faster, nose press', down: 'Tail press', left: 'Carve', right: 'Carve', tr: 'Up then side: butter' }
+  if (mode === 'pipe') return { up: 'Straight: out on the deck', down: 'Angled: pump, back in', left: 'Carve', right: 'Carve' }
   if (mode === 'toRail') return { up: 'Nose press', down: 'Tail press', left: 'Boardslide', right: 'Boardslide', tr: 'Corners: nose / tail slide' }
   if (mode === 'rail') return { up: 'Nose press', down: 'Tail press', left: 'Balance', right: 'Balance' }
   if (mode === 'press') return { left: 'Butter', right: 'Butter' }

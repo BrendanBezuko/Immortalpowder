@@ -1,5 +1,6 @@
-import { heightAt, gradAt, treeHit, rockHit, trunkOf } from './terrain.js'
-import { surfaceAt, surfaceParams } from './snow.js'
+import { heightAt as snowAt, gradAt as snowGrad, treeHit, rockHit, trunkOf } from './terrain.js'
+import { surfaceAt as snowKind, surfaceParams } from './snow.js'
+import { roofAt, floorAt, floorGrad, chimneyHit, overHouse } from './roofs.js'
 import { railAt, railPoint, railAimed, landingOf, solidHit, onWall, inPark, pipeAt } from './park.js'
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
@@ -9,6 +10,12 @@ import { propHit } from './solids.js'
 import { stepWind, throwTurns, unitOf } from './wind.js'
 
 const TAU = Math.PI * 2
+// While someone is being moved, the ground is what is under their feet: up on a roof it is the roof.
+let feet = -Infinity
+const heightAt = (x, z, c) => (feet > -Infinity ? floorAt(x, z, feet, c) : snowAt(x, z, c))
+const gradAt = (x, z, c) => (feet > -Infinity ? floorGrad(x, z, feet, c, snowGrad) : snowGrad(x, z, c))
+const ROOF_SNOW = { depth: 0.8, hard: 0.55, crust: 0, wet: 0, kind: 'packed' }
+const surfaceAt = (x, z, gx, gz, c, fresh, y) => (feet > -Infinity && roofAt(x, z, feet, c)?.y > snowAt(x, z, c) ? ROOF_SNOW : snowKind(x, z, gx, gz, c, fresh, y))
 export const wrapPi = (a) => a - TAU * Math.round(a / TAU)
 const nearestMultipleErr = (a, m) => Math.abs(a - m * Math.round(a / m))
 
@@ -64,7 +71,7 @@ function basePlayerState(cfg, at) {
     walking: false, swim: false, swimT: 0, cold: 0, dip: 0, skim: 0, skimD: 0, walkT: 0, walkV: 0, setup: 0, railIn: 0, railSet: false, sideDown: false, endT: 0, pair: null, grabLock: 0, dirT: [0, 0], pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
     stop: 0, // hockey stop: -1 heel side (A) .. 1 toe side (D), how far the board is thrown across the line
-    pipeAir: null, wallV: null, lipPop: 0, lipT: 0, // out of a halfpipe; speed along its walls; a pop on the way to its lip
+    pipeAir: null, wallIn: 0, wallV: null, lipPop: 0, lipT: 0, // out of a halfpipe; speed along its walls; a pop on the way to its lip
     stall: null, wallT: 0, // hanging on a coping; seconds up on a wall ride
     gvy: null, // vertical speed over the snow last step (null just after landing)
     human: false, // the player: has to balance, and winds tricks up before the jump. The crew steer theirs in the air
@@ -139,9 +146,33 @@ function unroll(p, { p: k }, by) {
 }
 const wallGrad = ({ p: k, k: s, c, up }) => ({ gx: k.dx * up - (k.dz * s) / c, gz: k.dz * up + (k.dx * s) / c })
 const PUMP = 0.62 // you push through the transitions as every pipe rider does: a wall costs you less than it gives back
+const PUMP_IN = 0.4, PUSH_IN = 4.5, PUSH_MAX = 19 // with S held you pump: it costs less still, and you push speed out of the curve (m/s², up to m/s)
 const PIPE_DRAG = 2.1 // and the firm snow, and all that edge, hold you to a speed you can ride
+const LEAD = 1.15 // metres the board is out in front of you: when it is past the lip you are off, not when your feet get there
+const STRAIGHT = 0.85 // radians (49 degrees) from the line of the pipe: from here on you are hitting the wall straight on
+// Is this someone riding at a wall of the pipe, or on one? Then W and S are for the pipe, and no press or brake.
+const onPipe = (p, P) => {
+  if (!P || !(P.e > 0.3) || !p.grounded) return false
+  const { dx, dz } = P.p, va = p.vx * dx + p.vz * dz, up = Math.abs(-p.vx * dz + p.vz * dx) * P.c, sp = Math.hypot(va, up)
+  return sp > 4 && (Math.abs(P.k) > 0.1 || up > sp * 0.3)
+}
+// Over the lip from the deck: you tip in and ride down the wall, with the speed you had, not out into the middle of it.
+function dropIn(p, x, z, cfg, events) {
+  const P = pipeAt(x, z, cfg)
+  if (!P || P.e < 0.3 || Math.abs(P.k) < 1) return false
+  const { dx, dz } = P.p, side = Math.sign(P.w), va = p.vx * dx + p.vz * dz, inn = side * (p.vx * dz - p.vz * dx)
+  if (inn <= 0 || inn > 13) return false
+  const on = P.p.at(P.u + P.o.a, P.o.v + side * (P.lip - 0.06)), at = pipeAt(on.x, on.z, cfg)
+  if (!at) return false
+  const down = -side * Math.max(3.5, inn) / at.c
+  Object.assign(p, { x: on.x, z: on.z, y: heightAt(on.x, on.z, cfg), vx: dx * va - dz * down, vz: dz * va + dx * down, gvy: null, wallIn: 0 })
+  p.h = Math.atan2(p.vx, -p.vz)
+  events.push({ type: 'dropIn' })
+  return true
+}
 // Moves you along the snow of the pipe, or off its lip. False when an ordinary move will do.
-function ridePipe(p, P, pop, cfg, dt, events) {
+// Hit a wall straight on with W held and you go out over the lip and land on the deck. Otherwise you come back in.
+function ridePipe(p, P, pop, cfg, dt, events, input) {
   const { dx, dz } = P.p, va = p.vx * dx + p.vz * dz, vw = -p.vx * dz + p.vz * dx, side = Math.sign(vw), up = Math.abs(vw) * P.c
   const rising = side === Math.sign(P.w) && P.e > 0.3
   if (pop > 0) {
@@ -162,24 +193,33 @@ function ridePipe(p, P, pop, cfg, dt, events) {
   }
   p.lipT = Math.max(0, (p.lipT || 0) - dt)
   const x = p.x + p.vx * dt, z = p.z + p.vz * dt, w = P.w + vw * dt
-  if (Math.abs(w) >= P.lip - 0.03 && rising) {
+  // how squarely you came at this wall, taken where it begins to rise
+  if (Math.abs(P.k) < 0.12) p.wallIn = Math.atan2(up, Math.abs(va))
+  const lead = Math.abs(P.k) > 1.2 ? (LEAD * up) / (Math.hypot(up, va) || 1) : 0
+  if (rising && (Math.abs(w) >= P.lip - 0.03 || P.deck - p.y - up * dt < lead)) {
     // out of the pipe: nearly straight up, and just enough back towards the middle to come down on the same wall
-    const lip = side * (P.lip - 0.04), on = P.p.at(P.u + P.o.a + va * dt, P.o.v + lip)
-    const vy = (up * Math.abs(P.k)) / P.c + (p.lipT > 0 ? p.lipPop : 0), left = (2 * vy) / cfg.gravity
-    const back = (-side * 0.75) / Math.max(0.5, left), popped = p.lipT > 0
+    const early = P.deck - p.y - up * dt > 0.1, lip = side * (early ? Math.min(P.lip - 0.04, Math.abs(w)) : P.lip - 0.04), on = P.p.at(P.u + P.o.a + va * dt, P.o.v + lip)
+    const popped = p.lipT > 0, vy = (up * Math.abs(P.k)) / P.c + (popped ? p.lipPop : 0)
     p.x = on.x
     p.z = on.z
+    p.y = early ? Math.max(p.y + vy * dt, heightAt(on.x, on.z, cfg)) + 0.02 : P.deck + 0.03
+    const under = P.deck - p.y, atLip = Math.sqrt(Math.max(0, vy * vy - 2 * cfg.gravity * Math.max(0, under)))
+    const exit = p.human && !popped && !!input.tuck && !input.jumpHeld && (p.wallIn || 0) > STRAIGHT && atLip > 0.5
+    // out on to the deck you go no higher than you have to; back in, all of it goes up
+    const go = exit ? Math.sqrt(Math.min(5, Math.max(3.4, atLip)) ** 2 + 2 * cfg.gravity * Math.max(0, under)) : vy
+    const left = (go + Math.sqrt(Math.max(0, go * go + 2 * cfg.gravity * (exit ? -under : 1.8)))) / cfg.gravity
+    const back = exit ? 0 : (-side * 1.05) / Math.max(0.5, left)
     p.vx = dx * va - dz * back
     p.vz = dz * va + dx * back
-    p.y = P.deck + 0.03
-    p.vy = vy + va * P.up
+    p.vy = go + va * P.up
     p.grounded = false
     p.gvy = null
     p.wallV = null
     p.lipT = 0
-    const lipAt = (px, pz) => P.p.ground(P.p.local(px, pz).a), down = -side * Math.max(0.3, vy / 6)
+    const lipAt = (px, pz) => P.p.ground(P.p.local(px, pz).a)
     launch(p, events, popped)
-    p.pipeAir = { P, side, left, lip: lipAt, high: 0, to: Math.atan2(dx * va - dz * down, -(dz * va + dx * down)) }
+    // lean: how far you stand out from the wall. It is the wall's own angle as you leave it, and stays with you
+    p.pipeAir = { P, side, left, all: left, lip: lipAt, high: 0, exit, out: exit ? Math.min(5, Math.max(3.8, up * 0.4)) : 0, va, turn: Math.atan2(up, va), lean: Math.atan(Math.abs(P.k)) }
     p.flipHeld = !popped
     startThrow(p, cfg, popped ? p.lipPop : undefined, events)
     return true
@@ -194,7 +234,38 @@ function ridePipe(p, P, pop, cfg, dt, events) {
   return true
 }
 
+// In the air out of the pipe. The nose goes up the wall as you leave it, comes round level at the top and points back down
+// the wall by the time you are on it again, as the arc you fly does. You stay lying out from the wall the whole way, so the
+// lip goes by under your feet and not under your chin.
+function airOut(p, o, dt) {
+  const { dx, dz } = o.P.p, t = Math.min(1, 1 - o.left / o.all)
+  o.left -= dt
+  let a, w
+  if (o.exit) {
+    if (p.y > o.lip(p.x, p.z) + 0.12 && !o.over) { // over the lip: now out across the deck
+      o.over = true
+      p.vx = dx * o.va - dz * o.side * o.out
+      p.vz = dz * o.va + dx * o.side * o.out
+    }
+    if (o.over) o.lean *= Math.exp(-7 * dt)
+    a = Math.cos(o.turn)
+    w = Math.sin(o.turn) * (o.over ? 1 : Math.cos(o.lean))
+  } else {
+    o.lean += (1.2 - o.lean) * Math.min(1, 1.5 * dt)
+    const turn = o.turn * (1 - 2 * t * t * (3 - 2 * t))
+    a = Math.cos(turn)
+    w = Math.sin(turn) * Math.cos(o.lean)
+  }
+  w *= o.side
+  const to = Math.atan2(dx * a - dz * w, -(dz * a + dx * w))
+  p.h += wrapPi(to - p.h) * Math.min(1, 14 * dt)
+}
+
 export function stepPlayer(p, input, cfg, dt) {
+  feet = p.y
+  try { return step(p, input, cfg, dt) } finally { feet = -Infinity }
+}
+function step(p, input, cfg, dt) {
   const events = []
   const G = cfg.gravity
   const wind = cfg.wind || { x: 0, z: 0 }
@@ -223,7 +294,13 @@ export function stepPlayer(p, input, cfg, dt) {
   if (p.human) input = stepWind(p, input, dt)
   // about to slide on to a rail: a side pressed now sets up the slide, and does not carve you off the line or butter
   p.railIn = p.human && p.grounded && !p.walking && !p.stall && cfg.park ? railAhead(p, cfg) : 0
-  if (p.human) stepPair(p, input, lean0, dt)
+  const inPipe = p.human && cfg.park && p.grounded && !p.walking && !p.stall ? pipeAt(p.x, p.z, cfg) : null
+  const wallKeys = onPipe(p, inPipe), pumping = wallKeys && !!input.brake && !input.jumpHeld // on the pipe W and S work the wall
+  if (wallKeys) {
+    p.pair = null
+    p.endT = 0
+    if (input.brake && !input.jumpHeld) input = { ...input, brake: false }
+  } else if (p.human) stepPair(p, input, lean0, dt)
   if (!p.walking && !p.swim && !p.stall && !p.grind) pullToRail(p, lean0, cfg, dt)
   if (p.railSet && p.railIn > 0 && !input.jumpHeld && !input.halt) {
     lean = 0
@@ -232,7 +309,7 @@ export function stepPlayer(p, input, cfg, dt) {
   if (p.pair === 'brake' && p.grounded && !input.jumpHeld) input = { ...input, halt: true }
   let steer = (input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)) * control
   // on snow, for you: W and S press the nose and the tail (with A / D, a butter). Not with jump held: that is the preload.
-  const leaning = p.human && p.grounded && !input.jumpHeld && p.charge === 0 && !input.halt && Math.hypot(p.vx, p.vz) > (p.pressEnd ? 2.2 : 3) ? (input.tuck ? 1 : 0) - (input.brake ? 1 : 0) : 0
+  const leaning = p.human && !wallKeys && p.grounded && !input.jumpHeld && p.charge === 0 && !input.halt && Math.hypot(p.vx, p.vz) > (p.pressEnd ? 2.2 : 3) ? (input.tuck ? 1 : 0) - (input.brake ? 1 : 0) : 0
   if (p.grounded && !p.walking && !p.stall && (input.pressF || input.pressB || input.halt || (p.human ? p.pair === 'butter' : input.brake))) steer *= 0.12 // it swings the board or picks the edge instead
   // critically damped spring: smooth onset and release, no overshoot (buttery)
   p.edgeV = (p.edgeV || 0) + (95 * (steer - p.edge) - 19 * (p.edgeV || 0)) * dt
@@ -340,9 +417,15 @@ export function stepPlayer(p, input, cfg, dt) {
     if (p.crashT <= 0) carveRound(p, dh, Math.min(0.9, sprm.grip) * Math.min(1, ae * 1.6) * (1 - Math.abs(p.stop)), gx, gz)
     if (P) { // on a wall gravity pulls you along the snow by as much as it is steep, right up to vertical
       const down = (G * P.up) / (1 + P.up * P.up), rising = P.k * (-p.vx * P.p.dz + p.vz * P.p.dx) > 0
-      const over = ((G * P.k) / P.c) * (rising ? PUMP : 1)
+      const over = ((G * P.k) / P.c) * (rising ? (pumping ? PUMP_IN : PUMP) : 1)
       p.vx -= (P.p.dx * down - P.p.dz * over) * dt
       p.vz -= (P.p.dz * down + P.p.dx * over) * dt
+      const now = Math.hypot(p.vx, p.vz)
+      if (pumping && now < PUSH_MAX && Math.abs(P.k) > 0.1) { // pushing through the curve
+        const k = 1 + (PUSH_IN * dt) / Math.max(1, now)
+        p.vx *= k
+        p.vz *= k
+      }
     } else {
       // up a take-off you stand up into it, and keep more of your speed than a sack of flour would
       const ease = sf.groomed && cfg.park && p.vx * gx + p.vz * gz > 0 && inPark(p.x, p.z, cfg) ? 0.65 : 1
@@ -470,10 +553,11 @@ export function stepPlayer(p, input, cfg, dt) {
 
     if (P) {
       unroll(p, P, 1 / P.c)
-      if (ridePipe(p, P, pop, cfg, dt, events)) return events
+      if (ridePipe(p, P, pop, cfg, dt, events, input)) return events
     }
     if (hitWall(p, cfg, dt, events)) p.gvy = null
     const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt
+    if (!P && cfg.park && pop <= 0 && dropIn(p, nx, nz, cfg, events)) return events
     const g2 = gradAt(p.x, p.z, cfg)
     const vyT = p.vx * g2.gx + p.vz * g2.gz
     // You leave the snow with the velocity you arrived with, not the slope of the drop you are going over: a
@@ -515,9 +599,7 @@ export function stepPlayer(p, input, cfg, dt) {
   } else {
     p.vy -= G * dt
     if (p.pipeAir) { // you come round in the air to drop back in the way you are going
-      const o = p.pipeAir
-      p.h += wrapPi(o.to - p.h) * Math.min(1, dt / Math.max(dt, o.left))
-      o.left -= dt
+      airOut(p, p.pipeAir, dt)
     } else if (!p.guided) {
       p.vx += wind.x * 0.06 * dt
       p.vz += wind.z * 0.06 * dt
@@ -599,13 +681,19 @@ export function stepPlayer(p, input, cfg, dt) {
         grab: p.airTime > 0 && p.grabTime / p.airTime > 0.4,
         grabName: bestGrab(p), surface: ls.kind,
         drop: Math.max(0, p.peak - ground),
-        pipe: p.pipeAir ? Math.max(0, p.pipeAir.high) : 0, // metres out of the pipe
+        out: !!p.pipeAir?.exit, // over the lip and on to the deck
+        pipe: p.pipeAir && !p.pipeAir.exit ? Math.max(0, p.pipeAir.high) : 0, // metres out of the pipe
       }
       if (P) {
         const { dx, dz } = P.p, va = p.vx * dx + p.vz * dz, vw = -p.vx * dz + p.vz * dx
         const on = (vw + (p.vy - va * P.up) * P.k) / (P.c * P.c)
         p.vx = dx * va - dz * on
         p.vz = dz * va + dx * on
+      }
+      if (p.pipeAir?.exit && !P) { // down on the deck: you turn along it, or you would be off its far side
+        const { dx, dz } = p.pipeAir.P.p, v = Math.max(6, Math.hypot(p.vx, p.vz) * 0.95)
+        p.vx = v * dx
+        p.vz = v * dz
       }
       p.pipeAir = null
       p.y = ground
@@ -643,7 +731,9 @@ export function stepPlayer(p, input, cfg, dt) {
     const r = rockHit(p.x, p.z, 0.45, cfg)
     if (r && off < r.s * 0.9) knock(p, r, 0.45 + rockReach(r, p.x - r.x, p.z - r.z), 0.25, 'ROCK!', cfg, dt, events)
     const b = cfg.resort?.solid?.(p.x, p.z, 0.45) // a lift tower, a power pole or a chalet
-    if (b) knock(p, b, 0.45 + b.r, 0.2, b.what, cfg, dt, events)
+    if (b && !(b.house && overHouse(b.house, p.y, cfg))) knock(p, b, 0.45 + b.r, 0.2, b.what, cfg, dt, events)
+    const pot = cfg.resort ? chimneyHit(p.x, p.z, p.y, 0.45, cfg) : null
+    if (pot) knock(p, pot, 0.45 + pot.r, 0.2, pot.what, cfg, dt, events)
   }
   const wall = keepOut(p, cfg)
   if (wall) {
@@ -749,8 +839,15 @@ function stepWalk(p, input, cfg, dt, events) {
   }
   p.x += fx * sp * dt
   p.z += fz * sp * dt
-  p.y = heightAt(p.x, p.z, cfg)
-  keepOut(p, cfg)
+  const ground = heightAt(p.x, p.z, cfg)
+  if (p.y - ground > 0.9) { // walked off the edge of a roof
+    p.dropV = (p.dropV || 0) + cfg.gravity * dt
+    p.y = Math.max(ground, p.y - p.dropV * dt)
+  } else {
+    p.dropV = 0
+    p.y = ground
+  }
+  if (!p.dropV) keepOut(p, cfg)
   p.vx = fx * sp
   p.vz = fz * sp
   p.vy = 0

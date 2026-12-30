@@ -125,10 +125,10 @@ export function solidsOf(plan) {
   const out = []
   for (const l of plan.lifts) for (const t of l.towers) out.push({ x: t.x, z: t.z, r: l.spec.tower, what: 'LIFT TOWER!' })
   for (const k of plan.chalets) {
-    if (!k.w) { out.push({ x: k.x, z: k.z, r: k.r * 0.8, what: 'CHALET!' }); continue }
+    if (!k.w) { out.push({ x: k.x, z: k.z, r: k.r * 0.8, what: 'CHALET!', house: k }); continue }
     // a long building: a row of circles along it
     const n = Math.max(1, Math.round(k.w / k.d)), ux = Math.cos(k.turn), uz = -Math.sin(k.turn), r = Math.max(k.d, k.w / n) * 0.52
-    for (let i = 0; i < n; i++) { const t = ((i + 0.5) / n - 0.5) * k.w; out.push({ x: k.x + ux * t, z: k.z + uz * t, r, what: 'BUILDING!' }) }
+    for (let i = 0; i < n; i++) { const t = ((i + 0.5) / n - 0.5) * k.w; out.push({ x: k.x + ux * t, z: k.z + uz * t, r, what: 'BUILDING!', house: k }) }
   }
   for (const p of plan.power) for (const q of p.pts) out.push({ x: q.x, z: q.z, r: p.big ? 2.2 : 0.2, what: p.big ? 'PYLON!' : 'POLE!' })
   return out

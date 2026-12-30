@@ -65,6 +65,7 @@ export function buildParkSnow(park, cfg, mat, heightAt) {
     }
   }
   const group = new THREE.Group()
+  group.userData.skin = true
   for (const b of bins.values()) {
     const g = new THREE.BufferGeometry(), col = new Float32Array(b.n * 3), surf = new Float32Array(b.n * 4)
     for (let i = 0; i < b.n; i++) {

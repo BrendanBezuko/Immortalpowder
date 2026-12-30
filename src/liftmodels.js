@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { heightAt } from './terrain.js'
 import { standLift, carriersAt } from './lifts.js'
 import { tex } from './gear.js'
+import { houseScale, SUNK, roofLine, EAVE, GABLE } from './roofs.js'
 
 // A resort's lifts, chalets and power lines, drawn. Everything is built from boxes and cylinders here: nothing to download.
 // Lifts are stood up as you come within sight of them and taken down again behind you; their chairs, cabins and bars
@@ -81,15 +82,23 @@ function stationGeo(type, sp, tint) {
 }
 
 // ---------- chalets ----------
+// The snow on a chalet's roof: one blanket over the crest and down to both eaves, thinning out at its edges.
+function roofSnow() {
+  const shape = new THREE.Shape(), n = 24, at = (i) => -EAVE + (2 * EAVE * i) / n
+  shape.moveTo(-EAVE, roofLine(EAVE) - 0.5)
+  for (let i = 0; i <= n; i++) shape.lineTo(at(i), roofLine(at(i)))
+  for (let i = n; i > 0; i--) shape.lineTo(at(i), roofLine(at(i)) - 0.5)
+  return part(new THREE.ExtrudeGeometry(shape, { depth: 2 * GABLE, bevelEnabled: false, steps: 1 }), SNOW, 0, 0, -GABLE)
+}
 // A timber chalet on a stone footing that goes down into the slope, a steep roof under a thick slab of snow, a balcony
 // across the front, and the lights on. Origin on the snow at its middle, front towards +z. About 9 m by 7.
 function chaletGeo() {
-  const lean = 0.62, roof = (s) => [box(6, 0.26, 8.6, OLD, s * 2.3, 6.25, 0, 0, 0, -s * lean), box(6.1, 0.5, 8.7, SNOW, s * 2.08, 6.56, 0, 0, 0, -s * lean)]
+  const lean = 0.62, roof = (s) => [box(5.5, 0.26, 8.6, OLD, s * 2.42, 6.0, 0, 0, 0, -s * lean)]
   const win = (x, y, z, ry) => box(1.05, 1.15, 0.12, WARM, x, y, z, 0, ry)
   return mergeGeometries([
     box(9.3, 6, 7.3, STONE, 0, -2.3, 0), box(9, 2.6, 7, WOOD, 0, 2, 0), box(9.3, 1.7, 7.3, OLD, 0, 4.1, 0),
-    box(6.4, 1.3, 7.2, OLD, 0, 5.5, 0), box(3.4, 1.2, 7.2, OLD, 0, 6.7, 0), // the gable, under the roof
-    ...roof(1), ...roof(-1),
+    box(5.5, 1.2, 7.2, OLD, 0, 5.5, 0), box(2.5, 1.1, 7.2, OLD, 0, 6.6, 0), // the gable, under the roof
+    ...roof(1), ...roof(-1), roofSnow(),
     box(0.95, 2.6, 0.95, STONE, 2.5, 7.3, -1.6), box(1.15, 0.3, 1.15, SNOW, 2.5, 8.7, -1.6), // the chimney
     box(9.6, 0.16, 1.3, OLD, 0, 3.3, 4.1), box(9.6, 0.08, 0.08, OLD, 0, 4.2, 4.72), ...[-4.7, -2.35, 0, 2.35, 4.7].map((x) => box(0.09, 0.9, 0.09, OLD, x, 3.75, 4.72)), // the balcony
     box(9.7, 0.2, 1.4, SNOW, 0, 3.48, 4.1),
@@ -277,10 +286,8 @@ export class Lifts {
   chalets(list) {
     const group = new THREE.Group(), m = this.many(this.geo('chalet', chaletGeo), list.length, group)
     list.forEach((k, i) => {
-      const s = k.r / CHALET_R, y = heightAt(k.x, k.z, this.cfg) - 0.2
       // a real building is the same house drawn to its own footprint, with a roof no taller than a big lodge's
-      if (k.w) this.place(m, i, k.x, y, k.z, k.turn, k.w / 9.3, Math.min(1.7, Math.max(0.55, Math.sqrt((k.w * k.d) / 68) * 0.85)), k.d / 7.3)
-      else this.place(m, i, k.x, y, k.z, k.turn, s, k.kind === 'lodge' ? s * 0.8 : s, s)
+      this.place(m, i, k.x, heightAt(k.x, k.z, this.cfg) - SUNK, k.z, k.turn, ...houseScale(k))
     })
     return { group }
   }

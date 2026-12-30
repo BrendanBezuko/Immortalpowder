@@ -2,6 +2,8 @@ import { rockPoint, rockReach, rockShapeOf, rockTurnOf } from '../src/shapes.js'
 import { propHit } from '../src/solids.js'
 import { SEATS, seatOf } from '../src/seat.js'
 import { SNOW_FX } from '../src/snow.js'
+import { roofAt, floorAt, overHouse } from '../src/roofs.js'
+import { cutDepth } from '../src/tracks.js'
 import { wakeAt, ringAt, armAt } from '../src/wake.js'
 import { ribbon, restOn } from '../src/watermesh.js'
 import { existsSync } from 'fs'
@@ -1855,7 +1857,7 @@ describe('terrain parks', () => {
     expect(levels(absolut).length).toBeGreaterThanOrEqual(3) // jump after jump
     expect(Math.min(...absolut.rails.map((r) => r.pts[0].a))).toBeLessThan(levels(absolut)[0]) // rails first
     const stash = at('The Stash', 3)
-    expect([stash.style, kicks(stash).length, stash.rails.some((r) => r.look === 'log')]).toEqual(['stash', 0, true])
+    expect([stash.style, kicks(stash).length, stash.rails.some((r) => r.look === 'log')]).toEqual(['stash', 0, false]) // no logs in a park
     expect(kicks(at('Grom Park', 1)).every((o) => o.s <= 1)).toBe(true)
     for (const p of [park, absolut, stash, at('Freeway', 4, 0, 0, true)]) {
       const boxes = [...kicks(p).map((o) => [o.a - o.L, o.a + o.T, o.v - o.W, o.v + o.W]), ...p.rails.filter((r) => !/battleship|double|handrail|hubba/.test(r.label)).map((r) => [r.pts[0].a, r.pts[r.pts.length - 1].a, Math.min(...r.pts.map((q) => q.v)) - r.hw, Math.max(...r.pts.map((q) => q.v)) + r.hw])]
@@ -2179,7 +2181,7 @@ describe('goals, close calls and rank', () => {
     expect(modeOf(p)).toBe('ride')
     expect(modeOf({ ...p, charge: 0.2 })).toBe('crouch')
     expect(modeOf({ ...p, grounded: false })).toBe('air')
-    for (const m of ['ride', 'crouch', 'air', 'press', 'rail', 'walk']) expect(keysFor(m).length * Object.keys(stickFor(m)).length).toBeGreaterThan(0)
+    for (const m of ['ride', 'crouch', 'air', 'press', 'rail', 'walk', 'pipe']) expect(keysFor(m).length * Object.keys(stickFor(m)).length).toBeGreaterThan(0)
   })
 })
 
@@ -2823,6 +2825,47 @@ describe('the halfpipe', () => {
     expect(pipeAt(p.x, p.z, c)).toBeTruthy()
     expect(Math.hypot(p.vx, p.vz)).toBeLessThan(24)
   })
+  // from the middle of the floor at the wall: aim is the angle off straight down the pipe
+  const hit = (aim, input, secs = 3) => {
+    const q = k.at(o.a + 60, o.v), p = createPlayer(c, q), h = Math.atan2(k.dx, -k.dz) + aim, ev = []
+    Object.assign(p, { human: true, x: q.x, z: q.z, y: heightAt(q.x, q.z, c), h, vx: Math.sin(h) * 15, vz: -Math.cos(h) * 15 })
+    let off = null
+    for (let i = 0; i < secs * 60; i++) {
+      const w = k.local(p.x, p.z).v - o.v, lean = p.pipeAir
+      for (const e of stepPlayer(p, input, c, 1 / 60)) { ev.push(e); if (e.type === 'launch' && !off) off = { w, lean: p.pipeAir?.lean ?? lean?.lean } }
+    }
+    return { p, ev, off, land: ev.find((e) => e.type === 'land'), w: k.local(p.x, p.z).v - o.v }
+  }
+  it('W straight at the wall takes you out on to the deck; W at an angle does not', () => {
+    for (const aim of [1.3, -1.25]) {
+      const r = hit(aim, { tuck: true })
+      expect([r.land.out, r.land.clean]).toEqual([true, true])
+      expect(r.w * Math.sign(aim)).toBeGreaterThan(o.fw + o.R)
+      expect(r.p.grounded).toBe(true)
+    }
+    const back = hit(0.7, { tuck: true })
+    expect(back.land.out).toBe(false)
+    expect(Math.abs(back.w)).toBeLessThan(o.fw + o.R)
+  })
+  it('S into the wall at an angle pumps: higher than just riding it, and back in', () => {
+    const plain = hit(0.75, {}), pump = hit(0.75, { brake: true })
+    expect(pump.land.pipe).toBeGreaterThan(plain.land.pipe + 0.8)
+    expect([pump.land.out, pump.land.clean]).toEqual([false, true])
+  })
+  it('you leave the wall at its lip, not above it, and still leaning with it', () => {
+    const { off } = hit(0.75, {})
+    expect(off.w).toBeGreaterThan(o.fw + o.R - 1.2)
+    expect(off.w).toBeLessThanOrEqual(o.fw + o.R + 0.05)
+    expect(Math.abs(off.lean)).toBeGreaterThan(0.6)
+  })
+  it('from the deck you ride over the lip and down the wall', () => {
+    const q = k.at(o.a + 60, o.v + o.fw + o.R + 3), p = createPlayer(c, q), h = Math.atan2(k.dx, -k.dz) - 0.6, ev = []
+    Object.assign(p, { human: true, x: q.x, z: q.z, y: heightAt(q.x, q.z, c), h, vx: Math.sin(h) * 9, vz: -Math.cos(h) * 9 })
+    for (let i = 0; i < 120; i++) ev.push(...stepPlayer(p, {}, c, 1 / 60).map((e) => e.type))
+    expect(ev).toContain('dropIn')
+    expect(ev).not.toContain('fall')
+    expect(Math.abs(k.local(p.x, p.z).v - o.v)).toBeLessThan(o.fw + o.R)
+  })
   it('the coarse mountain under it is let down, and only there', () => {
     const q = k.at(o.a + 100, o.v + 8), far = k.at(o.a + 100, o.v + 300)
     expect(parkDig(q.x, q.z, c, 1.8)).toBeGreaterThan(0)
@@ -3103,6 +3146,90 @@ describe('boots and bindings', () => {
 })
 
 import { findStill, stillOf, stillAt, frozenOf, freezes, shoreLand, ashore } from '../src/still.js'
+describe('nothing stands in a park', () => {
+  it('no tree, rock, log or bush in any park of the generated mountain, and no log to slide', () => {
+    for (const seed of [DEFAULTS.seed, 3, 11]) {
+      const c = { ...DEFAULTS, seed, treeDensity: 0.8, features: 1, pillows: 1 }
+      for (const q of parksOf(c)) {
+        const at = [q.at(-5, -q.hw), q.at(-5, q.hw), q.at(q.L + 5, -q.hw), q.at(q.L + 5, q.hw)], xs = at.map((e) => e.x), zs = at.map((e) => e.z)
+        const box = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), c]
+        const inside = (o) => { const l = q.local(o.x, o.z); return l.a > 0 && l.a < q.L && Math.abs(l.v) < q.hw }
+        for (const f of [treesInRect, rocksInRect, logsInRect, plantsInRect]) expect(f(...box).filter(inside), f.name).toHaveLength(0)
+        expect(q.rails.filter((r) => /log/.test(`${r.look} ${r.label}`))).toHaveLength(0)
+      }
+    }
+  })
+  it('a resort takes its houses, poles and parties down where a park goes', () => {
+    const { c, laid } = village()
+    expect(laid.chalets).toHaveLength(2)
+    const gone = laid.chalets[0]
+    laid.clear((x, z) => Math.hypot(x - gone.x, z - gone.z) < 40)
+    expect(laid.chalets).toHaveLength(1)
+    expect(laid.solid(gone.x, gone.z, 0.45)).toBeNull()
+    expect(roofAt(gone.x, gone.z, 1e9, c)).toBeNull()
+  })
+})
+
+// two mapped houses on an even slope falling to the south
+function village() {
+  const size = 256, res = 15, data = new Float32Array(size * size), at = lonLatToTile(9, 47, 13)
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) data[j * size + i] = 2000 - (j - 128) * res * 0.25 + ((i * 7 + j * 13) % 29) * 0.012
+  const dem = { data, size, res, px0: 128, pz0: 128, z: 13, gx: at.x * 256, gy: at.y * 256, lat: 47, lon: 9, treeline: 2300 }, place = { name: 'X', lat: 47, lon: 9, parks: [] }
+  const laid = layResort({ runs: [], lifts: [], parks: [], builds: [0, 0, 14, 10, 0, 1, 200, 60, 12, 9, 0, 1] }, place, dem)
+  return { laid, c: { ...DEFAULTS, dem, place, resort: laid, relief: 1.35, treeDensity: 0, features: 0, pillows: 0, park: 0, crewCount: 0 } }
+}
+
+describe('roofs', () => {
+  const { laid, c } = village(), house = laid.chalets[0], top = roofAt(house.x, house.z, 1e9, c)
+  it('hold you up when you come down on one, and slope the way they look', () => {
+    expect(top.y).toBeGreaterThan(heightAt(house.x, house.z, c) + 3)
+    const p = Object.assign(createPlayer(c), { x: house.x, z: house.z, y: top.y + 2, vx: 0, vz: 0, vy: 0, grounded: false, human: true })
+    for (let i = 0; i < 60 && !p.grounded; i++) stepPlayer(p, {}, c, 1 / 60)
+    expect(p.grounded).toBe(true)
+    expect(Math.abs(p.y - floorAt(p.x, p.z, p.y, c))).toBeLessThan(0.3)
+    expect(p.y).toBeGreaterThan(heightAt(p.x, p.z, c) + 2)
+    const r = roofAt(house.x + top.roof.cos * 2, house.z - top.roof.sin * 2, 1e9, c), e = 0.01
+    const by = (dx, dz) => (roofAt(house.x + top.roof.cos * 2 + dx, house.z - top.roof.sin * 2 + dz, 1e9, c).y - r.y) / e
+    expect(r.gx).toBeCloseTo(by(e, 0), 1)
+    expect(r.gz).toBeCloseTo(by(0, e), 1)
+  })
+  it('never catch anyone from below', () => {
+    const g = heightAt(house.x, house.z, c)
+    expect(roofAt(house.x, house.z, g + 1, c)).toBeNull()
+    expect(floorAt(house.x, house.z, g + 1, c)).toBe(g)
+    expect(overHouse(house, g + 1, c)).toBe(false)
+    expect(overHouse(house, top.y, c)).toBe(true)
+  })
+  it('are reached by a drift of snow that you can ride up', () => {
+    expect(laid.drifts.length).toBeGreaterThan(0)
+    const d = laid.drifts[0], far = 26, x = d.x + d.nx * far, z = d.z + d.nz * far, p = createPlayer(c)
+    Object.assign(p, { human: true, x, z, y: heightAt(x, z, c), h: Math.atan2(-d.nx, d.nz), vx: -d.nx * 16, vz: -d.nz * 16 })
+    let up = false
+    for (let i = 0; i < 180 && !up; i++) { stepPlayer(p, {}, c, 1 / 60); up = p.grounded && !!roofAt(p.x, p.z, p.y, c) }
+    expect(up).toBe(true)
+  })
+})
+
+describe('the cut in the snow', () => {
+  it('is deep in powder, shallow on a piste, hardly there on ice, and deeper on edge', () => {
+    const deep = ['powder', 'groomed', 'ice'].map((s) => cutDepth(SNOW_FX[s]))
+    expect(deep).toEqual([...deep].sort((a, b) => b - a))
+    expect(deep[0]).toBeGreaterThan(0.12)
+    expect(deep[2]).toBeLessThan(0.02)
+    expect(cutDepth(SNOW_FX.crud, 1)).toBeGreaterThan(cutDepth(SNOW_FX.crud, 0))
+    for (const s of Object.values(SNOW_FX)) expect(cutDepth(s, 1)).toBeLessThan(0.36) // the shader looks no deeper
+  })
+  it('heaps more snow on the outside of a turn, and lies flat on a roof', () => {
+    const t = new Tracks(new Group(), { segments: 10 })
+    for (let i = 0; i < 4; i++) t.add(0, -i, 1, 0, 0.2, cfg, SNOW_FX.powder, 0.5, { side: 0.9 })
+    expect(t.style[2]).toBeGreaterThan(t.style[1] * 3)
+    expect(t.flat[2]).toBeLessThan(1)
+    t.clear()
+    for (let i = 0; i < 4; i++) t.add(0, -i, 1, 0, 0.2, cfg, SNOW_FX.powder, 0, { top: () => 7, roof: true })
+    expect([t.pos[1].toFixed(2), t.flat[2]]).toEqual(['7.10', 1]) // drawn on the roof, not cut into the hill under it
+  })
+})
+
 describe('the sea and the lakes', () => {
   // a hillside with the sea at its foot, a big low lake, a tarn by the tree line, and a valley floor that is only nearly level
   const n = 256, res = 15, data = new Float32Array(n * n), R = (i, j, a, b) => Math.hypot(i - a, j - b)

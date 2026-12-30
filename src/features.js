@@ -246,6 +246,7 @@ export function keepClear(x, z, c) {
   const f = naturalAt(x, z, c)
   if (!f) return false
   const du = downOf(f, x, z), av = Math.abs(acrossOf(f, x, z))
+  if (f.type === 'gully') return av < 13 && Math.abs(du) < 29 // a natural halfpipe is a halfpipe: nothing in it
   if (f.type === 'well') return Math.hypot(du, av) < wellSize(f).R + 13
   if (f.type === 'chute') return av < 6 && Math.abs(du) < 34
   if (f.type === 'boulders') return Math.abs(acrossOf(f, x, z) - windOf(f, du)) < 3.2 && Math.abs(du) < 38
