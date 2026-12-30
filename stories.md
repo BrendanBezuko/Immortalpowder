@@ -336,3 +336,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 175. As a rider standing flat, the nose is buried a tiny bit, with a bit of grade up to the middle of the board. (Owner: "the nose kind of burried jsut a tiny bit and a bit of grade up to the middle".)
 176. As a rider braking sideways, the track follows the board perfectly and does not lead it. (Owner: "needs to perfectly track the baord better".)
 177. As a rider, the tip of the nose goes in under the snow, which closes over it, slightly more than just touching it. (Owner: "nose of the board still needs to get slightly more burried in the snow".)
+178. As a rider, my gloves are just hand length, with nothing round the wrists or forearms. (Owner: "make them jsut hand length").

@@ -2171,6 +2171,7 @@ describe('the board and what is strapped to it', () => {
     const hand = box(glove.leather)
     expect(hand.max.z - hand.min.z).toBeGreaterThan(0.09)
     expect(hand.max.z - hand.min.z).toBeLessThan(0.16)
+    for (const g of [hand, box(glove.shell)]) expect(g.max.y).toBeLessThan(0.14) // it ends where the hand does: no cuff
   })
 })
 

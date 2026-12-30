@@ -251,13 +251,12 @@ export function bindingGeometry() {
 }
 
 // ---------- the glove ----------
-const CLOTH = [0.06, 0.064, 0.072], QUILT = [0.1, 0.105, 0.115], TAN = [1, 1, 1], TRIM = [0.02, 0.02, 0.022]
-// A snowboard glove closed over the edge of the board: a bulky insulated shell with a long gauntlet cuff, padded
-// knuckles and a quilted back, leather over the palm and round every finger, a strap at the wrist and a drawcord with
-// its toggle at the hem. In its own frame the board's edge runs along z through the origin with the deck to -x: the
-// fingers go over the edge at +x and curl under, the thumb lies on the topsheet, the cuff comes up towards you.
+const CLOTH = [0.06, 0.064, 0.072], QUILT = [0.1, 0.105, 0.115], TAN = [1, 1, 1]
+// A snowboard glove closed over the edge of the board: just as long as the hand (owner's call: no cuff), padded
+// knuckles and a quilted back, leather over the palm and round every finger. In its own frame the board's edge runs along z through the origin with the deck to -x: the
+// fingers go over the edge at +x and curl under, the thumb lies on the topsheet, the heel of the hand is towards you.
 // Returns { shell, leather }: the cloth (vertex colours) and the leather (to carry the leather photograph).
-export function gloveGeometry(accent = [0.95, 0.66, 0.12]) {
+export function gloveGeometry() {
   const leather = [], shell = []
   const K = [0.026, 0.04] // the knuckles: x, y
   for (let i = 0; i < 4; i++) {
@@ -270,21 +269,11 @@ export function gloveGeometry(accent = [0.95, 0.66, 0.12]) {
   }
   // the thumb, flat on the topsheet
   leather.push(sweep([[0.034, 0.056, -0.046, 1.1], [0.014, 0.042, -0.062, 1.15], [-0.012, 0.026, -0.068, 1], [-0.036, 0.018, -0.065, 1.05], [-0.054, 0.015, -0.06, 0.9], [-0.064, 0.014, -0.058, 0.5]].map(([x, y, z, f]) => ({ p: [x, y, z], r: [0.0155 * f, 0.017 * f], c: TAN })), { sides: 10, uv: 10 }))
-  // the hand: leather under the palm, cloth over the back, narrowing to the wrist
-  const hand = [[0.02, 0.03, 0.022, 0.058], [0.034, 0.058, 0.028, 0.061], [0.05, 0.092, 0.029, 0.056], [0.062, 0.122, 0.027, 0.046], [0.068, 0.138, 0.027, 0.04]]
+  // the hand: leather under the palm, cloth over the back, rounded off where the wrist would begin
+  const hand = [[0.02, 0.03, 0.022, 0.058], [0.034, 0.058, 0.028, 0.061], [0.05, 0.092, 0.029, 0.056], [0.059, 0.112, 0.027, 0.049], [0.063, 0.124, 0.021, 0.038], [0.065, 0.13, 0.011, 0.021], [0.066, 0.132, 0.003, 0.006]]
   leather.push(sweep(hand.map(([x, y, a, s]) => ({ p: [x, y, 0], r: [a, s], sq: 3 })), { sides: 18, color: (q, an) => (Math.cos(an) > 0.1 ? TAN : [0.22, 0.22, 0.24]), uv: 10 }))
   // quilted padding across the back of the hand, in three ribs
   for (let k = 0; k < 3; k++) shell.push(plate((u, t) => { const y = 0.062 + k * 0.021 + t * 0.016, x = lerp(0.034, 0.062, (y - 0.058) / 0.064) + 0.03 - 0.016 * Math.pow(u * 2 - 1, 2); return [x + 0.003 * Math.sin(t * Math.PI), y, (u - 0.5) * 0.094] }, { nu: 8, nv: 2, thick: 0.007, color: QUILT }))
-  // the wrist strap and its tab
-  shell.push(sweep([[0.066, 0.13], [0.069, 0.14], [0.072, 0.15]].map(([x, y], k) => ({ p: [x, y, 0], r: [0.031 + (k === 1 ? 0.002 : 0), 0.042 + (k === 1 ? 0.002 : 0)], c: TRIM })), { sides: 18, caps: false }))
-  shell.push(box(0.007, 0.018, 0.034, accent, 0.1, 0.142, 0.012, 0, 0, 0.2))
-  // the gauntlet: a long flaring cuff, a hem with the drawcord in it, the cord's loop and its toggle
-  shell.push(sweep([[0.07, 0.146, 0.031, 0.041], [0.078, 0.17, 0.042, 0.05], [0.09, 0.215, 0.054, 0.059], [0.102, 0.262, 0.061, 0.065], [0.106, 0.278, 0.062, 0.066]].map(([x, y, a, s]) => ({ p: [x, y, 0], r: [a, s], c: CLOTH })), { sides: 20, uv: 14, caps: false }))
-  shell.push(sweep([[0.1045, 0.272], [0.106, 0.279], [0.1075, 0.286]].map(([x, y], k) => ({ p: [x, y, 0], r: [0.063 + (k === 1 ? 0.0025 : 0), 0.067 + (k === 1 ? 0.0025 : 0)], c: TRIM })), { sides: 20, caps: false }))
-  // the top is closed: a knit inner cuff gathered in to a low dome, so the glove is never seen hollow
-  shell.push(sweep([[0.106, 0.28, 0.06, 0.064], [0.109, 0.291, 0.054, 0.058], [0.1115, 0.3, 0.04, 0.043], [0.113, 0.305, 0.02, 0.022]].map(([x, y, a, r]) => ({ p: [x, y, 0], r: [a, r], c: [0.035, 0.035, 0.04] })), { sides: 20, uv: 30 }))
-  shell.push(solid(new THREE.TorusGeometry(0.012, 0.0022, 5, 10), accent, 0.172, 0.262, 0.01, 0, 0, 0.4), solid(new THREE.CapsuleGeometry(0.0055, 0.012, 3, 8), TRIM, 0.168, 0.272, 0.01, 0, 0, 1.2))
-  shell.push(box(0.05, 0.004, 0.03, accent, 0.094, 0.2, 0, 0, 0, -1.33)) // a flash across the back of the cuff
   return { shell: mergeGeometries(shell), leather: mergeGeometries(leather) }
 }
 
