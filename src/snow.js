@@ -162,14 +162,21 @@ export const snowFx = (kind) => SNOW_FX[kind] || SNOW_FX.crud
 // The strip a board leaves, from how it is moving. Flat and straight it is the width of the board; on edge it
 // is a thin carved line; turned across the direction of travel (skids, butters) it is a swath up to a board long.
 // Returns the unit vector across the track and its half-width, or null when the board is barely moving.
-export function trackShape(vx, vz, heading, edge = 0) {
+// Turned across, its front is the board itself and not square to where you are going: drawn is the way the board is seen to
+// point, and the rows of the track lie along it.
+export function trackShape(vx, vz, heading, edge = 0, drawn = heading) {
   const sp = Math.hypot(vx, vz)
   if (sp < 0.5) return null
   const dx = vx / sp, dz = vz / sp
   const bx = Math.sin(heading), bz = -Math.cos(heading)
   const along = Math.abs(bx * dx + bz * dz), cross = Math.abs(bx * dz - bz * dx)
   const flat = 0.14 - 0.085 * Math.min(1, Math.abs(edge)) // half the waist, down to an edge-width line
-  return { rx: -dz, rz: dx, hw: flat * along + 0.76 * cross }
+  const hw = flat * along + 0.76 * cross, t = Math.min(1, Math.max(0, (cross - 0.2) / 0.3)), u = t * t * (3 - 2 * t)
+  let ax = Math.sin(drawn), az = -Math.cos(drawn), side = az * dx - ax * dz
+  if (side < 0) { ax = -ax; az = -az; side = -side }
+  if (!u || side < 0.2) return { rx: -dz, rz: dx, hw }
+  const rx = -dz * (1 - u) + ax * u, rz = dx * (1 - u) + az * u, l = Math.hypot(rx, rz)
+  return { rx: rx / l, rz: rz / l, hw: (hw * l) / (-dz * rx + dx * rz) } // as wide a swath as before, measured along the board
 }
 
 export function surfaceNoise(x, z, seed) {

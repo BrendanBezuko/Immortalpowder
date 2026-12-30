@@ -17,6 +17,7 @@ import { FORM_H, KIT_H, YOUNG, YOUNG_H } from './trees.js'
 import { surfaceAt } from './snow.js'
 import { parksOf, schoolPark, SCHOOL, parkDig, combAt } from './park.js'
 import { buildParkSnow } from './parksnow.js'
+import { rockBase } from './boulders.js'
 import { CUT_PARS, CUT_FIND, CUT_COLOR, CUT_NORMAL, CUT_LIGHT } from './cutshader.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
@@ -694,10 +695,7 @@ export class World {
     for (const r of rocks) {
       const pick = rockShapeOf(r)
       if (nr[pick] >= 600) continue
-      // bedded into the slope: its downhill side must not hang in the air
-      const at = (dx, dz) => heightAt(r.x + dx * r.s * 0.8, r.z + dz * r.s * 0.8, this.cfg)
-      const mid = at(0, 0), low = Math.min(at(1, 0), at(-1, 0), at(0, 1), at(0, -1))
-      o.position.set(r.x, mid - 0.15 - Math.min(r.s * 0.6, Math.max(0, mid - low) * 0.6), r.z)
+      o.position.set(r.x, rockBase(r, this.cfg), r.z)
       o.scale.setScalar(r.s)
       o.rotation.set(0, rockTurnOf(r), 0)
       o.updateMatrix()

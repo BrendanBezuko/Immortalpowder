@@ -5,17 +5,26 @@ import { railAt, railPoint, railAimed, landingOf, solidHit, onWall, inPark, pipe
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
 import { rockReach } from './shapes.js'
+import { bouldersAt, rockInWay, overRock } from './boulders.js'
 import { ashore, stillAt } from './still.js'
 import { propHit } from './solids.js'
 import { stepWind, throwTurns, unitOf } from './wind.js'
 
 const TAU = Math.PI * 2
 // While someone is being moved, the ground is what is under their feet: up on a roof it is the roof.
-let feet = -Infinity
-const heightAt = (x, z, c) => (feet > -Infinity ? floorAt(x, z, feet, c) : snowAt(x, z, c))
-const gradAt = (x, z, c) => (feet > -Infinity ? floorGrad(x, z, feet, c, snowGrad) : snowGrad(x, z, c))
+// And in the air, or on one already, the top of a boulder is too.
+let feet = -Infinity, rocky = false
+const boulderAt = (x, z, c) => { const y = rocky ? bouldersAt(x, z, c, undefined, feet + 0.45) : null; return y != null && y > snowAt(x, z, c) ? y : null }
+const heightAt = (x, z, c) => (feet > -Infinity ? Math.max(floorAt(x, z, feet, c), boulderAt(x, z, c) ?? -Infinity) : snowAt(x, z, c))
+const gradAt = (x, z, c) => {
+  if (feet === -Infinity) return snowGrad(x, z, c)
+  if (boulderAt(x, z, c) == null) return floorGrad(x, z, feet, c, snowGrad)
+  const e = 0.2, gx = (heightAt(x + e, z, c) - heightAt(x - e, z, c)) / (2 * e), gz = (heightAt(x, z + e, c) - heightAt(x, z - e, c)) / (2 * e), k = Math.min(1, 0.9 / (Math.hypot(gx, gz) || 1)) // you slide over its corners
+  return { gx: gx * k, gz: gz * k }
+}
+const STONE = { depth: 0.05, hard: 0.98, crust: 0, wet: 0, kind: 'thin' }
 const ROOF_SNOW = { depth: 0.8, hard: 0.55, crust: 0, wet: 0, kind: 'packed' }
-const surfaceAt = (x, z, gx, gz, c, fresh, y) => (feet > -Infinity && roofAt(x, z, feet, c)?.y > snowAt(x, z, c) ? ROOF_SNOW : snowKind(x, z, gx, gz, c, fresh, y))
+const surfaceAt = (x, z, gx, gz, c, fresh, y) => (boulderAt(x, z, c) != null ? STONE : feet > -Infinity && roofAt(x, z, feet, c)?.y > snowAt(x, z, c) ? ROOF_SNOW : snowKind(x, z, gx, gz, c, fresh, y))
 export const wrapPi = (a) => a - TAU * Math.round(a / TAU)
 const nearestMultipleErr = (a, m) => Math.abs(a - m * Math.round(a / m))
 
@@ -68,7 +77,7 @@ function basePlayerState(cfg, at) {
     hang: 0, // the uphill edge holding you across the slope: -1 (hill on your left) .. 1 (on your right)
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
-    walking: false, swim: false, swimT: 0, cold: 0, dip: 0, skim: 0, skimD: 0, walkT: 0, walkV: 0, setup: 0, railIn: 0, railSet: false, sideDown: false, endT: 0, pair: null, grabLock: 0, keyT: { up: 0, down: 0, left: 0, right: 0 }, grabDir: null, grabWas: null, pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
+    onRock: false, walking: false, swim: false, swimT: 0, cold: 0, dip: 0, skim: 0, skimD: 0, walkT: 0, walkV: 0, setup: 0, railIn: 0, railSet: false, sideDown: false, endT: 0, pair: null, grabLock: 0, keyT: { up: 0, down: 0, left: 0, right: 0 }, grabDir: null, grabWas: null, pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
     stop: 0, // hockey stop: -1 heel side (A) .. 1 toe side (D), how far the board is thrown across the line
     pipeAir: null, wallIn: 0, wallV: null, lipPop: 0, lipT: 0, // out of a halfpipe; speed along its walls; a pop on the way to its lip
@@ -263,7 +272,13 @@ function airOut(p, o, dt) {
 
 export function stepPlayer(p, input, cfg, dt) {
   feet = p.y
-  try { return step(p, input, cfg, dt) } finally { feet = -Infinity }
+  rocky = !p.grounded || p.onRock
+  try {
+    const events = step(p, input, cfg, dt)
+    feet = p.y
+    p.onRock = p.grounded && !p.grind && !p.stall && !p.swim && p.y - (boulderAt(p.x, p.z, cfg) ?? -Infinity) < 0.5
+    return events
+  } finally { feet = -Infinity; rocky = false }
 }
 function step(p, input, cfg, dt) {
   const events = []
@@ -557,6 +572,15 @@ function step(p, input, cfg, dt) {
     if (hitWall(p, cfg, dt, events)) p.gvy = null
     const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt
     if (!P && cfg.park && pop <= 0 && dropIn(p, nx, nz, cfg, events)) return events
+    // a low rock in the way: up and over it
+    const up = !P && pop <= 0 && speed > 3 && p.crashT <= 0 && !p.onRock ? overRock(p.x, p.y, p.z, p.vx, p.vz, cfg) : 0
+    if (up) {
+      Object.assign(p, { x: nx, z: nz, grounded: false, vy: up, gvy: null, y: Math.max(p.y + up * dt, heightAt(nx, nz, cfg)) })
+      launch(p, events, false)
+      p.flipHeld = true
+      events.push({ type: 'overRock', speed })
+      return events
+    }
     const g2 = gradAt(p.x, p.z, cfg)
     const vyT = p.vx * g2.gx + p.vz * g2.gz
     // You leave the snow with the velocity you arrived with, not the slope of the drop you are going over: a
@@ -742,8 +766,8 @@ function step(p, input, cfg, dt) {
   if (off < 4) {
     const t = treeHit(p.x, p.z, 0.45, cfg)
     if (t) knock(p, t, 0.45 + trunkOf(t), 0.2, 'TREE!', cfg, dt, events)
-    const r = rockHit(p.x, p.z, 0.45, cfg)
-    if (r && off < r.s * 0.9) knock(p, r, 0.45 + rockReach(r, p.x - r.x, p.z - r.z), 0.25, 'ROCK!', cfg, dt, events)
+    const r = p.onRock ? null : rockInWay(p.x, p.y, p.z, 0.45, cfg)
+    if (r) knock(p, r, 0.45 + rockReach(r, p.x - r.x, p.z - r.z), 0.25, 'ROCK!', cfg, dt, events, ROCK_IN)
     const b = cfg.resort?.solid?.(p.x, p.z, 0.45) // a lift tower, a power pole or a chalet
     if (b && !(b.house && overHouse(b.house, p.y, cfg))) knock(p, b, 0.45 + b.r, 0.2, b.what, cfg, dt, events)
     const pot = cfg.resort ? chimneyHit(p.x, p.z, p.y, 0.45, cfg) : null
@@ -766,8 +790,8 @@ function step(p, input, cfg, dt) {
 function keepOut(p, cfg) {
   const ground = heightAt(p.x, p.z, cfg)
   let out = null
-  const r = p.y - ground < 3 ? rockHit(p.x, p.z, 0.4, cfg) : null
-  if (r && p.y - ground < r.s * 0.9) {
+  const r = p.y - ground < 4 && !p.onRock ? rockInWay(p.x, p.y, p.z, 0.4, cfg) : null
+  if (r) {
     const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz) || 1
     out = { nx: dx / d, nz: dz / d, d: rockReach(r, dx, dz) + 0.42 - d, what: 'ROCK!' }
   } else {
@@ -1148,11 +1172,12 @@ function hitWall(p, cfg, dt, events) {
 // Riding into something solid. It takes real speed, straight at it, to knock you down. Slower than that, or only
 // brushing it, or still getting up from the last one, it just turns you aside: you never go down twice against one tree.
 export const CRASH_IN = 7.5 // m/s into it (27 km/h)
-function knock(p, o, reach, keep, what, cfg, dt, events) {
+export const ROCK_IN = 3.5 // a rock gives way to nobody (13 km/h)
+function knock(p, o, reach, keep, what, cfg, dt, events, hard = CRASH_IN) {
   const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz)
   const nx = d > 1e-6 ? dx / d : 1, nz = d > 1e-6 ? dz / d : 0
   const into = -(p.vx * nx + p.vz * nz), out = Math.max(0, reach + 0.02 - d)
-  if (into >= CRASH_IN && p.crashT <= 0) {
+  if (into >= hard && p.crashT <= 0) {
     p.x += nx * Math.max(out, 0.8)
     p.z += nz * Math.max(out, 0.8)
     wipe(p, 1.2, 1, Math.sign(nx * Math.cos(p.h) + nz * Math.sin(p.h)))

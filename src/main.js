@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import './style.css'
 import { DEFAULTS, loadConfig, saveConfig, isPhone } from './config.js'
 import { heightAt, gradAt, bareRock, treesInRect } from './terrain.js'
+import { bouldersAt } from './boulders.js'
 import { roofAt, floorAt, floorGrad } from './roofs.js'
 import { plastered } from './alpine.js'
 import { MiniMap, insideDem } from './mini.js'
@@ -104,7 +105,7 @@ camera.add(rig, hands)
 // into the front sliver of the depth range, so it still sorts correctly against itself.
 // And whatever of it is under the surface is hidden by it: that part is painted as snow (or water), with a broken edge.
 // plane: the surface in the camera's frame, and how far off; look: how ragged, how much snow lies on the deck, 1 on water, wetness
-const seatU = { uSeatPlane: { value: new THREE.Vector4(0, 1, 0, 9) }, uSeatCol: { value: new THREE.Color() }, uSeatLook: { value: new THREE.Vector4() } }
+const seatU = { uSeatPlane: { value: new THREE.Vector4(0, 1, 0, 9) }, uSeatCol: { value: new THREE.Color() }, uSeatLook: { value: new THREE.Vector4() }, uSeatEnds: { value: new THREE.Vector2() } } // uSeatEnds: how much more snow there is over its nose and its tail, m
 const seated = (sh) => {
   Object.assign(sh.uniforms, seatU)
   sh.vertexShader = sh.vertexShader
@@ -112,7 +113,7 @@ const seated = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeatP = position;')
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', `#include <common>
-      varying vec3 vSeatP; uniform vec4 uSeatPlane; uniform vec3 uSeatCol; uniform vec4 uSeatLook; float seatC;
+      varying vec3 vSeatP; uniform vec4 uSeatPlane; uniform vec3 uSeatCol; uniform vec4 uSeatLook; uniform vec2 uSeatEnds; float seatC;
       float sH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float sN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(mix(sH(i), sH(i+vec3(1,0,0)), f.x), mix(sH(i+vec3(0,1,0)), sH(i+vec3(1,1,0)), f.x), f.y),
@@ -120,6 +121,7 @@ const seated = (sh) => {
     .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float up = dot(uSeatPlane.xyz, -vViewPosition) + uSeatPlane.w; // metres above the surface
+        up -= uSeatEnds.x * pow(smoothstep(0.0, 0.75, -vSeatP.z), 1.5) + uSeatEnds.y * pow(smoothstep(0.0, 0.75, vSeatP.z), 1.5);
         float n1 = sN(vSeatP * 17.0), n2 = sN(vSeatP * 49.0 + 7.0), n = n1 * 0.65 + n2 * 0.35;
         float line = up - (n - 0.5) * uSeatLook.x * 2.0;
         seatC = smoothstep(0.007, -0.007, line);
@@ -175,7 +177,8 @@ const snowUp = new THREE.Vector3(0, 1, 0), layQ = new THREE.Quaternion(), tmpQ =
 const boardAt = new THREE.Vector3(), trailEnd = new THREE.Vector3()
 const lookQ = new THREE.Quaternion()
 let lay = 0
-let cutAt = 1.2 // metres in front of you that the board is seen to touch the snow: where the track is cut
+let cutAt = 1.2 // metres in front of you that the board is seen to touch the snow
+const seen = { x: 0, z: 0, k: 1 } // where that is, exactly, and how much bigger than itself the board looks there
 hollow.material.onBeforeCompile = (sh) => {
   behindRig(sh)
   sh.uniforms.uBack = trailBack
@@ -227,7 +230,7 @@ const wake = new Wake(scene, world.shared.uTime)
 // How high open water stands at a point, waves and all, or null on land. Where the water is does not change: remembered.
 let shores = new Map()
 // what is under the player's feet there: the snow, or up on a roof the roof
-const floor = (x, z) => floorAt(x, z, player.y, cfg), floorSlope = (x, z) => floorGrad(x, z, player.y, cfg, gradAt)
+const floor = (x, z) => Math.max(floorAt(x, z, player.y, cfg), player.onRock ? bouldersAt(x, z, cfg, undefined, player.y + 0.45) ?? -Infinity : -Infinity), floorSlope = (x, z) => floorGrad(x, z, player.y, cfg, gradAt)
 const waterAt = (x, z) => {
   if (shores.size > 60000) shores.clear()
   const k = Math.round(x * 3) * 4194304 + Math.round(z * 3) // one number for the two: much quicker to look up than text
@@ -726,6 +729,10 @@ function handle(ev) {
     flash(`${r.name}  +${r.points}`)
   } else if (ev.type === 'fakie') {
     neck -= Math.PI // the heading swapped ends: the head turns round to it instead of the view jumping
+  } else if (ev.type === 'overRock') { // up and over a low rock
+    shake = Math.max(shake, 0.3)
+    sound.thump(0.35 + ev.speed * 0.02)
+    rumble(0.3, 90, cfg.rumble)
   } else if (ev.type === 'brush') { // shouldered past a tree or a rock: felt, but no crash
     shake = Math.max(shake, 0.15 + ev.speed * 0.04)
     sound.thump(0.12 + ev.speed * 0.05)
@@ -1264,10 +1271,6 @@ function frame(now) {
     }
     el.frost.style.opacity = (p.cold || 0) > 0.01 ? Math.min(1, p.cold * 1.15).toFixed(2) : '0'
     tracks.mesh.visible = cfg.tracks > 0
-    // on foot you break a narrow trail instead of a board track
-    const shape = p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, p.h + p.butter + p.stop * STOP_YAW, p.edge) : null
-    if (shape && !tumble && !p.swim && !(p.surf && p.surf.deep)) tracks.add(p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), shape.rx, shape.rz, shape.hw, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop)), { side: -p.edge * 0.9, feet: p.walking, top: floor, roof: !!roofAt(p.x, p.z, p.y, cfg) })
-    else tracks.lift()
     world.update(p.x, p.z)
     mid.update(p.x, p.z)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.y < heightAt(p.x, p.z, cfg) - 80) newRun()
@@ -1582,7 +1585,7 @@ function frame(now) {
   const depth = Math.max(seat.deep, seat.berm * 0.5)
   hollow.visible = rig.visible && !tumble && onSnow && !p.skim && depth > 0.004
   if (onSnow) { // nose up as it planes, and the shake of rough snow under it
-    rig.rotateX(seat.tilt * stance + seat.rattle * (Math.sin(t * 61) * 0.012 + Math.sin(t * 97 + 1) * 0.008))
+    rig.rotateX(seat.tilt * stance * (0.3 + 0.7 * Math.max(0, -p.press)) + seat.rattle * (Math.sin(t * 61) * 0.012 + Math.sin(t * 97 + 1) * 0.008))
     rig.position.y += seat.rattle * (Math.sin(t * 83) * 0.006 + Math.sin(t * 53 + 2) * 0.005)
   }
   hollow.userData.yaw = rig.rotation.y
@@ -1594,7 +1597,8 @@ function frame(now) {
     tmpV.copy(boardAt).sub(camera.position)
     const over = (k) => camera.position.y + tmpV.y * k - floor(camera.position.x + tmpV.x * k, camera.position.z + tmpV.z * k)
     let lo = 0, hi = 1.6
-    for (let i = 0; i < 6; i++) { const k = (lo + hi) / 2; if (over(k) > 0) lo = k; else hi = k }
+    for (let i = 0; i < 14; i++) { const k = (lo + hi) / 2; if (over(k) > 0) lo = k; else hi = k }
+    Object.assign(seen, { x: camera.position.x + tmpV.x * lo, z: camera.position.z + tmpV.z * lo, k: lo })
     cutAt += (Math.hypot(tmpV.x, tmpV.z) * lo - cutAt) * Math.min(1, 10 * dt)
   }
   {
@@ -1678,31 +1682,45 @@ function frame(now) {
   }
   seatU.uSeatPlane.value.set(seatN.x, seatN.y, seatN.z, -seatN.dot(seatP) + Math.max(0, seat.over - seat.cover))
   seatU.uSeatLook.value.set(seat.ragged, walkAmt > 0.02 ? 0 : seat.snowOn, seat.water, seat.damp || 0)
+  {
+    // the leading tip is just under the snow, more so on a nose press; on a tail press it is up in the air and the tail is down
+    const soft = onSnow && !p.skim && !p.onRock ? Math.min(1, seat.deep / 0.008) : 0, tail = Math.max(0, -p.press), lead = soft * (0.024 * (1 - tail) + 0.026 * Math.max(0, p.press)), back = soft * 0.04 * tail, k = (stance + 1) / 2
+    seatU.uSeatEnds.value.set(back + (lead - back) * k, lead + (back - lead) * k)
+  }
   if (seat.water) seatU.uSeatCol.value.copy(WATER_COL)
   else seatU.uSeatCol.value.copy(SNOW_BASE.set(cfg.snowColor)).multiplyScalar(0.93)
   if (state === 'playing' && p.walking && mouse.over && !look.held) {
     camera.updateMatrixWorld()
     markSpot(spotUnder(mouse.x, mouse.y))
   } else pickMark.visible = false
-  cutSnow(p, onSnow)
+  layTrack(p, bare)
+  cutSnow(p, onSnow, bare, pressed)
   if (import.meta.env.DEV && window.__view) { const v = window.__view; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]) } // dev: look at a spot from anywhere
   post.render(glare, lens)
   dev.drawn()
 }
+// The track is laid where the board is seen on the snow, the way it is seen to lie, once everything is in its place.
+function layTrack(p, bare) {
+  if (state !== 'playing') return
+  const speed = Math.hypot(p.vx, p.vz)
+  if (lookBack > 0.02 || p.walking) Object.assign(seen, { x: p.x + Math.sin(p.h + neck) * cutAt * (1 - walkAmt), z: p.z - Math.cos(p.h + neck) * cutAt * (1 - walkAmt), k: 1 })
+  hollow.getWorldQuaternion(tmpQ)
+  tmpV.set(0, 0, -1).applyQuaternion(tmpQ)
+  const at = p.h + p.butter + p.stop * STOP_YAW
+  // on foot you break a narrow trail instead of a board track
+  const shape = p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, at, p.edge, lookBack > 0.02 ? at : Math.atan2(tmpV.x, -tmpV.z)) : null
+  if (shape && !tumble && !p.swim && !p.onRock && !(p.surf && p.surf.deep) && bare > 0.15) tracks.add(seen.x, seen.z, shape.rx, shape.rz, shape.hw * seen.k, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop), 0.6 * Math.abs(p.press)), { side: -p.edge * 0.9, feet: p.walking, top: floor, roof: !!roofAt(p.x, p.z, p.y, cfg), soft: bare })
+  else tracks.lift()
+}
 // Presses the board and every track near you into the snow, for the snow to be drawn with (cutshader.js).
-function cutSnow(p, onSnow) {
+function cutSnow(p, onSnow, bare, pressed) {
   if (cfg.quality === 'mobile' || !(cfg.tracks > 0) || state === 'menu' || state === 'map') { cut.off(); world.cutNear(); return }
   hollow.visible = false // the snow itself has the hollow in it
   camera.updateMatrixWorld()
   hollow.getWorldQuaternion(tmpQ)
   tmpV.set(0, 0, -1).applyQuaternion(tmpQ).setY(0).normalize()
-  let bx = boardAt.x, bz = boardAt.z
-  if (lookBack > 0.02) { // the drawn board turns away with your head; the one in the snow stays under you
-    tmpV.set(Math.sin(p.h + p.butter), 0, -Math.cos(p.h + p.butter))
-    bx = p.x + tmpV.x * 1.15
-    bz = p.z + tmpV.z * 1.15
-  }
-  const fx = snowFx(p.surf?.kind), board = onSnow && !p.swim && !p.skim && !tumble && !roofAt(p.x, p.z, p.y, cfg) ? { x: bx, z: bz, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx), heap: heapOf(fx) * (0.4 + 0.6 * Math.min(1, Math.hypot(p.vx, p.vz) / 8)), ragged: fx.ragged } : null
+  if (lookBack > 0.02) tmpV.set(Math.sin(p.h + p.butter), 0, -Math.cos(p.h + p.butter)) // the drawn board turns away with your head; the one in the snow stays under you
+  const fx = snowFx(p.surf?.kind), board = onSnow && !p.swim && !p.skim && !tumble && !p.onRock && !roofAt(p.x, p.z, p.y, cfg) ? { x: seen.x, z: seen.z, lead: lookBack > 0.02 ? 1 : stance, press: lookBack > 0.02 ? p.press : pressed, scale: seen.k, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx) * bare, heap: bare * heapOf(fx) * (0.4 + 0.6 * Math.min(1, Math.hypot(p.vx, p.vz) / 8)), ragged: fx.ragged } : null
   camera.getWorldDirection(tmpV)
   cut.draw([tracks, ...crew.riders.map((r) => r.tracks)], camera.position.x + tmpV.x * 7, camera.position.z + tmpV.z * 7, board)
   world.cutNear()

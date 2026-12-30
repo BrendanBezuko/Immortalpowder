@@ -430,3 +430,10 @@ Chrome reads that and takes pictures of the tab the owner is playing in. Off unl
 **Alternatives:** An MCP server of our own: another process and dependency, a socket from the live page to the computer, and it could
 do nothing more than this.
 **Decided by:** Owner (Claude in Chrome), approach by Claude.
+
+### 2026-12-30 — Rocks are something to crash into and something to ride on
+**Decision:** `boulders.js` (pure) knows the top of every boulder from the same shapes that are drawn. From the snow, one that stands
+up to 0.8 m out along your line sends you up and over; higher ones stop you, and 3.5 m/s into one is a crash (a tree still takes 7.5).
+From the air you land on any of them.
+**Alternatives:** Making boulders part of the ground's height: that would drape snow over them, and cost every height lookup.
+**Decided by:** Owner (crash, but ride over), the numbers by Claude.

@@ -330,3 +330,8 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 169. As a rider, once in the air I can start a little spin and get a 180 round without having wound one up. (Owner: "create a little spin momentum and 180 pretty easily without inital rotation".)
 170. As a rider, letting go of a grab resets the controls: Space + W is a nose grab, let go, and Space + S is a tail grab. The harder grab is the same direction twice running. (Owner: "if you release it it needs to reset the controls".)
 171. As a rider, falling off a cliff into deep enough water is a splash and not a wipeout. (Owner: "you may as well just splash! if the water is deep enough".)
+172. As a rider, the snow is cut by my board and bare rock is not: it keeps its shape. (Owner: "one issue is how it can warp wrocks as well".)
+173. As a rider, crashing into a rock is a crash, but I can still ride over them: low ones go by under me, and I can come down on top of the big ones. (Owner: "crashing into rocks should be a crash but you can still ride over them".)
+174. As a rider, on a tail press only the back half of the board packs the snow, and on a nose press the nose is slightly buried. (Owner: "leaning back tail press you don't compact snow only half way up the board nose press burries the nose slightly".)
+175. As a rider standing flat, the nose is buried a tiny bit, with a bit of grade up to the middle of the board. (Owner: "the nose kind of burried jsut a tiny bit and a bit of grade up to the middle".)
+176. As a rider braking sideways, the track follows the board perfectly and does not lead it. (Owner: "needs to perfectly track the baord better".)

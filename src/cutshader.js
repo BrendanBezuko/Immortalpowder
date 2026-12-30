@@ -15,7 +15,7 @@ export const CUT_FIND = /* glsl */ `
     vec3 wn = inverseTransformDirection(normalize(vNormal), viewMatrix);
     cutN = wn;
     vec2 rel = abs(vWPos.xz - uCutAt.xy) / uCutAt.z;
-    float amt = uCutAt.w * (1.0 - smoothstep(0.8, 0.98, max(rel.x, rel.y))) * smoothstep(0.3, 0.5, wn.y);
+    float amt = uCutAt.w * (1.0 - smoothstep(0.8, 0.98, max(rel.x, rel.y))) * smoothstep(0.3, 0.5, wn.y) * (1.0 - smoothstep(0.02, 0.25, -vSurf.w)); // bare rock does not give
     vec2 any = amt > 0.0 ? textureLod(uCut, (vWPos.xz - uCutAt.xy) / (2.0 * uCutAt.z) + 0.5, 5.0).rg : vec2(0.0);
     if (any.x + any.y > 0.00005) {
       cutOn = 1.0;

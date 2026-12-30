@@ -1,3 +1,4 @@
+import { rockTop, bouldersAt } from '../src/boulders.js'
 import { rockPoint, rockReach, rockShapeOf, rockTurnOf } from '../src/shapes.js'
 import { propHit } from '../src/solids.js'
 import { SEATS, seatOf } from '../src/seat.js'
@@ -913,7 +914,7 @@ describe('solid scenery', () => {
       for (let i = 0; i < 180; i++) {
         stepPlayer(p, none, c, 1 / 60)
         const d = Math.hypot(p.x - r.x, p.z - r.z)
-        if (p.y - heightAt(p.x, p.z, c) < r.s * 0.5) expect(d).toBeGreaterThan(rockReach(r, p.x - r.x, p.z - r.z) - 0.05)
+        if (p.y < (rockTop(r, p.x, p.z, c) ?? Infinity) - 0.5 && p.y - heightAt(p.x, p.z, c) < r.s * 0.5) expect(d).toBeGreaterThan(rockReach(r, p.x - r.x, p.z - r.z) - 0.05)
       }
     }
   })
@@ -3401,5 +3402,53 @@ describe('the sea and the lakes', () => {
     const [x, z] = at(80, 122), p = clearSpot(x, z, c), s = stillAt(p.x, p.z, c)
     expect(s.in).toBeLessThan(0)
     expect(ashore(...at(190, 40), c)).toEqual({ x: at(190, 40)[0], z: at(190, 40)[1] }) // a frozen one holds you
+  })
+})
+
+describe('rocks: you crash into them, and you ride over them', () => {
+  const c = { ...cfg, weatherMode: 'clear', treeDensity: 0.3, balance: 0 }
+  const rocks = rocksInRect(-500, -1500, 500, -80, c).slice(0, 250)
+  const ride = (r, speed) => { // straight at it from up the hill
+    const { gx, gz } = gradAt(r.x, r.z, c), g = Math.hypot(gx, gz) || 1, ux = gx / g, uz = gz / g, d = r.s * 1.4 + 3
+    const p = createPlayer(c, { x: r.x + ux * d, z: r.z + uz * d })
+    Object.assign(p, { human: true, x: r.x + ux * d, z: r.z + uz * d, vx: -ux * speed, vz: -uz * speed, h: Math.atan2(-ux, uz) })
+    p.y = heightAt(p.x, p.z, c)
+    const seen = new Set()
+    for (let i = 0; i < 90; i++) {
+      for (const e of stepPlayer(p, {}, c, 1 / 60)) seen.add(e.type === 'tree' ? e.what : e.type)
+      if (p.onRock) seen.add('top')
+    }
+    return seen
+  }
+  it('straight into one is a crash; a low one goes by under you', () => {
+    let crash = 0, over = 0
+    for (const r of rocks) { const s = ride(r, 14); if (s.has('ROCK!')) crash++; else if (s.has('overRock') || s.has('top')) over++ }
+    expect(crash).toBeGreaterThan(rocks.length * 0.3)
+    expect(over).toBeGreaterThan(rocks.length * 0.15)
+  })
+  it('come down on top of one and you stand on it, as high as it is drawn', () => {
+    let on = 0, tried = 0
+    for (const r of rocks) {
+      const top = bouldersAt(r.x, r.z, c)
+      if (top < heightAt(r.x, r.z, c) + 0.5) continue
+      tried++
+      const p = createPlayer(c, { x: r.x, z: r.z })
+      Object.assign(p, { human: true, x: r.x, z: r.z, y: top + 1.5, vx: 0, vz: -1, vy: 0, grounded: false })
+      for (let i = 0; i < 60 && !p.onRock; i++) for (const e of stepPlayer(p, {}, c, 1 / 60)) expect(e.type).not.toBe('tree')
+      if (p.onRock) { on++; expect(Math.abs(p.y - bouldersAt(p.x, p.z, c))).toBeLessThan(0.3) }
+    }
+    expect(tried).toBeGreaterThan(20)
+    expect(on / tried).toBeGreaterThan(0.85)
+  })
+})
+
+describe('the track lies along the board', () => {
+  it('braking sideways its front is the board, and it is no wider for it', () => {
+    const square = trackShape(0, -10, 1.2, 0, 0), s = trackShape(0, -10, 1.2, 0, 1.2)
+    expect(Math.abs(s.rx * Math.sin(1.2) - s.rz * Math.cos(1.2))).toBeGreaterThan(0.999)
+    expect(Math.abs(s.rx) * s.hw).toBeCloseTo(square.hw, 5) // across the way you go
+  })
+  it('riding straight it is square to the way you go', () => {
+    expect(trackShape(0, -10, 0.05, 0, 0.05)).toMatchObject({ rx: 10 / 10, rz: 0 })
   })
 })
