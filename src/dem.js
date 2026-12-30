@@ -1,6 +1,7 @@
 import { treelineAt } from './trees.js'
 // Real-world elevation: AWS "Terrarium" terrain tiles (public, no key, CORS-enabled).
 // Only tile coordinates are requested. No identity, no cookies, nothing stored remotely.
+import { stillOf, sizeUp } from './still.js'
 import { tileBlob } from './tiles.js'
 import { decodePng } from './png.js'
 
@@ -78,6 +79,7 @@ export async function loadDem(lon, lat, { onProgress = () => {}, wide = true } =
   // and, much coarser, the country for some 35 km around: the real ranges on the horizon. Riding does not need it.
   const [near, far] = await Promise.all([loadGrid(lon, lat, 13, 1, onProgress), wide ? loadGrid(lon, lat, 10, 1).catch(() => null) : null])
   near.wide = far
+  sizeUp(near, far) // finds the lakes and the sea
   return near
 }
 async function loadGrid(lon, lat, z, radius, onProgress = () => {}) {

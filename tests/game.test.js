@@ -2195,7 +2195,7 @@ describe('real runs, lifts and parks', () => {
   const tx = ((place.lon + 180) / 360) * n, ty = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n
   const res = (156543.03392 * Math.cos(r)) / n
   const grid = new Float32Array(size * size)
-  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) grid[j * size + i] = 700 + Math.max(-60, Math.min(60, (size / 2 - j) * res * 0.2)) // falls to the south
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) grid[j * size + i] = 700 + Math.max(-60, Math.min(60, (size / 2 - j) * res * 0.2)) + ((i * 7 + j * 13) % 29) * 0.012 // falls to the south; never dead level, or it would be a lake
   const dem = { data: grid, size, res, z, lat: place.lat, lon: place.lon, gx: tx * 256, gy: ty * 256, px0: 384, pz0: 384, treeline: 2300 }
   const resort = layResort(data, place, dem)
   const c = { ...DEFAULTS, treeDensity: 0.8, dem, place, resort, relief: 1.35, conditions: 'auto' }
@@ -3099,5 +3099,84 @@ describe('boots and bindings', () => {
     for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) < 0.3 && Math.abs(p.getX(i)) < 0.06) p.getY(i) > 0 ? (top += n.getY(i)) : (base += n.getY(i))
     expect(top).toBeGreaterThan(5)
     expect(base).toBeLessThan(-5)
+  })
+})
+
+import { findStill, stillOf, stillAt, frozenOf, freezes, shoreLand, ashore } from '../src/still.js'
+describe('the sea and the lakes', () => {
+  // a hillside with the sea at its foot, a big low lake, a tarn by the tree line, and a valley floor that is only nearly level
+  const n = 256, res = 15, data = new Float32Array(n * n), R = (i, j, a, b) => Math.hypot(i - a, j - b)
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    let y = (190 - j) * 9 + 14 * Math.sin(i * 0.21) + 9 * Math.cos(j * 0.33 + i * 0.1)
+    if (j > 186) y = i < 40 ? 0 : -((i * j) % 7) // some maps hold the sea floor
+    if (R(i, j, 80, 120) < 26) y = 610
+    if (R(i, j, 190, 40) < 9) y = 1420
+    if (R(i, j, 200, 130) < 24) y = 500 + (i - 176) * 0.02 + ((i * 31 + j * 17) % 11) * 0.05
+    data[j * n + i] = y
+  }
+  const dem = { data, size: n, res, big: 1, px0: 128, pz0: 60, lat: 49, lon: -123, treeline: 1700 }
+  const c = { ...DEFAULTS, dem, relief: 1.3, treeDensity: 1, features: 1, pillows: 1, park: 0, water: 0 } // whatever the settings are
+  const at = (i, j) => [(i - dem.px0) * res, (j - dem.pz0) * res]
+  const each = (f) => { for (let j = 3; j < n - 3; j += 2) for (let i = 3; i < n - 3; i += 2) { const [x, z] = at(i + 0.3, j + 0.7), s = stillAt(x, z, c); if (s && s.in > 0) f(x, z, s) } }
+  it('are found in the elevation map, and a valley floor is not one', () => {
+    const s = stillOf(dem).lakes.slice(1)
+    expect(s.map((l) => Math.round(l.level)).sort((a, b) => a - b)).toEqual([0, 610, 1420])
+    expect(s.filter((l) => l.sea).length).toBe(1)
+    expect(stillAt(...at(200, 130), c)?.in > 0).toBe(false)
+  })
+  it('in a map of whole metres a lake is told from the level steps of a valley floor by its shore', () => {
+    const h = new Float32Array(n * n)
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = i < 120 ? 900 + Math.floor(i / 20) : R(i, j, 190, 100) < 20 ? 1200 : 1203 + Math.round(R(i, j, 190, 100))
+    expect(findStill(h, n).lakes.slice(1).map((l) => l.level)).toEqual([1200])
+  })
+  it('holes and dips that a rippled map leaves in a lake are filled in, but not the way out of it', () => {
+    const h = new Float32Array(n * n), L = (i, j) => R(i, j, 128, 128)
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const d = L(i, j)
+      h[j * n + i] = d < 40 ? 700 : d < 46 ? 697.5 + ((i * 7 + j * 5) % 9) * 0.15 : 700 + (d - 46) * 6 + (i % 5) * 0.3 // the map dips before the shore climbs
+      if (Math.abs(R(i, j, 120, 120) - 3) < 1.5) h[j * n + i] = 701.4 // and has a ring on the water
+      if (Math.abs(i - 128) < 3 && j > 170) h[j * n + i] = 697.5 - (j - 170) * 0.5 // a river leaves it to the south
+    }
+    const { id, lakes } = findStill(h, n), is = (i, j) => id[j * n + i] > 0
+    expect(lakes.filter((l) => l?.area)).toHaveLength(1)
+    expect([is(120, 120), is(123, 120), is(128, 85), is(84, 128)]).toEqual([true, true, true, true])
+    expect([is(128, 230), is(60, 128)]).toEqual([false, false])
+  })
+  it('the sea is always open water; a small high lake is under snow, a big low one is not', () => {
+    each((x, z, s) => { if (s.sea) { expect(s.frozen).toBe(false); expect(surfaceAt(x, z, 0, 0, { ...c, conditions: 'powder' }, 1, 0).pond).toBe(true) } })
+    expect(stillAt(...at(190, 40), c).frozen).toBe(true)
+    expect(surfaceAt(...at(190, 40), 0, 0, c, 1, 0)).toMatchObject({ onLake: true })
+    expect(freezes(1898, 490, 2970)).toBe(false) // Tahoe
+    expect(freezes(1766, 0.8, 2165)).toBe(true) // Lake Louise
+  })
+  it('a run that crosses a lake crosses it on the ice, but never freezes the sea', () => {
+    const run = (j) => ({ ...c, resort: { runs: [{ pts: Array.from({ length: 30 }, (_, k) => { const [x, z] = at(70 + k, j); return { x, z } }) }], on: () => 0, at: () => null, touches: () => false } })
+    const k = stillAt(...at(80, 120), c).k, sea = stillAt(...at(80, 230), c).k
+    expect([frozenOf(k, c), frozenOf(k, run(120)), frozenOf(sea, run(230))]).toEqual([false, true, false])
+  })
+  it('nothing at all grows, lies or stands on them', () => {
+    const [x0, z0] = at(2, 2), [x1, z1] = at(n - 2, n - 2), on = (q) => stillAt(q.x, q.z, c)?.in > 0
+    const trees = treesInRect(x0, z0, x1, z1, c)
+    expect(trees.length).toBeGreaterThan(2000)
+    expect(trees.filter(on)).toHaveLength(0)
+    expect(rocksInRect(x0, z0, x1, z1, c).filter(on)).toHaveLength(0)
+    expect(logsInRect(x0, z0, x1, z1, c).filter(on)).toHaveLength(0)
+    const [a, b] = at(50, 90), [d, e] = at(110, 150)
+    expect(plantsInRect(a, b, d, e, c).filter(on)).toHaveLength(0)
+  })
+  it('they lie dead level, and the shore comes down to them on every side with no step', () => {
+    each((x, z, s) => { expect(heightAt(x, z, c)).toBe(s.y); expect(heightAt(x, z, c, 2)).toBe(s.y) })
+    const s = stillAt(...at(80, 120), c), y = s.y
+    for (let a = 0; a < 6.28; a += 0.2) {
+      const [X, Z] = at(80, 120)
+      let was = y
+      for (let r = 300; r < 460; r += 0.5) { const x = X + Math.cos(a) * r, z = Z + Math.sin(a) * r, t = stillAt(x, z, c), h = heightAt(x, z, c); if (t && t.in < 0 && t.in > -3) { expect(h).toBeGreaterThanOrEqual(y - 1e-6); expect(Math.abs(h - was)).toBeLessThan(2.5) } was = h }
+    }
+    expect(shoreLand(50, { in: -400, y: 10 })).toBeCloseTo(50, 5)
+  })
+  it('you are never set down in open water', () => {
+    const [x, z] = at(80, 122), p = clearSpot(x, z, c), s = stillAt(p.x, p.z, c)
+    expect(s.in).toBeLessThan(0)
+    expect(ashore(...at(190, 40), c)).toEqual({ x: at(190, 40)[0], z: at(190, 40)[1] }) // a frozen one holds you
   })
 })

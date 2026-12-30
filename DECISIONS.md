@@ -389,3 +389,14 @@ built from one formula for the boot's skin (`skin` in gear.js), so laces and str
 out: what showed was the inside of its base, 28 mm too low, which is why everything strapped to it seemed to float. Fixed in
 `boardGeometry`; snow cover per kind in `seat.js` was set again to match.
 **Decided by:** Owner (look), approach by Claude.
+
+### 2026-12-29 — The sea and the lakes of real mountains
+**Decision:** `still.js` (pure) finds every lake and the sea in the elevation map itself, where water is a dead level plate, and ground,
+snow, trees, props, streams, physics, resorts and the drawn water (`stillmesh.js`) all ask it. Two hard rules, not settings: the sea
+is always open water; nothing grows, lies or stands on a lake. Big low lakes stay open, small high ones freeze and carry snow, and
+one a mapped run crosses is always frozen. Put down in open water, you land on the nearest bank.
+Measured: found in 45 to 150 ms while loading; 132 places checked, no tree on any of their three biggest waters; frame time at Howe
+Sound 17 ms with the water and 17 without.
+**Limits:** Canada's map is in whole metres, so a small pond there can be missed or a flat meadow taken for one.
+**Alternatives:** Lake outlines from OpenStreetMap (exact, but a new download, which needs the owner's approval).
+**Decided by:** Owner (rules), approach by Claude.

@@ -4,6 +4,7 @@ import { railAt, railPoint, railAimed, landingOf, solidHit, onWall, inPark, pipe
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
 import { rockReach } from './shapes.js'
+import { ashore, stillAt } from './still.js'
 import { propHit } from './solids.js'
 import { stepWind, throwTurns, unitOf } from './wind.js'
 
@@ -15,7 +16,7 @@ const nearestMultipleErr = (a, m) => Math.abs(a - m * Math.round(a / m))
 // directions still held from before: each does nothing in the air or on a rail until it is let go and pressed again
 const heldKeys = () => ({ up: true, down: true, left: true, right: true })
 export function createPlayer(cfg, at = null) {
-  const p = basePlayerState(cfg, at || { x: 0, z: 0 })
+  const p = basePlayerState(cfg, at || ashore(0, 0, cfg))
   if (cfg.dem || at) {
     // face straight down the fall line of the chosen mountain
     const { gx, gz } = gradAt(p.x, p.z, cfg)
@@ -30,10 +31,12 @@ export function createPlayer(cfg, at = null) {
 
 // The nearest place to (x, z) with room to stand: not inside a tree or against a boulder.
 export function clearSpot(x, z, cfg) {
+  ({ x, z } = ashore(x, z, cfg)) // never set down in open water: on the nearest bank instead
   for (let i = 0; i < 90; i++) {
     const a = i * 2.4, r = 1.3 * Math.sqrt(i) * (i ? 1.6 : 0)
     const sx = x + Math.cos(a) * r, sz = z + Math.sin(a) * r
-    if (!treeHit(sx, sz, 1.6, cfg) && !rockHit(sx, sz, 1.6, cfg) && !propHit(sx, heightAt(sx, sz, cfg), sz, cfg) && !cfg.resort?.solid?.(sx, sz, 2)) return { x: sx, z: sz }
+    const s = stillAt(sx, sz, cfg)
+    if (!(s && s.in > -3 && !s.frozen) && !treeHit(sx, sz, 1.6, cfg) && !rockHit(sx, sz, 1.6, cfg) && !propHit(sx, heightAt(sx, sz, cfg), sz, cfg) && !cfg.resort?.solid?.(sx, sz, 2)) return { x: sx, z: sz }
   }
   return { x, z }
 }

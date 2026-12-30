@@ -3,13 +3,16 @@ import { demHeight, treeLine } from './dem.js'
 import { panoramaHeight } from './terrain.js'
 import { hazeLength } from './mid.js'
 import { air, AIR_GLSL } from './air.js'
+import { stillOf, frozenOf } from './still.js'
 
 // Distant terrain. On a real mountain: a coarse mesh of the whole downloaded elevation area, so the real
 // ridgelines around the pick are on the horizon. On a generated mountain: a ring of procedural ranges around the
 // rider. Own haze shader (scene fog would hide it at normal fog distances).
 const VERT = /* glsl */ `
   varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vSlope;
+  attribute vec2 aStill; varying vec2 vStill; // open water, snow on ice
   void main() {
+    vStill = aStill;
     vec4 w = modelMatrix * vec4(position, 1.0);
     vW = w.xyz; vL = position; vN = normal; vSlope = 1.0 - normal.y;
     gl_Position = projectionMatrix * viewMatrix * w;
@@ -18,7 +21,7 @@ const FRAG = /* glsl */ `
   uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSkyCol;
   uniform float uDensity; uniform float uTree; uniform float uSnowLine; uniform float uValley;
   uniform vec4 uHole;
-  varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vSlope;${AIR_GLSL}
+  varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vSlope; varying vec2 vStill;${AIR_GLSL}
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }
@@ -36,8 +39,15 @@ const FRAG = /* glsl */ `
     // snow-dusted forest on the lower, gentler slopes
     float forest = (1.0 - smoothstep(uTree - 220.0, uTree + 80.0, h)) * (1.0 - smoothstep(0.3, 0.62, slope)) * smoothstep(0.25, 0.5, n1 * 0.6 + n2 * 0.5);
     albedo = mix(albedo, mix(vec3(0.03, 0.05, 0.04), vec3(0.75, 0.8, 0.86), 0.22 + 0.3 * n2 * snow), forest * 0.9);
+    float wet = smoothstep(0.35, 0.65, vStill.x), ice = smoothstep(0.35, 0.65, vStill.y);
+    albedo = mix(mix(albedo, vec3(0.86, 0.9, 0.95), ice), vec3(0.012, 0.055, 0.085), wet); // no forest on a lake
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), max(wet, ice)));
     float diff = max(dot(n, normalize(uSun)), 0.0);
     vec3 lit = albedo * (uSkyCol * (0.55 + 0.45 * n.y) + uSunCol * diff);
+    if (wet > 0.0) { // the sky in it
+      vec3 eye = normalize(cameraPosition - vW), up = vec3(0.0, 1.0, 0.0), r = reflect(-eye, up);
+      lit = mix(lit, airSky(vec3(r.x, abs(r.y), r.z)) * 0.85, wet * (0.02 + 0.7 * pow(1.0 - clamp(eye.y, 0.0, 1.0), 5.0)));
+    }
     float d = distance(vW, cameraPosition);
     float haze = 1.0 - exp(-d * uDensity);
     // haze pools in the valleys below the rider
@@ -73,6 +83,17 @@ function panoramaGeometry(seed) {
   return g
 }
 
+// How much of the ground at each point is open water, and how much snow on a frozen lake.
+function stillness(dem, cfg, pos) {
+  const s = stillOf(dem), n = dem.size, out = new Float32Array((pos.length / 3) * 2), own = dem === cfg.dem
+  if (!s.none) for (let k = 0; k < pos.length / 3; k++) {
+    const i = Math.round(pos[k * 3] / dem.res + dem.px0), j = Math.round(pos[k * 3 + 2] / dem.res + dem.pz0), o = j * n + i
+    if (i < 0 || j < 0 || i >= n || j >= n || !s.who[o]) continue
+    out[k * 2 + ((own ? frozenOf(s.who[o], cfg) : s.lakes[s.who[o]].frozen) ? 1 : 0)] = Math.min(1, Math.max(0, 0.5 + s.dist[o] / (dem.res * 1.5)))
+  }
+  return new THREE.BufferAttribute(out, 2)
+}
+
 function demGeometry(cfg) {
   const dem = cfg.dem
   const N = 256, span = dem.size - 2 // pixels
@@ -94,6 +115,7 @@ function demGeometry(cfg) {
     }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setAttribute('aStill', stillness(dem, cfg, pos))
   g.setIndex(idx)
   g.computeVertexNormals()
   return g
@@ -115,6 +137,7 @@ function wideGeometry(cfg) {
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setAttribute('aStill', stillness(w, cfg, pos))
   g.setIndex(idx)
   g.computeVertexNormals()
   return g

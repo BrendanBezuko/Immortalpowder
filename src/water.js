@@ -4,6 +4,7 @@
 import { fbm, hash2, procBase } from './terrain.js'
 import { gnarl, streamEdge, streamAmp } from './gnarl.js'
 import { demHeight } from './dem.js'
+import { stillOf, stillAt, onStill } from './still.js'
 import { SHOULDER, EVERY, LONG, alpineAt } from './alpine.js'
 
 const smooth = (a, b, x) => {
@@ -92,7 +93,9 @@ const widthOf = (area) => Math.min(13, 0.9 + 1.9 * Math.sqrt(area)) // half the 
 
 function trace(dem) {
   const { n, h, to, area } = drain(dem), N = n * n, line = dem.treeline - 60
-  const wet = (o) => area[o] >= STREAM && h[o] < line && h[o] > 1
+  // streams run into the lakes and come out of them again at the far end; on the water itself there are none
+  const st = stillOf(dem), lake = (o) => !st.none && st.id[2 * Math.floor(o / n) * dem.size + 2 * (o % n)] > 0
+  const wet = (o) => area[o] >= STREAM && h[o] < line && h[o] > 1 && !lake(o)
   const fed = new Uint8Array(N), far = new Int32Array(N)
   for (let o = 0; o < N; o++) if (wet(o) && to[o] >= 0) fed[to[o]] = 1
   const heads = []
@@ -111,7 +114,7 @@ function trace(dem) {
     for (; q >= 0; q = to[q]) {
       join = done.get(q)
       pts.push(join ? { ...join } : { x: X(q), z: Z(q), y: h[q], w: widthOf(area[q]) })
-      if (join) break
+      if (join || lake(q)) break
     }
     if (pts.length < 5) continue
     for (let k = 0; k < 3; k++) for (let i = 1; i < pts.length - 1; i++) { // round off the corners of the grid
@@ -235,7 +238,7 @@ export function riverAt(x, z, c) {
       best = { d, w, y: a.y + (b.y - a.y) * t, cx: a.x + dx * t, cz: a.z + dz * t, side: dx * (z - a.z) - dz * (x - a.x) < 0 ? 1 : -1 }
     }
   }
-  if (!best || best.w < 0.25) return null
+  if (!best || best.w < 0.25 || onStill(x, z, c)) return null
   best.y = levelOf(best, c)
   best.w += streamEdge(x, z, best.w) // its edge wanders in and out
   return best
@@ -280,6 +283,8 @@ export function openWater(x, z, c) {
 }
 // Beside open water the snow is melted back off the stones: 0..1, how bare the ground is at (x, z).
 export function shoreAt(x, z, c) {
+  const s = stillAt(x, z, c)
+  if (s && s.in <= 0 && s.in > -6 && !s.frozen) return smooth(-0.8 - 4.6 * smooth(0.3, 0.7, fbm(x * 0.11, z * 0.11, 77, 2)), -0.4, s.in)
   const r = riverAt(x, z, c)
   if (!r || r.d > r.w + 4.8 || c.resort?.on(x, z) > 0.12) return 0
   const reach = 0.12 + (3.6 * smooth(0.34, 0.68, fbm(x * 0.19, z * 0.19, 76, 2)) + 0.5 * (1 + gnarl(z * 2.1, x * 2.1))) * (1 - 0.5 * bankAt(r, c)) // snow right to the water here, a bar of stones there

@@ -22,6 +22,8 @@ import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
 import { featurePropsInRect, icefallSize, icefallLook, caveSize, CAVE, fromFeature, turnOf, lakeRadius, lakeAt, SHORE } from './features.js'
 import { WAVE_GLSL, seaOf } from './waves.js'
+import { STILL_GLSL } from './still.js'
+import { StillWater } from './stillmesh.js'
 
 // What a groomer leaves: fine ridges down the hill, the way vSurf.w says, and a low seam where one pass meets the next.
 const CORDUROY = /* glsl */ `
@@ -224,29 +226,44 @@ function iceMaterial() {
 
 // Open lake: dark and clear, waves running before the wind (waves.js), the sky in it at a glancing angle, light glowing
 // through the crests, white tops in a gale, and water lapping at its thin, pale edge.
-function pondMaterial(shared) {
+// real: the sea and the lakes of a real mountain, of any shape. It reads its shore from a map (still.js), not off a circle.
+function pondMaterial(shared, real = null) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0, transparent: true })
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
     sh.uniforms.uSea = shared.uSea
     addShore(sh)
+    if (real) Object.assign(sh.uniforms, real)
+    const OF = GNARL_GLSL + WAVE_GLSL + (real ? STILL_GLSL + ' uniform vec4 uPatch; uniform float uPatchY;' : '')
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond; varying float vHigh; uniform float uTime; uniform float uSea;' + GNARL_GLSL + WAVE_GLSL)
-      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond; varying float vHigh; uniform float uTime; uniform float uSea;' + OF)
+      .replace('#include <begin_vertex>', real ? /* glsl */ `#include <begin_vertex>
+        vWPos = (modelMatrix * vec4(position, 1.0)).xyz; vPond = vec3(0.0); vHigh = 0.0;
+        #ifdef PATCH
+          vec2 pe = 88.0 - abs(position.xz); // level again at the edge, where it meets the flat sheet
+          vec3 wv = waveMove(vWPos.xz, uTime, uSea) * smoothstep(0.3, 6.0, stillIn(vWPos.xz).x) * smoothstep(1.0, 30.0, min(pe.x, pe.y));
+          vHigh = wv.y;
+          transformed += wv;
+        #endif` : /* glsl */ `#include <begin_vertex>
         vWPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz; float pR = length(instanceMatrix[0].xyz); vPond = vec3(position.xz * pR, pR);
         // they stand highest out in the middle and die away at the shore; vWPos stays where the water was at rest
         vec3 wv = waveMove(vWPos.xz, uTime, uSea) * smoothstep(0.3, 6.0, pR - length(vPond.xy) - lakeEdge(vWPos.xz, pR - 2.0));
         vHigh = wv.y;
         transformed += vec3(wv.x / pR, wv.y, wv.z / pR);`)
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond; varying float vHigh; uniform float uTime; uniform float uSea;' + NOISE_GLSL + GNARL_GLSL + WAVE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vPond; varying float vHigh; uniform float uTime; uniform float uSea;' + NOISE_GLSL + OF)
       .replace('#include <color_fragment>', /* glsl */ `
-        float pIn = vPond.z - length(vPond.xy) - lakeEdge(vWPos.xz, vPond.z - 2.0); // 2.0: SHORE
+        ${real ? `
+        #ifndef PATCH
+          if (vWPos.x > uPatch.x && vWPos.x < uPatch.z && vWPos.z > uPatch.y && vWPos.z < uPatch.w && abs(vWPos.y - uPatchY) < 0.3) discard; // the fine patch is there
+        #endif
+        vec2 st = stillIn(vWPos.xz); float pIn = st.x, isSea = smoothstep(0.4, 0.6, st.y);`
+        : 'float pIn = vPond.z - length(vPond.xy) - lakeEdge(vWPos.xz, vPond.z - 2.0), isSea = 0.0; // 2.0: SHORE'}
         if (pIn < -0.6) discard; // under the bank by then
         float pDeep = smoothstep(0.0, 6.0, pIn);
         diffuseColor.rgb = mix(vec3(0.10, 0.27, 0.28), vec3(0.012, 0.055, 0.085), pDeep);
-        diffuseColor.a = mix(0.35, 0.94, smoothstep(-0.4, 3.5, pIn));
-        float grown = 3.2 * smoothstep(0.45, 0.75, wNoiseD(vWPos.xz * 0.16 + 5.0).x); // ice reaches out in the still corners and is missing elsewhere
+        diffuseColor.a = mix(0.35, 0.94, smoothstep(-0.4, 3.5, pIn)) + 0.06 * smoothstep(8.0, 25.0, pIn);
+        float grown = ${real ? '1.6' : '3.2'} * smoothstep(0.45, 0.75, wNoiseD(vWPos.xz * 0.16 + 5.0).x) * (1.0 - isSea); // ice reaches out in the still corners and is missing elsewhere
         float rim = smoothstep(0.25, -0.1, pIn - grown + 0.8 * gnarl(vWPos.xz * 1.7)) * step(0.05, grown);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.76, 0.82), rim * 0.8);
         diffuseColor.a = max(diffuseColor.a, rim * 0.85);
@@ -380,6 +397,7 @@ export class World {
     this.fallRocks = [0, 1, 2].map((kind) => prop(makeFallRock(kind), this.rockMat)) // the broken face each one runs down
     this.ponds = prop(new THREE.PlaneGeometry(2, 2, 64, 64).rotateX(-Math.PI / 2), pondMaterial(this.shared))
     this.ponds.receiveShadow = true
+    this.still = new StillWater(this.group, (u) => pondMaterial(this.shared, u))
     this.caves = prop(makeCaveRock(CAVE.R, CAVE.L), this.rockMat)
     this.caveIce = prop(makeCaveIce(CAVE.R, CAVE.L), iceMaterial())
     this.mat = snowMaterial(this.shared)
@@ -417,6 +435,7 @@ export class World {
     this.cfg = cfg
     this.treeCenter = null
     this.water.rebuild(cfg)
+    this.still.rebuild(cfg)
     this.lifts.rebuild(cfg)
     this.parties.rebuild(cfg, 'LITE' in (this.mat.defines || {}))
     this.buildPark(cfg)
@@ -499,11 +518,11 @@ export class World {
         if (sf.wet > 0.5) c.lerp(slush, 0.4)
         if (sf.water) c.lerp(sf.fall ? fallIce : lakeIce, 0.78 + 0.2 * Math.sin(x * 0.9 + z * 0.4) * Math.cos(z * 1.1)) // water ice: dark, clear, wind-swept
         if (sf.depth < 0.34) c.lerp(cfg.dem && y > treeLine(cfg) ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
-        if (cfg.dem) {
+        if (cfg.dem && !sf.onLake) {
           const low = Math.min(1, Math.max(0, (treeLine(cfg) - 500 - y) / 600))
           c.lerp(forest, low * 0.55 * (0.6 + (far ? 0 : 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13))))
         }
-        if (far && far.size > 200 && !cfg.resort?.on(x, z)) {
+        if (far && far.size > 200 && !cfg.resort?.on(x, z) && !sf.pond && !sf.water && !sf.onLake) {
           // too far for trees one by one: the forest is a tone, and the runs show as cuts through it
           const room = cfg.dem ? Math.min(1, Math.max(0, (treeLine(cfg) - y) / 500)) : 1 - 0.93 * alpineAt(x, z, cfg)
           if (room > 0.05 && steep < 0.5) surf[(i / 3) * 4 + 3] = 0 // thin snow under trees is not bare rock
@@ -514,11 +533,12 @@ export class World {
         if (!far) {
           // by the water: wet stones in its bed and along its edge, and moss on the banks that stand over it
           const r = riverAt(x, z, cfg)
-          if (sf.pond) { const l = lakeAt(x, z, cfg); if (l) pos[i + 1] -= 0.6 * Math.min(1, Math.max(0, (l.R + SHORE - l.d) / 5)) } // room for the troughs of the waves
+          if (sf.pond) { const l = lakeAt(x, z, cfg); if (l) { const inn = l.R + SHORE - l.d; pos[i + 1] -= 0.6 * Math.min(1, Math.max(0, inn / 5)) + (l.real ? Math.min(2.5, Math.max(0, inn - 3) * 0.2) : 0) } } // room for the troughs of the waves
           if (sf.river || sf.pond) { c.copy(gravel); surf[(i / 3) * 4 + 3] = -0.95 }
           else if (r && r.d < r.w + 9) c.lerp(moss, 0.85 * Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26))) * Math.min(1, (r.w + 9 - r.d) / 5) * (0.55 + 0.45 * Math.sin(x * 1.7) * Math.cos(z * 1.3)))
         }
-        if (far) {
+        if (far && sf.pond) { c.setRGB(0.02, 0.06, 0.08); surf[(i / 3) * 4 + 3] = 0; pos[i + 1] -= 2.5 } // the water itself is laid over it (stillmesh.js)
+        else if (far) {
           // squares too wide to show a stream's bed still show the water in it
           const r = riverAt(x, z, cfg)
           if (r && r.d < r.w + step * 0.35 && !(cfg.resort?.on(x, z) > 0.1)) { c.lerp(river, Math.min(0.85, r.w / (step * 0.5))); surf[(i / 3) * 4 + 3] = 0 }
@@ -558,6 +578,7 @@ export class World {
   update(px, pz, budget = 3) {
     if (this.cfg.school) this.updateSchool(pz)
     this.water.update(px, pz)
+    this.still.update(px, pz)
     this.water.near.value.set((Math.floor(px / CHUNK) - this.radius) * CHUNK, (Math.floor(pz / CHUNK) - this.radius) * CHUNK, (Math.floor(px / CHUNK) + this.radius + 1) * CHUNK, (Math.floor(pz / CHUNK) + this.radius + 1) * CHUNK)
     this.lifts.update(px, pz)
     const R = this.radius

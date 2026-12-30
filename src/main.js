@@ -401,7 +401,7 @@ function dropAt(x, z) {
 // Out of a hole: set down at the nearest spot with a clear line downhill, facing down it, with everything else as it was.
 let stuckTold = false
 function getOut() {
-  const roomy = (x, z) => { const q = clearSpot(x, z, cfg); return Math.hypot(q.x - x, q.z - z) < 0.5 && !openWater(x, z, cfg) }
+  const roomy = (x, z) => { const q = clearSpot(x, z, cfg); return Math.hypot(q.x - x, q.z - z) < 0.5 && !openWater(x, z, cfg) && !lakeAt(x, z, cfg)?.open }
   const to = wayOut(player.x, player.z, cfg, roomy)
   if (!to) return void flash('No way out near here: R starts again', true)
   const was = { o: origin, m: nextMilestone, c: combo }

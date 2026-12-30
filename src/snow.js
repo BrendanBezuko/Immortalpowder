@@ -37,13 +37,18 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 // gx, gz: terrain gradient at the point (callers usually have it already). fresh: 0..1 recent snowfall.
 export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   const B = biasFor(c)
+  const lake = lakeAt(x, z, c)
+  if (lake?.real && lake.open) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, pond: true, deep: lake.d < lake.R + SHORE - 1 })
   if (inPark(x, z, c)) {
     return fin({ depth: 0.9, hard: 0.52, crust: 0, wet: 0, groomed: true })
   }
   const run = c.resort?.at(x, z)
   if (run?.groomed) return fin({ depth: 0.9 + fresh * 0.1, hard: 0.52 - fresh * 0.4, crust: 0, wet: B.wet * 0.7, groomed: fresh < 0.4 })
   // water ice: a frozen lake, or the face of a frozen waterfall
-  const lake = lakeAt(x, z, c)
+  if (lake?.real) { // frozen over, and the snow lies on it: packed by the wind, with here and there a window of bare ice
+    const n = fbm(x * 0.03, z * 0.03, c.seed + 33, 3)
+    return n > 0.71 && fresh < 0.4 ? fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true, onLake: true }) : fin({ depth: 0.75 + fresh * 0.2, hard: clamp(0.3 + 0.35 * (n - 0.3) - fresh * 0.3), crust: 0.1, wet: B.wet, onLake: true })
+  }
   if (lake && (lake.open ? lake.d < lake.R + SHORE : lake.m > 0.55)) return lake.open ? fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, pond: true, deep: lake.d < lake.R + SHORE - 1 }) : fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true })
   const nf = naturalAt(x, z, c)
   if (nf && nf.type === 'icefall' && icefallIce(nf, downOf(nf, x, z), acrossOf(nf, x, z))) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, water: true, fall: true })

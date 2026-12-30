@@ -6,6 +6,7 @@ import { PARK, parkRelief, parkHeight, nearPark, schoolBase } from './park.js'
 import { alpineAt, inMassif, plastered } from './alpine.js'
 import { carve, gullyBed, lieAt, cragAt } from './relief.js'
 import { riverAt, cutBed, lowAt, meadowRelief } from './water.js'
+import { stillAt, onStill, shoreLand } from './still.js'
 import { SPECIES, KIT, YOUNG, floraOf, speciesAt, giantShare } from './trees.js'
 
 export function hash2(x, z, seed) {
@@ -93,13 +94,16 @@ const LEDGE_SPACING = 85 // metres between cliff bands
 // coarse: only the shapes that show from far off
 export function heightAt(x, z, c, coarse = false) {
   if (c.dem) {
+    const pool = stillAt(x, z, c)
+    if (pool && pool.in >= 0) return pool.y // the sea and the lakes are level, whatever the hill around them does
     const fine = coarse ? 0 : (fbm(x * 0.13, z * 0.13, c.seed + 99, 2) - 0.5) * c.bumpiness * 0.25
     const rough = coarse === 2 ? 0 : (fbm(x * 0.05, z * 0.05, c.seed + 7, 2) - 0.5) * c.bumpiness * 0.6
     const run = c.resort ? 1 - 0.85 * c.resort.on(x, z) : 1 // runs are smoothed
     const y = demHeight(c.dem, x, z) * (c.relief ?? 1), own = shapedAt(x, z, c), river = run > 0.85 ? riverAt(x, z, c) : null
-    const still = river ? smoothstep(river.w + 1, river.w + 30, river.d) : 1 // nothing juts out into the water
+    const still = (river ? smoothstep(river.w + 1, river.w + 30, river.d) : 1) * (pool ? smoothstep(1, 26, -pool.in) : 1) // nothing juts out into the water
     const h = y + (fine + rough + featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))) * run * still
-    return parkHeight(river ? h + (cutBed(h, river, c, x, z) - h) * smoothstep(0.85, 0.9, run) : h, x, z, c) // (a run crosses on snow)
+    const land = river ? h + (cutBed(h, river, c, x, z) - h) * smoothstep(0.85, 0.9, run) : h // (a run crosses on snow)
+    return parkHeight(pool ? shoreLand(land, pool) : land, x, z, c)
   }
   if (c.school) return parkHeight(schoolBase(x, z, c.seed), x, z, c)
   const y = procBase(x, z, c, plastered(x, z, c)), own = shapedAt(x, z, c), river = riverAt(x, z, c)
@@ -183,6 +187,7 @@ function growTree(ix, iz, c) {
   const x = (ix + hash2(ix, iz, c.seed + 2)) * TREE_CELL
   const z = (iz + hash2(ix, iz, c.seed + 3)) * TREE_CELL
   if (x * x + z * z < CLEAR_START * CLEAR_START || !(c.treeDensity > 0)) return null
+  if (onStill(x, z, c, 2.5)) return null // never on a lake or the sea
   // stands and glades: thick in one place, open in the next
   const stand = fbm(x * 0.012 + 9, z * 0.012, c.seed + 11, 2)
   const lie = lieAt(x, z, c), { dense, meadow, up } = at(c, x, z, lie), river = riverAt(x, z, c), flora = floraOf(c)
@@ -249,6 +254,7 @@ export function plantsInRect(x0, z0, x1, z1, c) {
       const patch = smoothstep(0.42, 0.62, fbm(x * 0.03, z * 0.03, c.seed + 53, 2)), grass = 0.62 * meadow * patch + 0.3 * bank * Math.max(meadow, dense), bush = 0.05 * meadow + 0.04 * dense + 0.16 * bank * Math.max(meadow, dense, 0.3)
       // little trees coming up through the snow, thickest where the old ones let the light in
       const forest = c.dem ? smoothstep(1, 0.9, up) : 1 - alpineAt(x, z, c), young = Math.min(1, c.treeDensity * 3.3) * forest * (1 - 0.75 * meadow) * (0.035 + 0.14 * smoothstep(0.52, 0.7, fbm(x * 0.022 + 5, z * 0.022, c.seed + 61, 2)))
+      if (onStill(x, z, c, 1)) continue
       const lake = lakeAt(x, z, c)
       if (lake && lake.d < lake.R + 3) continue // nothing grows out of a lake
       if (r > grass + bush + young || nearPark(x, z, c, 0) || c.resort?.on(x, z) > 0.2 || c.resort?.under?.(x, z)) continue
@@ -271,7 +277,7 @@ export function logInCell(ix, iz, c) {
     // some wherever there is forest, more in the thick of it, and most where a storm has laid a whole patch flat, all one way
     const g = lieAt(x, z, c), { dense, meadow, up } = at(c, x, z, g), forest = (c.dem ? smoothstep(1, 0.9, up) : 1 - alpineAt(x, z, c)) * (1 - 0.9 * meadow)
     const blown = smoothstep(0.52, 0.68, fbm(x * 0.017 + 31, z * 0.017, c.seed + 63, 2)), river = riverAt(x, z, c)
-    if (hash2(ix, iz, c.seed + 57) < (0.17 + 0.3 * dense + 0.36 * blown) * forest * Math.min(1, c.treeDensity * 3.3) && g.g < 1.3 && !(river && river.d < river.w + 6) && !lakeAt(x, z, c) && !keepClear(x, z, c) && !c.resort?.under?.(x, z) && !nearPark(x, z, c, 0) && !(c.resort?.on(x, z) > 0) && !shapedAt(x, z, c) && !inMassif(x, z, c) && steepAt(x, z, c) < 0.95) {
+    if (hash2(ix, iz, c.seed + 57) < (0.17 + 0.3 * dense + 0.36 * blown) * forest * Math.min(1, c.treeDensity * 3.3) && g.g < 1.3 && !(river && river.d < river.w + 6) && !lakeAt(x, z, c) && !onStill(x, z, c, 6) && !keepClear(x, z, c) && !c.resort?.under?.(x, z) && !nearPark(x, z, c, 0) && !(c.resort?.on(x, z) > 0) && !shapedAt(x, z, c) && !inMassif(x, z, c) && steepAt(x, z, c) < 0.95) {
       const kind = hash2(ix, iz, c.seed + 58), turn = hash2(ix, iz, c.seed + 59) - 0.5
       const look = kind < 0.2 ? 'stump' : kind < 0.48 ? 'log' : kind < 0.76 ? 'fallen' : 'snapped', long = look === 'fallen' || look === 'snapped'
       const a = blown > 0.5 && long ? fbm(x * 0.004, z * 0.004, c.seed + 64, 2) * 12 + turn * 0.7 : Math.atan2(g.fz, g.fx) + Math.PI / 2 + turn * 1.6 // mostly across the hill
@@ -347,7 +353,7 @@ export function rockInCell(ix, iz, c) {
 function dropRock(ix, iz, c) {
   const x = (ix + hash2(ix, iz, c.seed + 22)) * ROCK_CELL
   const z = (iz + hash2(ix, iz, c.seed + 23)) * ROCK_CELL
-  if (x * x + z * z < CLEAR_START * CLEAR_START) return null
+  if (x * x + z * z < CLEAR_START * CLEAR_START || onStill(x, z, c, 1)) return null
   const lie = lieAt(x, z, c), { dense, meadow } = lowAt(x, z, c.dem ? demHeight(c.dem, x, z) * (c.relief ?? 1) : 0, lie.g, c), river = riverAt(x, z, c)
   let chance = 0.05 + c.treeDensity * 0.2
   chance = (chance + 0.24 * dense * Math.min(1, c.treeDensity * 3.3)) * (1 - 0.8 * meadow) // the thick forest is rocky

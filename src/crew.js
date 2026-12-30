@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { ashore } from './still.js'
 import { heightAt, gradAt, treeHit, rockHit } from './terrain.js'
 import { solidHit } from './park.js'
 import { makeRider } from './rider.js'
@@ -63,6 +64,7 @@ export class Crew {
     const p = r.p
     p.x = P.x + f.x * a + rr.x * r.side
     p.z = P.z + f.z * a + rr.z * r.side
+    Object.assign(p, ashore(p.x, p.z, this.cfg)) // not out on a lake
     p.y = heightAt(p.x, p.z, this.cfg)
     p.vx = P.vx; p.vz = P.vz; p.vy = 0
     p.h = Math.atan2(f.x, -f.z)

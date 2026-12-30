@@ -9,6 +9,7 @@ import { nearPark } from './park.js'
 import { lieAt } from './relief.js'
 import { riverAt } from './water.js'
 import { lakeEdge } from './gnarl.js'
+import { stillAt, onStill } from './still.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -50,7 +51,7 @@ function makeNatural(ix, iz, c) {
   const cz = (iz + 0.5 + (hash2(ix, iz, c.seed + 703) - 0.5) * jit) * NCELL
   if (cx * cx + cz * cz < 45 * 45) return null // keep the start area clear
   if (nearPark(cx, cz, c, NCELL / 2) || c.resort?.touches(cx, cz, 30)) return null // a park is shaped by its own features
-  if (riverAt(cx, cz, c)) return null
+  if (riverAt(cx, cz, c) || onStill(cx, cz, c, 45)) return null
   let r = hash2(ix, iz, c.seed + 701), type = NATURAL_TYPES[0]
   const allowed = c.dem ? DEM_TYPES : NATURAL_TYPES
   const w = c.dem ? DEM_W : NATURAL_W
@@ -226,7 +227,10 @@ export function naturalAt(x, z, c) {
 
 // Frozen lake: how much of the lake is at (x, z) (1 on the ice, fading over the shore), and its centre.
 export function lakeAt(x, z, c) {
-  if (c.dem) return null
+  if (c.dem) { // a real one, or the sea: read as if this spot were its middle
+    const s = stillAt(x, z, c)
+    return s && s.in > 0 ? { m: 0, d: -s.in, R: -SHORE, cx: x, cz: z, open: !s.frozen, bank: 0, real: true, sea: s.sea } : null
+  }
   const f = naturalAt(x, z, c)
   if (!f || f.type !== 'lake') return null
   const R = lakeRadius(f, c)

@@ -261,11 +261,11 @@ export class Sound {
     }
     this.murmur.g.gain.setTargetAtTime((L ? 0 : 1) * near ** 3 * 0.09 * (0.8 + 0.4 * Math.sin(t * 2.1) * Math.sin(t * 0.9)), t, 0.3)
     if (!L && fire > 0.03 && Math.random() < 0.25 * fire) this.crackle(fire)
-    if (near < 0.02) return void (this.step = null)
+    if (near < 0.02) return void (this.next16 = null)
     // sixteenths, laid down a little ahead of time
     const now = beat * 4, ahead = now + 0.16 * (bpm / 60) * 4
-    if (this.step == null || this.step < now - 4) this.step = Math.ceil(now)
-    for (; this.step < ahead; this.step++) this.bar(this.step, t + Math.max(0, ((this.step - now) / 4) * (60 / bpm)))
+    if (this.next16 == null || this.next16 < now - 4) this.next16 = Math.ceil(now)
+    for (; this.next16 < ahead; this.next16++) this.bar(this.next16, t + Math.max(0, ((this.next16 - now) / 4) * (60 / bpm)))
   }
   note(type, freq, at, len, vol, cut = 0) {
     const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain()

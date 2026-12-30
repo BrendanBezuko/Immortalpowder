@@ -2,6 +2,7 @@ import { demHeight, lonLatToTile } from './dem.js'
 import { FAMOUS } from './places.js'
 import { planLifts, solidsOf, distTo } from './lifts.js'
 import { planParties, partySolids } from './party.js'
+import { onStill } from './still.js'
 
 // A resort's real runs, lifts and terrain parks, from OpenStreetMap (downloaded by scripts/fetch-resorts.mjs). Runs are
 // cut through the trees, clear of boulders and rock, and the easier ones are groomed. Pure, so it can be tested.
@@ -144,7 +145,8 @@ export function layResort(data, place, dem) {
     builds: Array.from({ length: Math.floor(B.length / 6) }, (_, i) => ({ x: B[i * 6] * big + ox, z: B[i * 6 + 1] * big + oz, w: B[i * 6 + 2] * big, d: B[i * 6 + 3] * big, turn: (B[i * 6 + 4] * Math.PI) / 180, kind: B[i * 6 + 5] })).filter(inside),
     power: (data.power || []).map((p) => ({ pts: unpack(p.p).map((q) => ({ x: q.x * big + ox, z: q.z * big + oz })).filter(inside), big: p.k === 1 })).filter((p) => p.pts.length > 1),
   }
-  const plan = planLifts(out.lifts, H, out.on, real), cut = new Uint8Array(n * n)
+  const wet = (x, z, r = 4) => onStill(x, z, { dem }, r) // nothing of ours is built on a lake
+  const plan = planLifts(out.lifts, H, (x, z) => (wet(x, z) ? 1 : out.on(x, z)), real), cut = new Uint8Array(n * n)
   const swath = (a, b, R) => {
     const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1
     for (let j = Math.floor((Math.min(a.z, b.z) - R - z0) / CELL); j <= Math.ceil((Math.max(a.z, b.z) + R - z0) / CELL); j++) for (let i = Math.floor((Math.min(a.x, b.x) - R - x0) / CELL); i <= Math.ceil((Math.max(a.x, b.x) + R - x0) / CELL); i++) {
@@ -156,7 +158,7 @@ export function layResort(data, place, dem) {
   for (const l of plan.lifts) for (let i = 1; i < l.pts.length; i++) swath(l.pts[i - 1], l.pts[i], l.spec.swath)
   for (const p of plan.power) for (let i = 1; i < p.pts.length; i++) swath(p.pts[i - 1], p.pts[i], p.big ? 14 : 5)
   // a party outside some of the buildings, kept off the runs, the lift lines and the neighbours
-  const roomy = (x, z, r, own) => !out.touches(x, z, r) && plan.chalets.every((k) => k === own || Math.hypot(k.x - x, k.z - z) > k.r + r) &&
+  const roomy = (x, z, r, own) => !wet(x, z, r) && !out.touches(x, z, r) && plan.chalets.every((k) => k === own || Math.hypot(k.x - x, k.z - z) > k.r + r) &&
     plan.lifts.every((l) => l.pts.every((q, i) => !i || distTo(l.pts[i - 1], q, x, z) > r + l.spec.swath * 0.6)) && plan.power.every((l) => l.pts.every((q) => Math.hypot(q.x - x, q.z - z) > r + 1))
   const tilt = (x, z) => Math.hypot(H({ x: x + 12, z }) - H({ x: x - 12, z }), H({ x, z: z + 12 }) - H({ x, z: z - 12 })) / 24
   plan.parties = planParties(plan.chalets, roomy, tilt)
