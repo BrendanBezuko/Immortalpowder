@@ -105,7 +105,7 @@ camera.add(rig, hands)
 // into the front sliver of the depth range, so it still sorts correctly against itself.
 // And whatever of it is under the surface is hidden by it: that part is painted as snow (or water), with a broken edge.
 // plane: the surface in the camera's frame, and how far off; look: how ragged, how much snow lies on the deck, 1 on water, wetness
-const seatU = { uSeatPlane: { value: new THREE.Vector4(0, 1, 0, 9) }, uSeatCol: { value: new THREE.Color() }, uSeatLook: { value: new THREE.Vector4() }, uSeatEnds: { value: new THREE.Vector2() } } // uSeatEnds: how much more snow there is over its nose and its tail, m
+const seatU = { uSeatPlane: { value: new THREE.Vector4(0, 1, 0, 9) }, uSeatCol: { value: new THREE.Color() }, uSeatLook: { value: new THREE.Vector4() }, uSeatEnds: { value: new THREE.Vector2() }, uSeatCut: { value: new THREE.Vector2(9, 9) } } // uSeatEnds: how much more snow there is over its nose and its tail, m; uSeatCut: how far out along each the snow closes over it, m
 const seated = (sh) => {
   Object.assign(sh.uniforms, seatU)
   sh.vertexShader = sh.vertexShader
@@ -113,7 +113,7 @@ const seated = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeatP = position;')
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', `#include <common>
-      varying vec3 vSeatP; uniform vec4 uSeatPlane; uniform vec3 uSeatCol; uniform vec4 uSeatLook; uniform vec2 uSeatEnds; float seatC;
+      varying vec3 vSeatP; uniform vec4 uSeatPlane; uniform vec3 uSeatCol; uniform vec4 uSeatLook; uniform vec2 uSeatEnds; uniform vec2 uSeatCut; float seatC;
       float sH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float sN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(mix(sH(i), sH(i+vec3(1,0,0)), f.x), mix(sH(i+vec3(0,1,0)), sH(i+vec3(1,1,0)), f.x), f.y),
@@ -125,6 +125,7 @@ const seated = (sh) => {
         float n1 = sN(vSeatP * 17.0), n2 = sN(vSeatP * 49.0 + 7.0), n = n1 * 0.65 + n2 * 0.35;
         float line = up - (n - 0.5) * uSeatLook.x * 2.0;
         seatC = smoothstep(0.007, -0.007, line);
+        if (line < 0.0 && abs(vSeatP.z) + (n - 0.5) * 0.12 > (vSeatP.z < 0.0 ? uSeatCut.x : uSeatCut.y)) discard; // under the snow: what you see there is the snow
         // snow lying on what faces up: thickest near the surface, in clumps
         float flatOn = smoothstep(0.55, 0.9, abs(dot(normalize(vNormal), uSeatPlane.xyz)));
         float lies = uSeatLook.y * flatOn * (0.55 + 0.75 * smoothstep(0.16, 0.0, up));
@@ -1684,7 +1685,7 @@ function frame(now) {
   seatU.uSeatLook.value.set(seat.ragged, walkAmt > 0.02 ? 0 : seat.snowOn, seat.water, seat.damp || 0)
   {
     // the leading tip is just under the snow, more so on a nose press; on a tail press it is up in the air and the tail is down
-    const soft = onSnow && !p.skim && !p.onRock ? Math.min(1, seat.deep / 0.008) : 0, tail = Math.max(0, -p.press), lead = soft * (0.024 * (1 - tail) + 0.026 * Math.max(0, p.press)), back = soft * 0.04 * tail, k = (stance + 1) / 2
+    const soft = onSnow && !p.skim && !p.onRock ? Math.min(1, seat.deep / 0.008) : 0, tail = Math.max(0, -p.press), lead = soft * (0.038 * (1 - tail) + 0.026 * Math.max(0, p.press)), back = soft * 0.04 * tail, k = (stance + 1) / 2
     seatU.uSeatEnds.value.set(back + (lead - back) * k, lead + (back - lead) * k)
   }
   if (seat.water) seatU.uSeatCol.value.copy(WATER_COL)
@@ -1714,13 +1715,17 @@ function layTrack(p, bare) {
 }
 // Presses the board and every track near you into the snow, for the snow to be drawn with (cutshader.js).
 function cutSnow(p, onSnow, bare, pressed) {
-  if (cfg.quality === 'mobile' || !(cfg.tracks > 0) || state === 'menu' || state === 'map') { cut.off(); world.cutNear(); return }
+  // how far the leading tip has gone in under the snow, 0..1: not on a tail press, nor turned across the way you go, nor on hard snow
+  const tuck = onSnow && !p.skim && !p.onRock ? bare * Math.min(1, seat.deep / 0.02) * (1 - Math.min(1, Math.max(0, -pressed) * 3)) * Math.max(0, 1 - Math.abs(p.stop) * 2) * Math.max(0, Math.cos(p.butter)) : 0
+  const from = tuck > 0.05 ? 0.8 - tuck * (0.16 + 0.07 * Math.max(0, pressed)) : 9
+  seatU.uSeatCut.value.set(stance > 0 ? from : 9, stance > 0 ? 9 : from)
+  if (cfg.quality === 'mobile' || !(cfg.tracks > 0) || state === 'menu' || state === 'map') { seatU.uSeatCut.value.set(9, 9); cut.off(); world.cutNear(); return }
   hollow.visible = false // the snow itself has the hollow in it
   camera.updateMatrixWorld()
   hollow.getWorldQuaternion(tmpQ)
   tmpV.set(0, 0, -1).applyQuaternion(tmpQ).setY(0).normalize()
   if (lookBack > 0.02) tmpV.set(Math.sin(p.h + p.butter), 0, -Math.cos(p.h + p.butter)) // the drawn board turns away with your head; the one in the snow stays under you
-  const fx = snowFx(p.surf?.kind), board = onSnow && !p.swim && !p.skim && !tumble && !p.onRock && !roofAt(p.x, p.z, p.y, cfg) ? { x: seen.x, z: seen.z, lead: lookBack > 0.02 ? 1 : stance, press: lookBack > 0.02 ? p.press : pressed, scale: seen.k, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx) * bare, heap: bare * heapOf(fx) * (0.4 + 0.6 * Math.min(1, Math.hypot(p.vx, p.vz) / 8)), ragged: fx.ragged } : null
+  const fx = snowFx(p.surf?.kind), board = onSnow && !p.swim && !p.skim && !tumble && !p.onRock && !roofAt(p.x, p.z, p.y, cfg) ? { x: seen.x, z: seen.z, lead: lookBack > 0.02 ? 1 : stance, press: lookBack > 0.02 ? p.press : pressed, scale: seen.k, tuck, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx) * bare, heap: bare * heapOf(fx) * (0.4 + 0.6 * Math.min(1, Math.hypot(p.vx, p.vz) / 8)), ragged: fx.ragged } : null
   camera.getWorldDirection(tmpV)
   cut.draw([tracks, ...crew.riders.map((r) => r.tracks)], camera.position.x + tmpV.x * 7, camera.position.z + tmpV.z * 7, board)
   world.cutNear()

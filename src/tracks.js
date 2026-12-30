@@ -202,17 +202,19 @@ export class SnowCut {
         gl_FragColor = vec4(max(dug, 0.0), max(heap, 0.0), dirt, pack) * end;
       }`, {})
     // the board itself, pressed into the snow where it is now
-    this.own = { uBoard: { value: new THREE.Vector4() }, uPress: { value: new THREE.Vector4() }, uEnds: { value: new THREE.Vector3(1, 0, 1) } } // x, z and which way it points; metres deep, heaped, ragged, on or off
-    this.board = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat(/* glsl */ `uniform vec4 uCutAt; uniform vec4 uBoard; uniform vec3 uEnds; varying vec2 vQ;
+    this.own = { uBoard: { value: new THREE.Vector4() }, uPress: { value: new THREE.Vector4() }, uEnds: { value: new THREE.Vector4(1, 0, 1, 0) } } // x, z and which way it points; metres deep, heaped, ragged, on or off
+    this.board = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat(/* glsl */ `uniform vec4 uCutAt; uniform vec4 uBoard; uniform vec4 uEnds; varying vec2 vQ;
       void main(){ vQ = position.xy * vec2(0.62, 1.2); vec2 at = uBoard.xy + (vec2(-uBoard.w, uBoard.z) * vQ.x + uBoard.zw * vQ.y) * uEnds.z; gl_Position = vec4((at - uCutAt.xy) / uCutAt.z, 0.0, 1.0); }`, COMMON + /* glsl */ `
-      uniform vec4 uPress; uniform vec4 uBoard; uniform vec3 uEnds; varying vec2 vQ;
+      uniform vec4 uPress; uniform vec4 uBoard; uniform vec4 uEnds; varying vec2 vQ;
       void main(){
         // Your weight is not the same all along it. s: 1 at the leading tip, -1 at the other. Standing flat the nose digs in a
         // touch and the floor comes up from there to the middle; on the tail nothing in front of the middle touches the
         // snow; on the nose it is buried, and the tail lightens.
         float s = vQ.y / 0.785 * uEnds.x, press = uEnds.y * uEnds.x, tail = max(-press, 0.0), nose = max(press, 0.0), front = smoothstep(-0.05, 0.95, s);
-        float load = 1.0 + 0.22 * front * (1.0 - tail) + 0.35 * nose * front + 0.3 * tail * smoothstep(0.1, -0.9, s);
+        float load = 1.0 + 0.3 * front * (1.0 - tail) + 0.35 * nose * front + 0.3 * tail * smoothstep(0.1, -0.9, s);
         load *= mix(1.0, 1.0 - smoothstep(-0.3, 0.12, s), tail) * mix(1.0, smoothstep(-0.6, 0.1, s), nose * 0.5);
+        // and the snow falls back in over the tip that is under it
+        load *= 1.0 - 0.85 * uEnds.w * smoothstep(0.8 - 0.08 * nose, 0.94 - 0.08 * nose, s + (tNoise(vQ * 16.0 + uBoard.xy * 3.0) - 0.5) * 0.12);
         float on = min(load, 1.0);
         float d = length(max(abs(vQ) - vec2(0.0, 0.64), 0.0)) - 0.145, wall = 0.02 + uPress.x * 0.4;
         d += (tNoise(vQ * 14.0 + uBoard.xy * 3.0) - 0.5) * (0.02 + 0.08 * uPress.z);
@@ -224,7 +226,8 @@ export class SnowCut {
     this.clear = new THREE.Color()
   }
   // lines: every Tracks there is. x, z: the middle of what you can see close to. board: { x, z, dx, dz, deep, heap, ragged,
-  // lead: 1 with its own nose in front .. -1 with its tail, press: 1 on its own nose .. -1 on its tail, scale } or null
+  // lead: 1 with its own nose in front .. -1 with its tail, press: 1 on its own nose .. -1 on its tail, scale,
+  // tuck: how far the leading tip is under the snow, 0..1 } or null
   draw(lines, x, z, board) {
     if (!this.target) {
       this.target = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter })
@@ -243,7 +246,7 @@ export class SnowCut {
     if (board) {
       this.own.uBoard.value.set(board.x, board.z, board.dx, board.dz)
       this.own.uPress.value.set(board.deep, board.heap, board.ragged, 1)
-      this.own.uEnds.value.set(board.lead, board.press, board.scale)
+      this.own.uEnds.value.set(board.lead, board.press, board.scale, board.tuck)
       if (!this.board.parent) this.scene.add(this.board)
     } else this.board.removeFromParent()
     const was = r.getRenderTarget(), alpha = r.getClearAlpha()

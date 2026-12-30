@@ -335,3 +335,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 174. As a rider, on a tail press only the back half of the board packs the snow, and on a nose press the nose is slightly buried. (Owner: "leaning back tail press you don't compact snow only half way up the board nose press burries the nose slightly".)
 175. As a rider standing flat, the nose is buried a tiny bit, with a bit of grade up to the middle of the board. (Owner: "the nose kind of burried jsut a tiny bit and a bit of grade up to the middle".)
 176. As a rider braking sideways, the track follows the board perfectly and does not lead it. (Owner: "needs to perfectly track the baord better".)
+177. As a rider, the tip of the nose goes in under the snow, which closes over it, slightly more than just touching it. (Owner: "nose of the board still needs to get slightly more burried in the snow".)
