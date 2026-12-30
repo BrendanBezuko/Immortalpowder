@@ -96,8 +96,6 @@ details summary { cursor: pointer; padding: 4px 0; color: #8fb4dd; }
 /* ----- map as home screen ----- */
 #map { background: radial-gradient(ellipse at 50% 30%, rgba(11,22,38,.25), rgba(6,12,22,.7)); }
 #map-body { background: #0b1626; }
-#map-consent { margin: 12vh auto 0; max-width: 520px; text-align: center; }
-#map-consent h1 { margin: 0 0 4px; font-size: 40px; }
 #map-body { flex-direction: row !important; }
 #map-side { width: 330px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: linear-gradient(180deg, #0c1a2e, #08111f); overflow-y: auto; z-index: 500; box-shadow: 4px 0 24px rgba(0,0,0,.45); text-align: left; }
 #map-side header h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
@@ -187,7 +185,6 @@ body.touch #map-ride { position: sticky; bottom: 0; z-index: 2; order: 1; opacit
 body.touch #map-ride:disabled { background: #3a4456; box-shadow: none; color: #ffffff90; }
 body.touch #map-status, body.touch #map-bar { order: 0; }
 body.touch #map { overflow-y: auto; }
-body.touch #map-consent { margin: max(16px, 8vh) auto 16px; width: calc(100% - 32px); }
 @media (orientation: portrait) and (max-width: 700px) {
   body.touch #map-body { flex-direction: column-reverse !important; }
   body.touch #map-side { width: 100%; height: 58%; box-shadow: 0 -4px 24px rgba(0,0,0,.45); padding-bottom: calc(env(safe-area-inset-bottom) + 10px); }
@@ -195,8 +192,6 @@ body.touch #map-consent { margin: max(16px, 8vh) auto 16px; width: calc(100% - 3
 }
 @media (max-height: 500px) {
   body.touch #menu { justify-content: flex-start; }
-  body.touch #map-consent { margin-top: 12px; }
-  body.touch #map-consent h1 { font-size: 26px; }
   body.touch #touch-look { top: calc(env(safe-area-inset-top) + 80px); }
   body.touch #touch-walk { top: calc(env(safe-area-inset-top) + 124px); }
 }
@@ -418,3 +413,8 @@ body.touch #school #school-foot button { min-height: 34px; padding: 2px 10px; }
 #song { position: absolute; left: 50%; top: 14px; max-width: 320px; padding: 7px 12px; border-radius: 8px; background: rgba(12, 18, 28, 0.62); font-size: 12px; text-align: center; opacity: 0; transform: translate(-50%, -6px); transition: opacity 0.4s, transform 0.4s; pointer-events: none; }
 #song.show { opacity: 1; transform: translate(-50%, 0); }
 #song b { display: block; font-size: 13px; }
+#map-from { font-size: 12px; opacity: .75; }
+#map-from summary { cursor: pointer; }
+#dev-badge { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); padding: 2px 10px; border-radius: 10px; background: rgba(10,18,32,.6); color: #ff8d7a; font-size: 12px; }
+#dev-pic { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #000; }
+#dev-pic canvas { max-width: 100%; max-height: 100%; }

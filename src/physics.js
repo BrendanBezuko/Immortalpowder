@@ -68,7 +68,7 @@ function basePlayerState(cfg, at) {
     hang: 0, // the uphill edge holding you across the slope: -1 (hill on your left) .. 1 (on your right)
     flex: 0, flexV: 0, press: 0, // board bend (0 flat, 1 loaded hard) and which end is pressed (1 nose: the end that was leading when you began, -1 tail)
     sinkD: 0, // metres the board (or your boots) are down in the snow
-    walking: false, swim: false, swimT: 0, cold: 0, dip: 0, skim: 0, skimD: 0, walkT: 0, walkV: 0, setup: 0, railIn: 0, railSet: false, sideDown: false, endT: 0, pair: null, grabLock: 0, dirT: [0, 0], pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
+    walking: false, swim: false, swimT: 0, cold: 0, dip: 0, skim: 0, skimD: 0, walkT: 0, walkV: 0, setup: 0, railIn: 0, railSet: false, sideDown: false, endT: 0, pair: null, grabLock: 0, keyT: { up: 0, down: 0, left: 0, right: 0 }, grabDir: null, grabWas: null, pressLight: false, leanWait: heldKeys(), // on foot, board under your arm
     pressEnd: 0, pressT: 0, // which end is pressed (1 the leading one, -1 the trailing one) and for how long
     stop: 0, // hockey stop: -1 heel side (A) .. 1 toe side (D), how far the board is thrown across the line
     pipeAir: null, wallIn: 0, wallV: null, lipPop: 0, lipT: 0, // out of a halfpipe; speed along its walls; a pop on the way to its lip
@@ -382,7 +382,8 @@ function step(p, input, cfg, dt) {
     // butter four times what planing straight does and every landing a fifth of what you had, so the far bank has to
     // be near enough.
     p.wetT = sf.deep ? (p.wetT || 0) + dt : 0
-    if (p.human && sf.deep && p.crashT <= 0) {
+    if (p.human && sf.deep && p.crashT > 0) return intoWater(p, events, speed) // slid in
+    if (p.human && sf.deep) {
       let spd = speed
       const butter = Math.abs(p.butter) > 0.05, down = p.downT < SKIM_GRACE // just landed, or just ridden in
       if (p.skim && p.downT <= dt * 1.5) { // back down off a hop
@@ -402,9 +403,7 @@ function step(p, input, cfg, dt) {
         p.skim = (p.skim || 0) + dt
         p.skimD = (p.skimD || 0) + p.skimV * dt
       } else if (p.skim || p.wetT > SKIM_GRACE || spd < SKIM_MIN) { // a moment on the way in to get your weight back
-        events.push({ type: 'dunk', speed: spd, skim: p.skimD || 0 })
-        Object.assign(p, { swim: true, skim: 0, skimD: 0, vx: p.vx * 0.35, vz: p.vz * 0.35, edge: 0, edgeV: 0, stop: 0, butter: 0, pressEnd: 0, pressT: 0, press: 0, charge: 0, skid: 0, bal: 0, balV: 0, wind: null })
-        return events
+        return intoWater(p, events, spd)
       }
     } else if (p.skim) {
       events.push({ type: 'skim', on: false, dist: p.skimD })
@@ -624,27 +623,33 @@ function step(p, input, cfg, dt) {
     p.peak = Math.max(p.peak, p.y)
     if (p.pipeAir) p.pipeAir.high = Math.max(p.pipeAir.high, p.y - p.pipeAir.lip(p.x, p.z))
     // how long each direction has been down
-    p.dirT = [input.grabX ? p.dirT[0] + dt : 0, input.grabY ? p.dirT[1] + dt : 0]
+    const down = { up: !!input.tuck || input.grabY > 0, down: !!input.brake || input.grabY < 0, left: !!input.left || input.grabX < 0, right: !!input.right || input.grabX > 0 }
+    for (const k in down) p.keyT[k] = down[k] ? p.keyT[k] + dt : 0
     if (p.throw) stepThrow(p, p.human && input.jumpHeld && !p.holdover && !p.grabLock ? { ...input, tuck: false, brake: false, left: false, right: false, steer: 0 } : input, cfg, dt)
     else if (!p.human) p.spin += ((input.spinR ? 1 : 0) - (input.spinL ? 1 : 0)) * 7 * dt
+    else if (!input.jumpHeld || p.grabLock) turnInAir(p, input, cfg) // (with jump held a direction is picking the grab)
     // thrown by a bump while tucking or braking: that is not asking for a flip until you press again
     if (!input.tuck && !input.brake) p.flipHeld = false
-    if (input.jumpPressed && p.grabTime > 0) p.grabSet = 1 - p.grabSet // let go and grab again: the second set of grabs
+    if (!p.human && input.jumpPressed && p.grabTime > 0) p.grabSet = 1 - p.grabSet // (yours: see below)
     if (!input.jumpHeld) p.holdover = false
     if (input.jumpHeld && !p.holdover) {
       // First jump, then a direction picks the grab, and it is locked in until you let go of jump: from there the directions are
       // free to work the rotation. Whatever was already held before jump picks nothing until it is pressed again. With no
       // direction yet it is an Indy, for as long as you like. (A moment's grace lets two keys make a corner.)
-      const gx = Math.sign(input.grabX || 0), gy = Math.sign(input.grabY || 0)
+      // Every grab starts afresh: a key still down from the last one is not part of it, and it is the plain grab of that
+      // direction. Only the same direction twice running gives you the harder one from the second set.
       if (p.grabName === null) {
         p.grabLock = p.grabAim = 0
-        p.grabOld = p.human ? [p.dirT[0] > 0.1 ? gx : 0, p.dirT[1] > 0.1 ? gy : 0] : [0, 0]
+        p.grabOld = Object.fromEntries(Object.keys(down).map((k) => [k, p.human && p.keyT[k] > 0.1]))
       }
-      if (gx !== p.grabOld[0]) p.grabOld[0] = 0
-      if (gy !== p.grabOld[1]) p.grabOld[1] = 0
+      for (const k in down) if (!down[k]) p.grabOld[k] = false
       p.grabTime += dt
       if (!p.grabLock) {
-        const ax = p.grabOld[0] ? 0 : gx, ay = p.grabOld[1] ? 0 : gy
+        const on = (k) => (down[k] && !p.grabOld[k] ? 1 : 0), ax = on('right') - on('left'), ay = on('up') - on('down')
+        if (p.human) {
+          p.grabDir = `${ax},${ay}`
+          p.grabSet = p.grabWas?.dir === p.grabDir ? 1 - p.grabWas.set : 0
+        }
         p.grabName = grabName(ax, ay, p.grabSet)
         if (ax || ay) p.grabAim += dt
         if (p.grabAim > 0.09) {
@@ -655,6 +660,11 @@ function step(p, input, cfg, dt) {
       p.grabTimes[p.grabName] = (p.grabTimes[p.grabName] || 0) + dt
     } else {
       if (!p.human && !p.throw && !p.flipHeld) p.flip += ((input.tuck ? 1 : 0) - (input.brake ? 1 : 0)) * 5.5 * dt
+      if (p.human && p.grabName !== null) { // let go: the controls are as they were before it
+        p.grabWas = { dir: p.grabDir, set: p.grabSet }
+        p.grabSet = p.grabLock = 0
+        p.leanWait = heldKeys()
+      }
       p.grabName = null
     }
     if (p.vy <= 2) {
@@ -694,6 +704,10 @@ function step(p, input, cfg, dt) {
         const { dx, dz } = p.pipeAir.P.p, v = Math.max(6, Math.hypot(p.vx, p.vz) * 0.95)
         p.vx = v * dx
         p.vz = v * dz
+      }
+      if (p.human && ls.deep && (!clean || p.crashT > 0)) { // off a cliff, upside down, however: deep water takes it
+        p.y = ground
+        return intoWater(p, events, Math.hypot(p.vx, p.vy, p.vz), Math.max(0, p.peak - ground))
       }
       p.pipeAir = null
       p.y = ground
@@ -771,18 +785,28 @@ function keepOut(p, cfg) {
 }
 
 // On foot with the board under your arm. A/D turn, W runs, S backs up. Deep snow and climbing are slower, a face
+// In you go. drop: metres you fell.
+function intoWater(p, events, speed, drop = 0) {
+  events.push({ type: 'dunk', speed, skim: p.skimD || 0, drop })
+  endCork(p)
+  Object.assign(p, {
+    swim: true, walking: false, skim: 0, skimD: 0, vx: p.vx * 0.35, vz: p.vz * 0.35, vy: 0, dropV: 0, grounded: true, edge: 0, edgeV: 0, stop: 0, butter: 0, pressEnd: 0, pressT: 0, press: 0,
+    charge: 0, skid: 0, bal: 0, balV: 0, wind: null, crashT: 0, spin: 0, flip: 0, flipOff: 0, corkOff: 0, grabTimes: {}, grabName: null, grabTime: 0, pipeAir: null, landDip: 0, sinkD: 0,
+  })
+  return events
+}
 // In the water. What speed you had dies in a board length, the cold closes in on your view (p.cold 0..1), and the only
-// way on is out: W swims the way you face, A and D turn. On the bank you are on foot, board in hand.
-export const SKIM_MIN = 6, SKIM_DRAG = 0.12, SWIM_SPEED = 1.5, SKIM_GRACE = 0.3, SKIM_BUTTER = 4, SKIM_HOP = 0.8
+// way on is out: you let the board go and W swims the way you face, as fast as you would run, A and D turn. On the bank you
+// are on foot, and have a board again.
+export const SKIM_MIN = 6, SKIM_DRAG = 0.12, SWIM_SPEED = 14, SKIM_GRACE = 0.3, SKIM_BUTTER = 4, SKIM_HOP = 0.8
 function stepSwim(p, input, cfg, dt, events) {
   const steer = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0)
-  p.h += steer * 1.8 * dt
-  const drift = Math.exp(-4 * dt)
-  p.vx *= drift
-  p.vz *= drift
-  const move = input.tuck ? 1 : input.brake ? -0.5 : 0
-  p.x += (p.vx + Math.sin(p.h) * move * SWIM_SPEED) * dt
-  p.z += (p.vz - Math.cos(p.h) * move * SWIM_SPEED) * dt
+  p.h += steer * 2.4 * dt
+  const move = input.tuck ? 1 : input.brake ? -0.5 : 0, k = 1 - Math.exp(-4 * dt)
+  p.vx += (Math.sin(p.h) * move * SWIM_SPEED - p.vx) * k
+  p.vz += (-Math.cos(p.h) * move * SWIM_SPEED - p.vz) * k
+  p.x += p.vx * dt
+  p.z += p.vz * dt
   keepOut(p, cfg)
   const { gx, gz } = gradAt(p.x, p.z, cfg), sf = surfaceAt(p.x, p.z, gx, gz, cfg, cfg.fresh || 0, p.y)
   p.surf = sf
@@ -795,7 +819,7 @@ function stepSwim(p, input, cfg, dt, events) {
   p.vy = 0
   p.grounded = true
   if (!wet) { // the bank
-    Object.assign(p, { swim: false, swimT: 0, dip: 0, walking: true, walkV: 0, vx: 0, vz: 0, y: heightAt(p.x, p.z, cfg) })
+    Object.assign(p, { swim: false, swimT: 0, dip: 0, walking: true, walkV: Math.max(0, move) * Math.hypot(p.vx, p.vz), vx: 0, vz: 0, y: heightAt(p.x, p.z, cfg) }) // and run on
     events.push({ type: 'ashore' })
   }
 }
@@ -811,9 +835,8 @@ function stepWalk(p, input, cfg, dt, events) {
   p.surf = sf
   p.surfP = sprm
   p.sinkD += (sprm.settle * SINK_MAX * 0.8 - p.sinkD) * Math.min(1, 4 * dt) // post-holing
-  if (p.human && sf.deep) { // walked off the bank
-    Object.assign(p, { walking: false, swim: true, vx: 0, vz: 0 })
-    events.push({ type: 'dunk', speed: 0, skim: 0 })
+  if (p.human && sf.deep && p.y - heightAt(p.x, p.z, cfg) < 0.9) { // walked off the bank, or off a cliff over it
+    intoWater(p, events, p.dropV || 0, (p.dropV || 0) ** 2 / (2 * cfg.gravity))
     return
   }
   const move = (input.tuck ? 1 : 0) - (input.brake ? 1 : 0)
@@ -969,23 +992,42 @@ export function startCork(p, cfg) {
 // you put it down where you want. Hands off, you spot the landing and ease it a little faster or slower so that it
 // comes round to one.
 const PULL_IN = 1.55, OPEN_OUT = 0.45
-function stepThrow(p, input, cfg, dt) {
-  const t = p.throw
+// Which directions are pressed in the air: not the ones still down from before.
+function airKeys(p, input) {
   const s = input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0), w = p.leanWait
   const now = { up: !!input.tuck, down: !!input.brake, left: s < -0.4, right: s > 0.4 }
   for (const k in now) if (!now[k]) w[k] = false
-  const on = (k) => (now[k] && !w[k] ? 1 : 0)
+  return (k) => (now[k] && !w[k] ? 1 : 0)
+}
+// Left the snow without any turn? Your shoulders can still start a small one: A or D swings the board round, enough for a
+// 180 by the time you are down. Pressing it again speeds it up like any other spin. Just before a rail it is the slide instead.
+const TWIST = [2.2, 6.5] // rad/s: the slowest and the quickest it goes
+const SHORT_AIR = 0.4 // seconds: with less left than this you could not get it round
+function turnInAir(p, input, cfg) {
+  const on = airKeys(p, input), way = on('right') - on('left')
+  if (!way) return
+  const rail = railBelow(p, cfg), left = airLeft(p, cfg)
+  if ((rail && rail.t < SET_UP) || left < SHORT_AIR) return
+  p.throw = { field: 'spin', sign: way, unit: Math.PI, rate: Math.max(TWIST[0], Math.min(TWIST[1], Math.PI / Math.min(left, rail?.t ?? 9))), lean: 1, trim: 1, left, look: 0 }
+  p.leanWait[way > 0 ? 'right' : 'left'] = true
+}
+// the rail or box you are about to come down on, if you are being helped on to it: { t: seconds }
+const railBelow = (p, cfg) => (p.human && cfg.park && (cfg.assist ?? 0) > 0 && p.treeCd <= 0 ? railAimed(p, p.vx, p.vz, p.vy, cfg) : null)
+function stepThrow(p, input, cfg, dt) {
+  const t = p.throw, on = airKeys(p, input)
   const way = t.field === 'spin' ? t.sign : p.corkDir
   const lean = !p.human ? 0 : t.field === 'flip' ? on('up') - on('down') : (on('right') - on('left')) * way
   t.lean += ((lean > 0 ? PULL_IN : lean < 0 ? OPEN_OUT : 1) - t.lean) * Math.min(1, 9 * dt)
   t.left -= dt
   if ((t.look -= dt) <= 0) {
     t.look = 0.06
-    t.left = airLeft(p, cfg)
+    const rail = t.field === 'spin' ? railBelow(p, cfg) : null // on metal you can come down along it or across it
+    t.left = rail ? rail.t : airLeft(p, cfg)
+    t.to = rail ? Math.PI / 2 : t.unit
   }
   let trim = 1
   if (!lean && t.left > 0.04) {
-    const at = p[t.field] * t.sign, end = Math.round((at + t.rate * t.left) / t.unit) * t.unit
+    const at = p[t.field] * t.sign, to = t.to || t.unit, end = Math.round((at + t.rate * t.left) / to) * to
     trim = Math.max(0.55, Math.min(1.5, (end - at) / (t.rate * t.left)))
   } else if (!lean) trim = t.trim
   t.trim += (trim - t.trim) * Math.min(1, 14 * dt)
@@ -1068,7 +1110,8 @@ function pullToRail(p, lean, cfg, dt) {
 }
 function launch(p, events, pop) {
   p.guided = false
-  p.cork = p.corkOff = p.grabSet = 0
+  p.cork = p.corkOff = p.grabSet = p.grabLock = 0
+  p.grabWas = null
   p.throw = null
   p.holdover = p.charge > 0
   p.leanWait = heldKeys() // what is still held from the take-off is not steering the air
@@ -1253,7 +1296,8 @@ function startGrind(p, rr, cfg, events, input, soft = false) {
   const off = wrapPi(dirAng - p.h), at = (p.spin - off) * side
   const face = side ? off + side * (SLIDE + Math.PI * Math.ceil((at - 0.6 - SLIDE) / Math.PI)) : p.spin // on round the way you are turning
   const across = name === 'Boardslide'
-  p.grind = { rail: r, sign, name, side: across, lock: across ? end : 0, face, off, time: 0, speed: sp, s: rr.s, lat: rr.lat, dir: dirAng }
+  const turned = soft ? 0 : Math.round(Math.abs(side ? face : p.spin) / (Math.PI / 2)) * 90 // spun on to it
+  p.grind = { rail: r, sign, name, side: across, lock: across ? end : 0, face, off, on: turned >= 180 ? turned : 0, time: 0, speed: sp, s: rr.s, lat: rr.lat, dir: dirAng }
   p.wind = null
   // a side that is still down picked the slide: it is not balance until it is pressed again
   p.leanWait = keys ? { up: false, down: false, left: side < 0, right: side > 0 } : heldKeys()
@@ -1347,7 +1391,8 @@ function stepGrind(p, input, cfg, dt, events) {
     p.airTime = 0
     p.grabTime = 0
     p.grabTimes = {}
-    p.grabSet = 0
+    p.grabSet = p.grabLock = 0
+    p.grabWas = null
     p.peak = p.y
     p.flipHeld = true // still in a tuck off the end is not a flip
     p.throw = null
@@ -1356,7 +1401,7 @@ function stepGrind(p, input, cfg, dt, events) {
     p.holdover = p.charge > 0
     if (hop) p.charge = 0
     if (p.wind) startThrow(p, cfg, hop ? popSpeed(0.5, cfg) : 1, events)
-    events.push({ type: 'grind', name: grindName(g), press: g.pressT || 0, time: g.time, kind: r.kind, worth: r.worth || 0 })
+    events.push({ type: 'grind', name: grindName(g), on: g.on, press: g.pressT || 0, time: g.time, kind: r.kind, worth: r.worth || 0 })
   }
 }
 

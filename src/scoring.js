@@ -30,8 +30,8 @@ export function scoreButter(half, combo, time = 0, end = '') {
 }
 
 export function scoreGrind(ev, combo) {
-  const base = 40 + ev.time * 140 + (/slide/i.test(ev.name) ? (/^(Nose|Tail)/.test(ev.name) ? 50 : 30) : 0) + (ev.worth || 0) + (ev.press || 0) * 90
-  return { points: Math.round(base * (1 + combo * 0.25)), name: ev.name, combo: combo + 1 }
+  const base = 40 + (ev.on || 0) * 0.5 + ev.time * 140 + (/slide/i.test(ev.name) ? (/^(Nose|Tail)/.test(ev.name) ? 50 : 30) : 0) + (ev.worth || 0) + (ev.press || 0) * 90
+  return { points: Math.round(base * (1 + combo * 0.25)), name: ev.on ? `${ev.on} on, ${ev.name}` : ev.name, combo: combo + 1 }
 }
 
 // Taps, stalls and wall rides.

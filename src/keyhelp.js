@@ -3,6 +3,7 @@ import { grabName } from './tricks.js'
 // The controls on the screen: which keys do something right now, lit while they are down. Text only depends on what
 // you are doing (keysFor), so it can be tested; KeyHelp draws it, and labels the thumb stick on a phone.
 export function modeOf(p) {
+  if (p.swim) return 'swim'
   if (p.walking) return 'walk'
   if (p.grind) return 'rail'
   if (!p.grounded) return 'air'
@@ -16,11 +17,12 @@ export function keysFor(mode) {
   return {
     ride: [['A D', 'Carve'], ['W', 'Faster, nose press'], ['S', 'Tail press · skims water'], ['W>D', 'Butter (S or A too)'], ['D>W', 'Brake (S or A too)'], ['Space', 'Hold: crouch'], ['C', 'Look back'], ['F', 'On foot (stopped)'], ['T', 'Look round, go'], ['U', 'Stuck: get out']],
     crouch: [['A D', 'Spin'], ['W', 'Front flip'], ['S', 'Back flip'], ['W>A', 'Rodeo'], ['W>D', 'Rodeo'], ['A>W', 'Cork'], ['D>W', 'Cork'], ['Space', 'Let go: jump']],
-    air: [['A D', 'With your spin: faster, against: slower'], ['W S', 'Flip: faster, slower'], ['Space', 'Hold, then a direction: grab'], ['C', 'Look back']],
+    air: [['A D', 'Start a 180. With your spin: faster, against: slower'], ['W S', 'Flip: faster, slower'], ['Space', 'Hold, then a direction: grab'], ['C', 'Look back']],
     press: [['A D', 'Butter round'], ['W', 'Nose press'], ['S', 'Tail press · skims water'], ['Space', 'Pop off it']],
     toRail: [['A D', 'Hold: boardslide'], ['W', 'Hold: nose press'], ['S', 'Hold: tail press'], ['W+A', 'Nose slide'], ['W+D', 'Nose slide'], ['S+A', 'Tail slide'], ['S+D', 'Tail slide'], ['Space', 'Hold: crouch']],
     pipe: [['A D', 'Carve'], ['W', 'Straight at the wall: out on the deck'], ['S', 'At an angle: pump, back in'], ['Space', 'Hold: crouch, let go: pop'], ['C', 'Look back'], ['U', 'Stuck: get out']],
     rail: [['A D', 'Balance'], ['W', 'Nose press'], ['S', 'Tail press · skims water'], ['Space', 'Hold, let go: hop']],
+    swim: [['W', 'Swim'], ['A D', 'Turn'], ['S', 'Back up'], ['U', 'Get out']],
     walk: [['W S', 'Run'], ['A D', 'Turn'], ['F', 'Strap in'], ['T', 'Look round, go'], ['Mouse', 'Drag: look'], ['Click', 'Go there']],
   }[mode]
 }
@@ -33,6 +35,7 @@ export function stickFor(mode, set = 0) {
   if (mode === 'toRail') return { up: 'Nose press', down: 'Tail press', left: 'Boardslide', right: 'Boardslide', tr: 'Corners: nose / tail slide' }
   if (mode === 'rail') return { up: 'Nose press', down: 'Tail press', left: 'Balance', right: 'Balance' }
   if (mode === 'press') return { left: 'Butter', right: 'Butter' }
+  if (mode === 'swim') return { up: 'Swim', down: 'Back up', left: 'Turn', right: 'Turn' }
   return { up: 'Run', down: 'Back' }
 }
 const CODE = { A: ['KeyA', 'ArrowLeft'], D: ['KeyD', 'ArrowRight'], W: ['KeyW', 'ArrowUp'], S: ['KeyS', 'ArrowDown'] }

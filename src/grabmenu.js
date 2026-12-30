@@ -18,7 +18,7 @@ export class GrabList {
     this.on = null
     this.cells = {}
     const head = make('div', '', 'head')
-    head.append(make('span', 'In the air:'), make('b', 'Space'), make('b', 'Space again'))
+    head.append(make('span', 'In the air:'), make('b', 'Space'), make('b', 'Same again'))
     root.replaceChildren(head, ...grabList().map((g) => {
       const row = make('div')
       const names = g.sets.map((s) => (this.cells[s.name] = make('span', s.name)))
@@ -48,7 +48,7 @@ export function fillGrabMenu(root) {
       cell.append(push, make('b', s.name), make('small', holdOf(s)))
       grid.append(cell)
     }
-    box.append(make('h3', set ? 'Let go, then hold again in the same air' : 'First hold in the air'), grid)
+    box.append(make('h3', set ? 'Let go, then the same direction again' : 'First hold in the air'), grid)
     return box
   }))
 }

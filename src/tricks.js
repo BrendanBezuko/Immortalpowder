@@ -1,5 +1,5 @@
-// Grabs by direction held while grabbing (Space + A/D for side, W/S for nose/tail). Let go and press Space again in
-// the same air for the second set.
+// Grabs by direction held while grabbing (Space + A/D for side, W/S for nose/tail). Let go, and the same
+// direction again in the same air is its harder one, from the second set.
 //
 // pose is what the board does, in its own frame (nose -z, toe edge +x): lift towards you, rx nose up, ry yaw, rz heel
 // edge down. lead / rear say where each hand takes hold: [x across, z along].

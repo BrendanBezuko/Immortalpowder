@@ -14,6 +14,7 @@ import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk 
 import { GRABS } from './tricks.js'
 import { World, snowMaterial } from './world.js'
 import { Crew } from './crew.js'
+import { DevMode } from './devmode.js'
 import { Sound } from './audio.js'
 import { Powder } from './particles.js'
 import { Snowfall } from './snowfall.js'
@@ -33,7 +34,7 @@ import { parksOf, parkTop, parkOutline, pipeAt } from './park.js'
 import { Music, STATION_OPTIONS } from './music.js'
 import { boardTexture } from './gear.js'
 import { boardGeo } from './models.js'
-import { makeFirstPersonRig, makeHollowGeometry, makeContactShadow, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
+import { makeBoard, makeFirstPersonRig, makeHollowGeometry, makeContactShadow, flexAt, flexTilt, PRESS_FLAT, PRESS_RISE } from './models.js'
 import { Sky } from './sky.js'
 import { skyAt, lightDir, sunDir, clock } from './daynight.js'
 import { Air, installAir } from './air.js'
@@ -93,6 +94,9 @@ lamp.target = lampTarget
 
 const boardMat = new THREE.MeshStandardMaterial({ roughness: 0.32, map: boardTexture() }) // glossy topsheet, with its graphics
 const accentMat = new THREE.MeshStandardMaterial({ roughness: 0.4 })
+const adriftMat = new THREE.MeshStandardMaterial({ roughness: 0.32, map: boardMat.map }), adrift = makeBoard(adriftMat, new THREE.MeshStandardMaterial({ roughness: 0.4 })) // the board you let go of in the water
+adrift.visible = false
+scene.add(adrift)
 const { rig, board, hands, mitts } = makeFirstPersonRig(boardMat, accentMat)
 rig.position.set(0, -EYE + 0.2, -2.1)
 camera.add(rig, hands)
@@ -252,6 +256,7 @@ const clouds = new Clouds(), skyDome = new Sky(scene, clouds)
 const sound = new Sound()
 const tracks = new Tracks(scene, { cut: cut.at })
 let lookBack = 0
+const dev = new DevMode({ canvas, say: (s) => toast(s), where: () => `${state}, ${cfg.dem ? `${cfg.mountainName} (relief ${cfg.relief?.toFixed(2)})` : `generated mountain, seed ${cfg.seed}`}, ${cfg.quality}, snow ${cfg.conditions}, ${canvas.width}x${canvas.height}` })
 
 // ---------- state ----------
 let school = null // the tutorial, while it runs
@@ -313,6 +318,7 @@ function applyLive() {
   boardMat.map.userData.paint(cfg.boardColor)
   board.userData.deck.geometry = boardGeo(cfg.boardShape)
   accentMat.color.set(cfg.boardAccent)
+  dev.set(cfg.dev > 0)
   sound.setVolume(cfg.volume)
   music.set({ volume: cfg.musicVolume * Math.min(1, cfg.volume * 2) })
   if (music.el) music.start(cfg.music)
@@ -347,6 +353,8 @@ function newRun() {
   camera.near = 0.15
   camera.far = cfg.dem ? 45000 : 16000
   camera.updateProjectionMatrix()
+  dev.moved()
+  adrift.visible = false
   player = createPlayer(cfg)
   player.human = true // the player has to balance; the crew do not
   origin = { x: 0, z: 0 }
@@ -383,6 +391,8 @@ function newRun() {
 // Picked on the mini map: carry on from somewhere else on the same mountain, score and weather as they were.
 function dropAt(x, z) {
   const was = player
+  dev.moved()
+  adrift.visible = false
   player = createPlayer(cfg, clearSpot(x, z, cfg))
   player.human = true
   if (was.walking) Object.assign(player, { walking: true, h: was.h, vx: 0, vz: 0 })
@@ -401,6 +411,26 @@ function dropAt(x, z) {
   if (state === 'paused' || state === 'scout') state = 'playing'
   keys.clear()
   hud()
+}
+// You swim better without it: the board floats away from where you went in, turning slowly, up and down with the water.
+let adriftT = 0
+function letGoOfBoard() {
+  adriftMat.map = boardMat.map
+  adrift.userData.deck.geometry = boardGeo(cfg.boardShape)
+  adrift.userData.stripe.material.color.set(cfg.boardAccent)
+  adrift.position.set(sprayAt.x, player.y, sprayAt.z)
+  adrift.rotation.set(0, -player.h, 0)
+  adrift.visible = true
+  adriftT = 0
+}
+function floatBoard(dt) {
+  if (!adrift.visible) return
+  adriftT += dt
+  const k = Math.exp(-adriftT * 0.7) * 1.6 + 0.12, x = adrift.position.x + Math.cos(adrift.rotation.y) * k * dt, z = adrift.position.z - Math.sin(adrift.rotation.y) * k * dt, y = waterAt(x, z)
+  adrift.rotation.y += (0.1 + 0.8 * Math.exp(-adriftT)) * dt
+  if (y != null) adrift.position.set(x, y + 0.02, z) // it stops at the bank
+  adrift.rotation.x = Math.sin(wxTime * 1.3) * 0.05
+  adrift.rotation.z = Math.sin(wxTime * 0.9 + 1) * 0.06
 }
 // Out of a hole: set down at the nearest spot with a clear line downhill, facing down it, with everything else as it was.
 let stuckTold = false
@@ -547,7 +577,7 @@ function hud() {
   el.combo.textContent = combo > 1 ? `Combo x${(1 + combo * 0.25).toFixed(2)}` : ''
   el.clock.textContent = clock(hour)
   el.wx.textContent = wxNow.label
-  el.snow.textContent = player.surf ? '❄ ' + (KIND_LABEL[player.surf.kind] || '') : ''
+  el.snow.textContent = player.swim || player.surf?.deep ? '≈ Open water' : player.surf ? '❄ ' + (KIND_LABEL[player.surf.kind] || '') : ''
   el.place.textContent = cfg.dem ? `${cfg.mountainName}${runName ? ' · ' + runName : ''} · ${Math.round(player.y / (cfg.relief || 1))} m` : school ? 'Snowboard school' : 'Generated mountain'
 }
 function bank(add) {
@@ -660,6 +690,7 @@ function goalTick(p, dt) {
 }
 
 function handle(ev) {
+  dev.event(ev, player)
   if (school) teach({ ev })
   else if (cfg.goals > 0) goalDone(goals.event(ev))
   if (ev.type === 'skip') {
@@ -671,11 +702,16 @@ function handle(ev) {
     else if (ev.dist > 3) flash(`Water skim · ${Math.round(ev.dist)} m`)
   } else if (ev.type === 'dunk') {
     combo = 0
-    powder.splash(sprayAt.x, sprayAt.y, sprayAt.z, 0.6 + Math.min(1, ev.speed / 14))
-    wake.ring(sprayAt.x, sprayAt.z, 0.9 + Math.min(0.6, ev.speed / 25))
-    flash(ev.skim > 3 ? `Skimmed ${Math.round(ev.skim)} m, then in! W swims out` : 'In the water! W swims, A D turn', true)
+    powder.splash(sprayAt.x, sprayAt.y, sprayAt.z, 0.6 + Math.min(1.2, ev.speed / 14))
+    wake.ring(sprayAt.x, sprayAt.z, 0.9 + Math.min(0.9, ev.speed / 25))
+    letGoOfBoard()
+    if (ev.drop > 3) {
+      sound.thump(1)
+      shake = Math.max(shake, 0.5)
+    }
+    flash(ev.skim > 3 ? `Skimmed ${Math.round(ev.skim)} m, then in! W swims out` : ev.drop > 3 ? `SPLASH! ${Math.round(ev.drop)} m down · W swims out` : 'In the water! W swims, A D turn', true)
   } else if (ev.type === 'ashore') {
-    flash('Out. Board in hand · F to strap in')
+    flash('Out, with a fresh board · F to strap in')
   } else if (ev.type === 'walk') {
     flash(ev.denied ? `Stop first (under ${Math.round(WALK_ENTER * 3.6)} km/h) to step off` : ev.on ? 'On foot · W runs · click a spot to go there · F to strap in' : 'Strapped in')
   } else if (ev.type === 'tree') {
@@ -776,6 +812,7 @@ addEventListener('keydown', (e) => {
     return
   }
   if (state === 'menu') return
+  if (e.code === 'Backquote' && dev.on) return void (e.repeat || dev.mark())
   if (e.code === 'KeyU' && state === 'playing' && !e.repeat) return void getOut()
   if (e.code === 'KeyG') return void openMap()
   if (e.code === 'KeyN') return void mini.resize()
@@ -898,7 +935,7 @@ function endSchool() {
   document.body.classList.remove('school')
   $('school').hidden = true
 }
-for (const id of ['open-school', 'map-school', 'consent-school']) $(id).addEventListener('click', startSchool)
+for (const id of ['open-school', 'map-school']) $(id).addEventListener('click', startSchool)
 
 // ---------- menu / settings / map ----------
 const panel = buildSettings(settingsEl, cfg, {
@@ -1200,6 +1237,7 @@ function frame(now) {
     const input = readInput(pad)
     if (suppressJump) input.jumpPressed = false
     for (const ev of stepPlayer(p, input, cfg, dt)) handle(ev)
+    if (dev.on) dev.tick(dt, { p, input, ms: clockT.getDelta() * 1000, floor: floor(p.x, p.z), eye: camera.position.y - floor(camera.position.x, camera.position.z) })
     if (input.outPressed) getOut()
     // stuck in a hole: say how to get out, once each time
     const stuck = stuckTick(p, dt, !!(input.brake || input.halt))
@@ -1221,7 +1259,8 @@ function frame(now) {
     else if (!p.walking && !p.swim) powder.carve('player', p, dt, true, sprayAt)
     {
       const k = speed > 0.5 ? 0.8 / speed : 0 // to the nose of it, the end that meets the water
-      wake.update(dt, sprayAt.x + p.vx * k, sprayAt.z + p.vz * k, speed, Math.max(-1, Math.min(1, p.edge + Math.sin(p.butter) * 0.6)), !!p.skim && p.grounded, waterAt)
+      wake.update(dt, sprayAt.x + p.vx * k, sprayAt.z + p.vz * k, speed, Math.max(-1, Math.min(1, p.edge + Math.sin(p.butter) * 0.6)), p.grounded && (!!p.skim || (p.swim && speed > 3)), waterAt)
+      if (p.swim && speed > 3) for (let n = powder.count('swim', 26 * speed / 14, dt); n > 0; n--) powder.emit(sprayAt.x + (Math.random() - 0.5) * 1.2, sprayAt.y + 0.1, sprayAt.z + (Math.random() - 0.5) * 1.2, p.vx * 0.5 + (Math.random() - 0.5) * 3, 1 + Math.random() * 2, p.vz * 0.5 + (Math.random() - 0.5) * 3, { life: 0.5, s0: 0.12, s1: 0.6, alpha: 0.5, drag: 1, grav: 9, shade: [0.8, 0.9, 1] })
     }
     el.frost.style.opacity = (p.cold || 0) > 0.01 ? Math.min(1, p.cold * 1.15).toFixed(2) : '0'
     tracks.mesh.visible = cfg.tracks > 0
@@ -1288,6 +1327,7 @@ function frame(now) {
     powder.emit(x, heightAt(x, z, cfg) + 0.1, z, cfg.wind.x * 0.8, 0.3 + Math.random() * 0.8, cfg.wind.z * 0.8, { life: 1.5, s0: 0.5, s1: 2.6, alpha: 0.16, drag: 0.15, grav: 0.3 })
   }
   powder.update(dt)
+  floatBoard(dt)
   powder.setView(renderer.domElement.clientHeight || innerHeight, camera.fov)
   snowfall.update(dt, camera.position, Math.min(1, wx.snow * cfg.snowfall * 1.3), cfg.wind, { flake: wx.flake, pelt: wx.pelt, dust: wx.dust * Math.min(1, skyAt(hour).si), right: { x: cm[0], z: cm[2] } })
 
@@ -1513,7 +1553,7 @@ function frame(now) {
   rig.position.y = -EYE + 0.2 + grab.lift
   rig.rotation.x = 0
   rig.rotation.z = (-p.bal * 0.12 + boardEdge) * stance
-  rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map'
+  rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map' && !p.swim // (in the water you have let it go)
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
   rig.rotation.y = -boardRel - stopAmt * STOP_YAW + (p.grounded ? -p.steerVis * 0.25 * (1 - Math.abs(stopAmt)) : 0)
     + (p.grounded ? Math.abs(p.press) * 0.38 * stance : 0) // a press opens the board a little, so you see it bend and not just its end
@@ -1647,6 +1687,7 @@ function frame(now) {
   cutSnow(p, onSnow)
   if (import.meta.env.DEV && window.__view) { const v = window.__view; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]) } // dev: look at a spot from anywhere
   post.render(glare, lens)
+  dev.drawn()
 }
 // Presses the board and every track near you into the snow, for the snow to be drawn with (cutshader.js).
 function cutSnow(p, onSnow) {
@@ -1661,7 +1702,7 @@ function cutSnow(p, onSnow) {
     bx = p.x + tmpV.x * 1.15
     bz = p.z + tmpV.z * 1.15
   }
-  const fx = snowFx(p.surf?.kind), board = onSnow && !p.skim && !tumble && !roofAt(p.x, p.z, p.y, cfg) ? { x: bx, z: bz, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx), heap: heapOf(fx) * (0.4 + 0.6 * Math.min(1, Math.hypot(p.vx, p.vz) / 8)), ragged: fx.ragged } : null
+  const fx = snowFx(p.surf?.kind), board = onSnow && !p.swim && !p.skim && !tumble && !roofAt(p.x, p.z, p.y, cfg) ? { x: bx, z: bz, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx), heap: heapOf(fx) * (0.4 + 0.6 * Math.min(1, Math.hypot(p.vx, p.vz) / 8)), ragged: fx.ragged } : null
   camera.getWorldDirection(tmpV)
   cut.draw([tracks, ...crew.riders.map((r) => r.tracks)], camera.position.x + tmpV.x * 7, camera.position.z + tmpV.z * 7, board)
   world.cutNear()

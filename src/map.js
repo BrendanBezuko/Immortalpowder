@@ -8,15 +8,11 @@ import { FAMOUS, PRESETS, randomPreset, placeNear, slugOf } from './places.js'
 import REAL_PARKS from './realparks.json'
 import { namedRuns, parkDefs, unpack, toLatLon, runColor, RUN_WORD, layResort } from './resort.js'
 
-// Asked once per device, not on every visit.
-const agreed = () => { try { return !!localStorage.getItem('powder.mapConsent') } catch { return false } }
-const remember = () => { try { localStorage.setItem('powder.mapConsent', '1') } catch { /* storage unavailable: it asks again next time */ } }
-
-// World map picker. Leaflet is bundled, but no map tiles are requested until the player opts in,
-// so by default the game makes no network calls.
+// World map picker, and the first thing you see. Leaflet is bundled; the tiles come from the web (the note under the map says
+// from where), and "Generated" plays without them.
 export function setupMap(root, hooks) {
   const $ = (s) => root.querySelector(s)
-  const consent = $('#map-consent'), body = $('#map-body'), canvas = $('#map-canvas')
+  const canvas = $('#map-canvas')
   const status = $('#map-status'), bar = $('#map-bar'), ride = $('#map-ride')
   let map = null, marker = null, pick = null, busy = false
   const pins = []
@@ -222,8 +218,6 @@ export function setupMap(root, hooks) {
 
   async function reveal() {
     showSaved()
-    consent.hidden = true
-    body.hidden = false
     try {
       await ensureMap()
       setTimeout(() => map.invalidateSize(), 50)
@@ -233,21 +227,10 @@ export function setupMap(root, hooks) {
     }
   }
 
-  $('#map-consent-ok').addEventListener('click', () => {
-    remember()
-    reveal().then(() => {
-      if (pending && map) {
-        goTo(pending)
-        pending = null
-        ride.click()
-      }
-    })
-  })
   $('#map-random').addEventListener('click', () => {
     if (!map) return
     goTo(randomPreset())
   })
-  $('#map-cancel').addEventListener('click', () => hooks.onClose())
   $('#map-cancel2').addEventListener('click', () => hooks.onClose())
   $('#map-settings').addEventListener('click', () => hooks.onSettings && hooks.onSettings())
   $('#map-dice').addEventListener('click', () => hooks.onDice && hooks.onDice())
@@ -312,20 +295,15 @@ export function setupMap(root, hooks) {
 
   return {
     showParks,
-    // preset (optional): jump straight to a mountain and start the download; asks consent first if needed
+    // preset (optional): jump straight to a mountain and start the download
     async open(preset) {
       root.hidden = false
       pending = preset || null
-      if (agreed()) {
-        await reveal()
-        if (pending && map) {
-          goTo(pending)
-          pending = null
-          ride.click()
-        }
-      } else {
-        consent.hidden = false
-        body.hidden = true
+      await reveal()
+      if (pending && map) {
+        goTo(pending)
+        pending = null
+        ride.click()
       }
     },
     close() {

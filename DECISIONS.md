@@ -417,3 +417,16 @@ coming down on it, so walking under the eaves works as before. Nobody can jump o
 the wind has laid a drift against a house, at most 5.2 m high, to ride up by. Parks take down any house, pole or party in their way;
 real lift towers stay where they are.
 **Decided by:** Owner (ridable roofs, empty parks), drifts by Claude.
+
+### 2026-12-30 — The map opens at once
+**Decision:** The page that asked before loading map tiles is gone; the map loads when the game does. What it said (which servers see
+the area you look at, what is kept on the device, how to clear it) is now under the map, in "Where the map comes from".
+**Trade-off:** The tile server sees every visitor, not only those who agreed. "Generated" and the tutorial need no map.
+**Decided by:** Owner.
+
+### 2026-12-30 — Developer mode read through the browser, not an MCP server
+**Decision:** `flightlog.js` (pure) records and judges the ride, `devmode.js` puts it on the page as `window.powderDev`. Claude in
+Chrome reads that and takes pictures of the tab the owner is playing in. Off unless switched on; memory of the tab only.
+**Alternatives:** An MCP server of our own: another process and dependency, a socket from the live page to the computer, and it could
+do nothing more than this.
+**Decided by:** Owner (Claude in Chrome), approach by Claude.

@@ -94,14 +94,14 @@
               <ul class="controls thumbs">
                 <li>Left thumb: steer. Up goes faster on the nose, down is a tail press, and either one then round to a side butters. <b>Brake</b> stops you, and so does a side first and then a corner. <b>Walk</b>: step off the board when stopped and run, and strap back in. <b>Go to</b>: look around from the air and tap a spot to ride from. Drag the right side of the screen to look around</li>
                 <li><b>Jump</b>: hold to crouch, let go to pop (time it on the lip of a jump for more; back flips, corks and rodeos need one). While you hold it, push the stick and keep it there to wind a trick up: side spins, up front flips, down back flips. A side can already be held when you crouch. Up first and then round to a side is a rodeo, side first and then up a cork. Longer is faster and further</li>
-                <li>In the air you keep turning until you land: push the way you are spinning to speed it up, the other way to slow it (for a flip, up and down). Hold <b>Grab</b> and point the stick to pick a grab, and it locks in; let go and hold again for nine more</li>
+                <li>In the air you keep turning until you land: push the way you are spinning to speed it up, the other way to slow it (for a flip, up and down). Hold <b>Grab</b> and point the stick to pick a grab, and it locks in; let go, and the same way again is one of nine harder ones. No spin yet? Push to a side for a 180</li>
                 <li>Rails lock in by themselves, and draw you on when you head for them. What you push going into one picks the slide: a side for a boardslide, up or down for a nose or tail press, a corner for a nose or tail slide. Once locked in, steer to balance, tap <b>Hop</b> to leave</li>
               </ul>
               <ul class="controls keys">
                 <li><kbd>A</kbd><kbd>D</kbd> carve &nbsp; <kbd>W</kbd> go faster, on the nose &nbsp; <kbd>S</kbd> tail press &nbsp; <kbd>A</kbd> or <kbd>D</kbd> then <kbd>W</kbd> or <kbd>S</kbd> (or both at once) brake, on your heels / toes</li>
                 <li><kbd>Space</kbd> hold to crouch, let go to pop: 3 ft at most on flat snow, more off the lip of a jump. Back flips, corks and rodeos need a jump or a drop. Wind a trick up first: hold <kbd>A</kbd> or <kbd>D</kbd> with <kbd>Space</kbd>, in either order, to spin (a full crouch is enough for a 360 off flat snow). Any direction can go down before <kbd>Space</kbd>: hold <kbd>W</kbd> front flip, <kbd>S</kbd> back flip, <kbd>W</kbd> then <kbd>A</kbd>/<kbd>D</kbd> rodeo, <kbd>A</kbd>/<kbd>D</kbd> then <kbd>W</kbd> cork. The longer you hold, the faster and further it goes</li>
-                <li>In the air you keep turning until you land: <kbd>A</kbd> or <kbd>D</kbd>, whichever way you are spinning, speeds it up and the other slows it down. On a straight flip <kbd>W</kbd> speeds it up and <kbd>S</kbd> slows it down. Carving into a jump spins you that way too</li>
-                <li>Grab: press <kbd>Space</kbd> again and hold, then a direction, and it locks in; let go of <kbd>Space</kbd> to let go (<kbd>A</kbd><kbd>D</kbd><kbd>W</kbd><kbd>S</kbd> picks Indy, Melon, Mute, Nose, Tail, Japan, Method, Stalefish, Roast Beef). Once more for nine others: Truck Driver, Seatbelt, Crail, Rocket Air, Bloody Dracula, Taipan, Nuclear, Chicken Salad, Canadian Bacon</li>
+                <li>In the air you keep turning until you land: <kbd>A</kbd> or <kbd>D</kbd>, whichever way you are spinning, speeds it up and the other slows it down. On a straight flip <kbd>W</kbd> speeds it up and <kbd>S</kbd> slows it down. Carving into a jump spins you that way too. Left the snow without a spin? Tap <kbd>A</kbd> or <kbd>D</kbd> for a 180</li>
+                <li>Grab: press <kbd>Space</kbd> again and hold, then a direction, and it locks in; let go of <kbd>Space</kbd> to let go (<kbd>A</kbd><kbd>D</kbd><kbd>W</kbd><kbd>S</kbd> picks Indy, Melon, Mute, Nose, Tail, Japan, Method, Stalefish, Roast Beef). Every grab starts afresh; the same direction twice running gives its harder one: Truck Driver, Seatbelt, Crail, Rocket Air, Bloody Dracula, Taipan, Nuclear, Chicken Salad, Canadian Bacon</li>
                 <li><kbd>W</kbd> nose press, <kbd>S</kbd> tail press, on snow, rails and boxes. On snow hold one of them first and then add <kbd>A</kbd> or <kbd>D</kbd> to butter; let go half way round to ride switch. With <kbd>Space</kbd> held the same keys wind up a trick instead</li>
                 <li>Rails and boxes lock in by themselves, and draw you on when you head for them. What you hold going into one picks the slide: <kbd>A</kbd> or <kbd>D</kbd> boardslide, <kbd>W</kbd> nose press, <kbd>S</kbd> tail press, <kbd>W</kbd> with <kbd>A</kbd> or <kbd>D</kbd> nose slide, <kbd>S</kbd> with <kbd>A</kbd> or <kbd>D</kbd> tail slide. Once locked in, balance with <kbd>A</kbd><kbd>D</kbd>; let go of <kbd>Space</kbd> to hop off</li>
                 <li>Balance: a hard edge held at speed tips you in until you ease off, and flat out you have to hold it. Keep the dot near the middle</li>
@@ -140,15 +140,7 @@
     </section>
 
     <section id="map" class="overlay full" hidden>
-      <div id="map-consent" class="card">
-        <h1>Immortal Powder</h1>
-        <h2>Pick any mountain on Earth</h2>
-        <p>Opening the map downloads map tiles from <b>opentopomap.org</b> and elevation tiles from <b>AWS Open Data</b>. Those servers see which area you view (like any web map). Nothing else is sent: no account, no analytics. Tiles you view are saved on this device so they open faster and work offline; you can clear them any time or turn saving off in Settings.</p>
-        <button id="map-consent-ok" class="primary">Load the map</button>
-        <button id="consent-school" class="alt">🎓 Learn to ride (tutorial, offline)</button>
-        <button id="map-cancel" class="alt">Play offline (generated mountain)</button>
-      </div>
-      <div id="map-body" hidden>
+      <div id="map-body">
         <aside id="map-side">
           <header><h1>Immortal Powder</h1><p>Pick a pin, tune the day, drop in.</p></header>
           <input id="map-find" type="search" placeholder="Find a resort, spot or terrain park" aria-label="Find a resort, spot or terrain park" autocomplete="off" />
@@ -172,6 +164,7 @@
           <span id="map-status">Pick a pin, or anywhere on the map.</span>
           <progress id="map-bar" max="1" value="0" hidden></progress>
           <button id="map-saved" class="link" hidden></button>
+          <details id="map-from"><summary>Where the map comes from</summary>Map pictures come from <b>opentopomap.org</b> and heights from <b>AWS Open Data</b>. Like any web map, they see which area you look at. Nothing else is sent: no account, no analytics. What you have looked at is kept on this device so it opens faster and works offline; clear it here, or turn that off in Settings.</details>
           <button id="map-cancel2" class="alt">Back</button>
         </aside>
         <div id="map-canvas"></div>

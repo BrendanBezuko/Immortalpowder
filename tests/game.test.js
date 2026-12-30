@@ -4,6 +4,7 @@ import { SEATS, seatOf } from '../src/seat.js'
 import { SNOW_FX } from '../src/snow.js'
 import { roofAt, floorAt, overHouse } from '../src/roofs.js'
 import { cutDepth } from '../src/tracks.js'
+import { FlightLog } from '../src/flightlog.js'
 import { wakeAt, ringAt, armAt } from '../src/wake.js'
 import { ribbon, restOn } from '../src/watermesh.js'
 import { existsSync } from 'fs'
@@ -1200,10 +1201,9 @@ describe('corks and the second set of grabs', () => {
     expect(p.grabName).toBe(null)
     hold({ grabX: -1, jumpPressed: true }, 1)
     hold({ grabX: -1 }, 8)
-    expect(p.grabName).toBe('Seatbelt')
+    expect(p.grabName).toBe('Melon') // every grab starts afresh
     stepPlayer(p, none, c, 1 / 60)
     for (let i = 0; i < 15; i++) stepPlayer(p, { tuck: true, grabY: 1 }, c, 1 / 60)
-    p.grabSet = 1
     p.vy = 14
     hold({ grabY: 1, tuck: true, jumpPressed: true }, 1)
     hold({ grabY: 1, tuck: true }, 40)
@@ -1216,13 +1216,42 @@ describe('corks and the second set of grabs', () => {
     const small = jump({ right: true, tuck: true }, { crouch: 1, slope: 0 }).land
     expect([small.cork, small.flip, small.clean]).toEqual([0, 0, true]) // no room for more than a quick 180
   })
-  it('in the air nothing new can be started, but pressing Space again grabs', () => {
+  it('Space + W is a nose grab; let go, and Space + S is a tail grab, whatever is still held', () => {
+    for (const still of [false, true]) { // W let go with Space, or W still down
+      const p = Object.assign(createPlayer(c), { human: true, vx: 0, vz: -10, vy: 16, grounded: false }), W = { tuck: true }, S = { brake: true }
+      const go = (input, n) => { for (let i = 0; i < n; i++) stepPlayer(p, { ...input, grabX: 0, grabY: (input.tuck ? 1 : 0) - (input.brake ? 1 : 0) }, c, 1 / 60) }
+      go({ jumpHeld: true, ...W }, 12)
+      expect(p.grabName).toBe('Nose')
+      go(still ? W : {}, 8)
+      expect([p.grabName, p.grabSet, p.grabLock]).toEqual([null, 0, 0])
+      go({ jumpHeld: true, ...(still ? W : {}), ...S }, 12)
+      expect(p.grabName).toBe('Tail')
+      go({}, 4)
+      go({ jumpHeld: true, ...S }, 12)
+      expect(p.grabName).toBe('Bloody Dracula') // the same way twice running
+      go({}, 4)
+      go({ jumpHeld: true, ...W }, 12)
+      expect(p.grabName).toBe('Nose')
+    }
+  })
+  it('off the snow without a turn, a tap of A or D still swings you round to a clean 180', () => {
+    for (const side of ['left', 'right']) for (const vy of [6, 9, 13]) for (const held of [3, 25]) {
+      const p = Object.assign(createPlayer({ ...c, slope: 0.3 }), { human: true, vx: 0, vz: -12, vy, grounded: false }), cc = { ...c, slope: 0.3, bumpiness: 0, features: 0, pillows: 0, park: 0 }
+      p.y = heightAt(p.x, p.z, cc) + 0.3
+      let land = null
+      for (let i = 0; i < 300 && !land; i++) land = stepPlayer(p, i > 4 && i < 4 + held ? { [side]: true } : {}, cc, 1 / 60).find((e) => e.type === 'land')
+      expect(land.clean).toBe(true)
+      expect((land.spin * (side === 'right' ? 1 : -1) * 180) / Math.PI, `${side} ${vy} ${held}`).toBeGreaterThan(140)
+      expect(Math.abs(land.spin)).toBeLessThan(4)
+    }
+  })
+  it('in the air you start no flip or cork, but pressing Space again grabs', () => {
     const p = createPlayer(c)
     Object.assign(p, { human: true, grounded: false, vy: 14, holdover: true })
     stepPlayer(p, { jumpHeld: true, tuck: true, grabX: 0, grabY: 1 }, c, 1 / 60)
     expect(p.grabName).toBe(null) // still the crouch
     stepPlayer(p, { tuck: true, right: true }, c, 1 / 60)
-    expect([p.flip, p.spin]).toEqual([0, 0])
+    expect([p.flip, p.cork]).toEqual([0, 0])
     stepPlayer(p, { jumpHeld: true, jumpPressed: true, grabX: 0, grabY: 1 }, c, 1 / 60)
     expect(p.grabName).toBe('Nose')
   })
@@ -2181,7 +2210,7 @@ describe('goals, close calls and rank', () => {
     expect(modeOf(p)).toBe('ride')
     expect(modeOf({ ...p, charge: 0.2 })).toBe('crouch')
     expect(modeOf({ ...p, grounded: false })).toBe('air')
-    for (const m of ['ride', 'crouch', 'air', 'press', 'rail', 'walk', 'pipe']) expect(keysFor(m).length * Object.keys(stickFor(m)).length).toBeGreaterThan(0)
+    for (const m of ['ride', 'crouch', 'air', 'press', 'rail', 'walk', 'pipe', 'swim']) expect(keysFor(m).length * Object.keys(stickFor(m)).length).toBeGreaterThan(0)
   })
 })
 
@@ -3146,6 +3175,73 @@ describe('boots and bindings', () => {
 })
 
 import { findStill, stillOf, stillAt, frozenOf, freezes, shoreLand, ashore } from '../src/still.js'
+describe('into the water', () => {
+  const cc = { ...DEFAULTS, features: 1, pillows: 0, treeDensity: 0, bumpiness: 0, cliffs: 0, park: 0, slope: 0.3, seed: 5 }
+  const lakes = []
+  for (let ix = -60; ix < 60; ix++) for (let iz = -80; iz < 0; iz++) { const f = naturalInCell(ix, iz, cc); if (f && f.type === 'lake' && lakeAtF(f.cx, f.cz, cc).R > 12) lakes.push(f) }
+  const fall = (f, o) => {
+    const p = Object.assign(createPlayer(cc), { human: true, x: f.cx, z: f.cz, vx: 0, vz: -3, vy: -5, grounded: false, y: heightAt(f.cx, f.cz, cc) + 30 }, o), ev = []
+    p.peak = p.y
+    for (let i = 0; i < 240 && !p.grounded; i++) ev.push(...stepPlayer(p, {}, cc, 1 / 60))
+    return { p, ev }
+  }
+  it('off a cliff into deep water is a splash however you land; on ice or snow it still hurts', () => {
+    const open = lakes.find(lakeOpen), ice = lakes.find((f) => !lakeOpen(f))
+    for (const o of [{ flip: 3 }, { spin: 1.6 }, { cork: 3 }, { crashT: 2 }, {}]) {
+      const { p, ev } = fall(open, o)
+      expect([p.swim, p.crashT, p.flip, ev.some((e) => e.type === 'land')]).toEqual([true, 0, 0, false])
+      expect(ev.find((e) => e.type === 'dunk').drop).toBeGreaterThan(25)
+    }
+    expect(fall(ice, { flip: 3 }).p.crashT).toBeGreaterThan(1)
+  })
+  it('you swim about as fast as you run, straight out and on up the bank', () => {
+    const { p } = fall(lakes.find(lakeOpen), { flip: 3 }), from = p.z
+    let top = 0, i = 0
+    for (; i < 600 && p.swim; i++) { stepPlayer(p, { tuck: true }, cc, 1 / 60); top = Math.max(top, Math.hypot(p.vx, p.vz)) }
+    expect([p.swim, p.walking]).toEqual([false, true])
+    expect(top).toBeGreaterThan(10)
+    expect(Math.abs(p.z - from) / (i / 60)).toBeGreaterThan(6)
+  })
+})
+
+describe('spinning on to a rail', () => {
+  it('counts the spin and locks you in, along it or across it', () => {
+    const c = { ...DEFAULTS, treeDensity: 0, features: 0, pillows: 0, balance: 0 }, k = parksOf(c)[0]
+    const got = []
+    for (const r of k.rails.filter((q) => !q.coping).slice(0, 14)) {
+      const q = k.at(r.pts[0].a - 2.5 - 11 * 0.4 - 2, r.pts[0].v), p = createPlayer(c)
+      Object.assign(p, { human: true, x: q.x, z: q.z, y: heightAt(q.x, q.z, c), h: Math.atan2(k.dx, -k.dz), vx: k.dx * 11, vz: k.dz * 11 })
+      for (let i = 0; i < 150 && !p.grind; i++) {
+        const d = r.pts[0].a - k.local(p.x, p.z).a
+        stepPlayer(p, d < 2.5 ? {} : d < 7.4 ? { jumpHeld: true, right: true } : {}, c, 1 / 60)
+      }
+      got.push(p.grind?.on ?? -1)
+    }
+    expect(got.filter((on) => on >= 180).length).toBeGreaterThan(got.length * 0.7)
+    expect(scoreGrind({ name: 'Boardslide', on: 270, time: 1 }, 0).name).toBe('270 on, Boardslide')
+    expect(scoreGrind({ name: 'Boardslide', on: 270, time: 1 }, 0).points).toBeGreaterThan(scoreGrind({ name: 'Boardslide', time: 1 }, 0).points)
+  })
+})
+
+describe('the flight recorder', () => {
+  const at = (o) => ({ x: 0, y: 10, z: 0, vx: 0, vy: 0, vz: -10, h: 0, grounded: true, ...o })
+  const run = (list, dt = 1 / 60) => { const log = new FlightLog(); for (let i = 0; i < 60; i++) log.tick(dt, { p: at({ z: -i / 6 }), ms: 16, floor: 10, eye: 1.3 }); const found = list.flatMap((q) => log.tick(dt, { ms: 16, floor: 10, eye: 1.3, input: {}, ...q })); return { log, found } }
+  it('has nothing to say about ordinary riding, and speaks up when something is wrong', () => {
+    expect(run([{ p: at({ z: -10 }) }]).found).toHaveLength(0)
+    for (const [q, word] of [[{ p: at({ z: -10, y: 7 }) }, 'under'], [{ p: at({ z: -10, y: 12 }) }, 'above'], [{ p: at({ z: -90 }) }, 'jumped'], [{ p: at({ z: -10 }), ms: 400 }, 'hung'], [{ p: at({ z: -10 }), eye: -1 }, 'view'], [{ p: at({ x: NaN }) }, 'number']]) expect(run([q]).found.map((e) => e.text).join(), word).toContain(word)
+  })
+  it('a teleport is not a bug, the same oddity is not repeated, and a mark comes with the seconds before it', () => {
+    const { log } = run([])
+    log.moved()
+    expect(log.tick(1 / 60, { p: at({ x: 900 }), floor: 10, eye: -1, ms: 900 })).toHaveLength(0)
+    expect(run(Array(30).fill({ p: at({ z: -10, y: 7 }) })).found.filter((e) => /under/.test(e.text))).toHaveLength(1)
+    const m = log.note('mark', 'here')
+    expect(log.report({ around: m.n }).split('\n').length).toBeGreaterThan(8)
+    for (let i = 0; i < 3000; i++) log.tick(0.1, { p: at({ x: 900 }), floor: 10 })
+    expect(log.samples.length).toBeLessThanOrEqual(1801) // it does not grow for ever
+  })
+})
+
 describe('nothing stands in a park', () => {
   it('no tree, rock, log or bush in any park of the generated mountain, and no log to slide', () => {
     for (const seed of [DEFAULTS.seed, 3, 11]) {

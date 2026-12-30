@@ -51,6 +51,7 @@ export const DEFAULTS = {
   showGrabs: 1,
   goals: 1,
   mapCache: 1,
+  dev: 0,
 }
 
 // Phones and tablets: the main pointer is a finger.
@@ -115,6 +116,8 @@ export const SCHEMA = [
   { key: 'musicVolume', label: 'Music loudness', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'stormVolume', label: 'Storm loudness', type: 'range', min: 0, max: 1.5, step: 0.05 },
   { key: 'rumble', label: 'Gamepad rumble', type: 'range', min: 0, max: 1, step: 0.05 },
+  { group: 'Developer' },
+  { key: 'dev', label: 'Developer mode: records your ride to find bugs, in this tab only (0 off)', type: 'range', min: 0, max: 1, step: 1 },
 ]
 
 const KEY = 'powder.settings.v1'
