@@ -67,7 +67,7 @@ export function buildSettings(root, cfg, { onLive, onApply, onClose }) {
     onLive('*')
     apply()
   })
-  return { apply }
+  return { apply, refresh: render }
 }
 
 
