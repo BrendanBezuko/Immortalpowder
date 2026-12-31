@@ -27,6 +27,7 @@ import { BPM } from './partymodel.js'
 import { Weather, TYPES, gustAt, inSea, stormNow } from './weather.js'
 import { FarTerrain } from './far.js'
 import { MidTerrain, fogFor } from './mid.js'
+import { turnHead } from './view.js'
 import { buildSettings, buildQuick } from './settings.js'
 import { KIND_LABEL, CONDITIONS, snowFx, trackShape } from './snow.js'
 import { PRESETS } from './places.js'
@@ -251,7 +252,7 @@ let wxTime = 0, blown = 0, wxNow = weather.params // metres the ground snow has 
 let partyNear = null, partySaid = 0
 let fresh = 0
 const grab = { lift: 0, rx: 0, ry: 0, rz: 0, hold: [0, 0] } // where the board and the two gloves are now, easing towards the grab
-const corkAxis = new THREE.Vector3(), corkQ = new THREE.Quaternion()
+const corkAxis = new THREE.Vector3(), corkQ = new THREE.Quaternion(), trickQ = new THREE.Quaternion() // trickQ: how far over a flip or a cork has you
 const snowfall = new Snowfall(scene)
 const cloudSea = new CloudSea(scene)
 const stormFront = new Front(scene)
@@ -281,6 +282,7 @@ const keys = new Set()
 let jumpPressed = false
 let walkPressed = false
 const lean3 = { at: 0, dx: 0, dz: -1 }, bankAxis = new THREE.Vector3() // leaned over on the wall of a halfpipe
+let head = null // view.js
 let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0, boardEdge = 0, walkAmt = 0, stance = 1
 
 // Crisp shadows over a wide area are a big share of the cost, so each graphics level sets its own.
@@ -388,6 +390,7 @@ function newRun() {
   el.hint.classList.remove('quiet')
   hour = cfg.timeOfDay
   pitch = roll = shake = neck = 0
+  head = null
   applyLive()
   hud()
 }
@@ -406,6 +409,7 @@ function dropAt(x, z) {
   nextMilestone = 500
   combo = 0
   pitch = roll = shake = neck = trailLen = 0
+  head = null
   world.update(player.x, player.z, Infinity)
   mid.update(player.x, player.z, true)
   crew.reset(player)
@@ -829,6 +833,15 @@ addEventListener('keydown', (e) => {
     if (state !== 'playing') jumpPressed = false
     return
   }
+  if (e.code === 'KeyV') {
+    if (e.repeat) return
+    cfg.camera = cfg.camera === 'still' ? 'turn' : 'still'
+    saveConfig(cfg)
+    flash(cfg.camera === 'still' ? 'Camera stays still' : 'Camera turns with you')
+    quick.refresh()
+    mapQuick.refresh()
+    return
+  }
   if (e.code === 'KeyJ' && !e.repeat) return void music.next()
   if (e.code === 'KeyK' && !e.repeat) {
     const at = STATION_OPTIONS.findIndex(([id]) => id === cfg.music), [id, name] = STATION_OPTIONS[(at + 1) % STATION_OPTIONS.length]
@@ -968,6 +981,7 @@ function toggleSettings(force) {
   }
   settingsEl.hidden = !open
   if (open) {
+    panel.refresh() // keys may have changed some
     resumeState = state === 'paused' ? 'paused' : 'playing'
     state = 'paused'
     jumpPressed = false
@@ -1124,14 +1138,14 @@ mountainSel.addEventListener('change', () => {
     refreshMenu()
   } else if (v !== 'custom') openMap(PRESETS[Number(v)])
 })
-const quick = buildQuick($('quick'), ['music', 'conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
+const quick = buildQuick($('quick'), ['music', 'camera', 'conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
   if (key === 'timeOfDay') hour = cfg.timeOfDay
   if (key === 'weatherMode') weather.setMode(cfg.weatherMode)
   if (restart) newRun()
   applyLive()
   refreshMenu()
 })
-const mapQuick = buildQuick($('map-quick'), ['conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
+const mapQuick = buildQuick($('map-quick'), ['camera', 'conditions', 'weatherMode', 'timeOfDay', 'crewCount'], cfg, (key, restart) => {
   quick.refresh()
   if (key === 'timeOfDay') hour = cfg.timeOfDay
   if (key === 'weatherMode') weather.setMode(cfg.weatherMode)
@@ -1471,13 +1485,11 @@ function frame(now) {
   // Head and neck. You stand sideways and look where you are going, so the view holds on the line of travel
   // while the board turns underneath (butters, spins). The neck and shoulders only twist so far: once the
   // chest is turned well away from the view, the head has to whip round, which is the blind part of a spin.
-  const NECK = 2.6
+  // In the air the camera mode decides (view.js): the view goes round with you, or stays put and only the board turns.
+  const still = cfg.camera === 'still'
   const bodyOff = (p.switch ? Math.PI : 0) + (p.grounded ? p.butter : p.spin) + p.yawOff
-  let chest = (bodyOff + Math.PI / 2) % (Math.PI * 2)
-  if (chest > Math.PI) chest -= Math.PI * 2
-  else if (chest < -Math.PI) chest += Math.PI * 2
-  const neckT = chest - Math.max(-NECK, Math.min(NECK, chest))
-  neck += (neckT - neck) * Math.min(1, 11 * dt)
+  head = turnHead(head, { still, air: !p.grounded && !p.grind, spin: p.spin, off: bodyOff, h: p.h, neck }, dt)
+  neck = head.neck
   const boardRel = bodyOff - neck // where the board points, relative to where you are looking
   // soft snow lets the board settle in until speed makes it plane; you ride lower in powder at a crawl
   sink = p.sinkD
@@ -1490,7 +1502,7 @@ function frame(now) {
   afloat += ((lake ? swellAt(p.x, p.z, wxTime, blow, lake.R + SHORE - lake.d) : 0) - afloat) * Math.min(1, 10 * dt)
   camera.position.set(p.x, (footY ?? p.y) + afloat + EYE - dip + Math.sin(t * 40) * 0.004 * Math.min(1, speedNow / 20) * (p.grounded ? 1 : 0), p.z)
   camera.rotation.set(
-    pitch * (1 - 2 * lookBack) - (p.flip + p.flipOff) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07 + (tumble ? tumble.pitch * reel : 0),
+    (still ? pitch : (pitch + 0.1) * Math.cos(neck) - 0.1) * (1 - 2 * lookBack) + Math.sin(t * 50) * 0.02 * shake + Math.abs(stopAmt) * 0.07 + (tumble ? tumble.pitch * reel : 0),
     -(p.h + bankYaw + neck) + Math.PI * lookBack,
     roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (tumble ? tumble.roll * reel : 0) + p.bal * 0.1 + buffet * (Math.sin(t * 2.3) * 0.022 + Math.sin(t * 7.1 + 1) * 0.009 + Math.sin(t * 17.3) * 0.003),
     'YXZ'
@@ -1504,13 +1516,15 @@ function frame(now) {
     camera.position.z += tmpV.z * tall
     camera.position.y += (tmpV.y - 1) * tall
   }
-  const corkA = p.cork + p.corkOff
+  const corkA = p.cork + p.corkOff, flipA = p.flip + p.flipOff
+  trickQ.setFromAxisAngle(corkAxis.set(Math.cos(p.h + bankYaw), 0, Math.sin(p.h + bankYaw)), -flipA) // a flip goes round the line across the way you go
   if (corkA) {
     // round an axis tipped 50 degrees off vertical, along the line of travel and a little across it
     const [f, r, u] = corkAxisOf(p)
     corkAxis.set(fx * f + Math.cos(p.h) * r, u, fz * f + Math.sin(p.h) * r).normalize()
-    camera.quaternion.premultiply(corkQ.setFromAxisAngle(corkAxis, -corkA))
+    trickQ.premultiply(corkQ.setFromAxisAngle(corkAxis, -corkA))
   }
+  if (!still) camera.quaternion.premultiply(trickQ)
   // never let the eye go under the snow: not where it is, and not just ahead of it on a roll or a landing
   {
     const cx = camera.position.x, cz = camera.position.z
@@ -1628,6 +1642,15 @@ function frame(now) {
     u.uOff.value.set(tmpV.x, tmpV.z)
     u.uBlur.value = 0.035 + lift * 0.5
     u.uDark.value = seat.dark * lay * 0.8 / (1 + lift * 2.5)
+  }
+  if (still && (flipA || corkA)) {
+    // the view stays put, so the board does the turning, about its own middle; what is left of it on landing stands it on its end
+    tmpQ.copy(camera.quaternion).invert()
+    tumbleQ.copy(trickQ).premultiply(tmpQ).multiply(camera.quaternion)
+    rig.position.addScaledVector(tmpV.copy(UP).applyQuaternion(tmpQ), 0.78 * lay * Math.abs(Math.sin(flipA + corkA)))
+    tmpV.set(0, 0.14, 0).applyQuaternion(rig.quaternion)
+    rig.position.add(tmpV).sub(tmpV.applyQuaternion(tumbleQ))
+    rig.quaternion.premultiply(tumbleQ)
   }
   if (tumble) {
     // thrown about on the lie of the snow, along the way you were going, boots and all

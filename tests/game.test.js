@@ -1,3 +1,4 @@
+import { turnHead } from '../src/view.js'
 import { rockTop, bouldersAt } from '../src/boulders.js'
 import { rockPoint, rockReach, rockShapeOf, rockTurnOf } from '../src/shapes.js'
 import { propHit } from '../src/solids.js'
@@ -3451,5 +3452,35 @@ describe('the track lies along the board', () => {
   })
   it('riding straight it is square to the way you go', () => {
     expect(trackShape(0, -10, 0.05, 0, 0.05)).toMatchObject({ rx: 10 / 10, rz: 0 })
+  })
+})
+
+describe('two camera modes', () => {
+  // a jump with a spin and then the landing, as the view sees it
+  const jump = (still, turns) => {
+    let head = null, neck = 0
+    const seen = [], step = (o) => { head = turnHead(head, { still, off: 0, h: 0, spin: 0, air: false, neck, ...o }, 1 / 60); seen.push(neck = head.neck) }
+    step({})
+    for (let i = 0; i <= 60; i++) step({ air: true, spin: (i / 60) * turns * Math.PI * 2, off: (i / 60) * turns * Math.PI * 2 })
+    const top = neck
+    for (let i = 0; i < 60; i++) step({ h: 0.1, off: turns % 1 ? Math.PI : 0 })
+    return { seen, top, end: neck }
+  }
+  it('turning: the view goes all the way round with a spin, and is back on your line after it', () => {
+    for (const t of [0.5, 1, -1, 1.5]) {
+      const r = jump(false, t)
+      expect(r.top).toBeCloseTo(t * Math.PI * 2, 1)
+      expect(Math.abs(r.end)).toBeLessThan(0.6)
+    }
+  })
+  it('still: the view never turns for a spin', () => {
+    for (const t of [0.5, 1, -1, 2]) for (const n of jump(true, t).seen) expect(Math.abs(n)).toBeLessThan(0.11) // 0.1 is the heading lining up on landing
+  })
+  it('still: a butter does not turn it either', () => {
+    expect(turnHead(null, { still: true, air: false, spin: 0, off: 2, h: 0, neck: 0 }, 1 / 60).neck).toBe(0)
+  })
+  it('is a setting with exactly the two', () => {
+    expect(SCHEMA.find((s) => s.key === 'camera').options.map((o) => o[0])).toEqual(['turn', 'still'])
+    expect(DEFAULTS.camera).toBe('turn')
   })
 })

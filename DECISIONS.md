@@ -437,3 +437,9 @@ up to 0.8 m out along your line sends you up and over; higher ones stop you, and
 From the air you land on any of them.
 **Alternatives:** Making boulders part of the ground's height: that would drape snow over them, and cost every height lookup.
 **Decided by:** Owner (crash, but ride over), the numbers by Claude.
+
+### 2026-12-31 — Two camera modes for flips and spins
+**Decision:** `cfg.camera`: 'turn' (flips and spins both turn the view) or 'still' (neither does; the board turns about its own middle in
+front of you). V switches. This replaces the old mix, where flips turned the view and spins mostly did not. In both, the view stays on
+your line on the snow and on rails. The angle of the head is worked out in `view.js` (pure).
+**Decided by:** Owner; 'turn' as the default by Claude.
