@@ -1,4 +1,5 @@
 import { treeLine } from './dem.js'
+import { BAND_CELL, bandFeatureInCell, poleRail } from './elevation.js'
 import * as THREE from 'three'
 import { heightAt, bareRock, treesInRect, rocksInRect, plantsInRect, logsInRect } from './terrain.js'
 import { plastered, alpineAt } from './alpine.js'
@@ -393,6 +394,9 @@ export class World {
     }).catch((e) => console.warn('tree models', e.message))
     this.park = new THREE.Group()
     this.group.add(this.park)
+    // Natural pole jams at the tree line: leaning trunks and the stumps that hold them up.
+    this.poleWood = mk(new THREE.CylinderGeometry(0.16, 0.22, 1, 9), 200, new THREE.MeshStandardMaterial({ color: 0x76563c, roughness: 0.94 }))
+    this.poleStumps = mk(new THREE.CylinderGeometry(0.32, 0.43, 1, 9), 100, new THREE.MeshStandardMaterial({ color: 0x5d4837, roughness: 0.96 }))
     this.rockMat = rockMaterial()
     this.rocks = [0, 1, 2, 3].map((i) => mk(makeRockGeometry(i), 600, this.rockMat))
     // frozen waterfalls and cave arches: a handful in view at most
@@ -507,6 +511,7 @@ export class World {
     const pines = new THREE.Color(0x3b4a40), river = new THREE.Color(0x2b4c58)
     const lakeIce = new THREE.Color(0x3f7fa8), fallIce = new THREE.Color(0x9cc4da)
     const gravel = new THREE.Color(0x4a4a44), moss = new THREE.Color(0x2c3d14)
+    const glacierIce = new THREE.Color(0x8fc5df), crevasseIce = new THREE.Color(0x315f91), moraineRock = new THREE.Color(0x625f59)
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
     const c = new THREE.Color()
@@ -558,6 +563,39 @@ export class World {
           // squares too wide to show a stream's bed still show the water in it
           const r = riverAt(x, z, cfg)
           if (r && r.d < r.w + step * 0.35 && !(cfg.resort?.on(x, z) > 0.1)) { c.lerp(river, Math.min(0.85, r.w / (step * 0.5))); surf[(i / 3) * 4 + 3] = 0 }
+        }
+        const band = sf.band
+        if (band && !sf.pond && !sf.river) {
+          const si = (i / 3) * 4
+          if (band.glacier > 0) {
+            c.lerp(snow, 0.85 * band.glacier)
+            surf[si] *= 1 - 0.8 * band.glacier
+            surf[si + 1] *= 1 - 0.8 * band.glacier
+            surf[si + 3] *= 1 - 0.85 * band.glacier
+          }
+          if (band.ice > 0) {
+            c.lerp(glacierIce, 0.88 * band.ice)
+            c.lerp(crevasseIce, 0.9 * Math.sqrt(band.crevasse))
+            surf[si] *= 1 - band.ice
+            surf[si + 1] *= 1 - band.ice
+            surf[si + 3] *= 1 - band.ice
+          }
+          if (band.moraine > 0) {
+            const m = Math.min(1, Math.max(0, (band.moraine - 0.12) / 0.6))
+            c.lerp(moraineRock, 0.85 * m)
+            surf[si + 3] = Math.min(surf[si + 3], -m)
+          }
+          if (band.basin > 0) c.lerp(snow, 0.65 * band.basin)
+          if (band.creek > 0) {
+            c.lerp(fallIce, 0.8 * band.creek)
+            surf[si + 3] *= 1 - band.creek
+          }
+          if (band.jump) {
+            const m = Math.min(1, (band.smooth - 0.5) * 3)
+            c.lerp(snow, m)
+            surf[si + 1] *= 1 - m
+            surf[si + 3] *= 1 - m
+          }
         }
         const v = (0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)) * stripe
         col.set([c.r * v, c.g * v, c.b * v], i)
@@ -705,6 +743,33 @@ export class World {
       m.count = nr[i]
       m.instanceMatrix.needsUpdate = true
     })
+    let nPole = 0
+    const cfg = this.cfg
+    if (cfg.dem && !cfg.school && (cfg.features ?? 0) > 0) {
+      const P = Math.min(RANGE, 200), dir = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+      for (let ix = Math.floor((px - P) / BAND_CELL); ix <= Math.floor((px + P) / BAND_CELL); ix++)
+        for (let iz = Math.floor((pz - P) / BAND_CELL); iz <= Math.floor((pz + P) / BAND_CELL); iz++) {
+          const f = bandFeatureInCell(ix, iz, cfg)
+          if (!f?.pole || nPole >= 100) continue
+          const r = poleRail(f, cfg, (x, z) => heightAt(x, z, cfg)), A = r.pts[0], B = r.pts[r.pts.length - 1]
+          dir.set(B.x - A.x, B.y - A.y, B.z - A.z)
+          const len = dir.length()
+          o.position.set((A.x + B.x) / 2, (A.y + B.y) / 2 - 0.16, (A.z + B.z) / 2)
+          o.quaternion.setFromUnitVectors(up, dir.normalize())
+          o.scale.set(1, len, 1)
+          o.updateMatrix()
+          this.poleWood.setMatrixAt(nPole, o.matrix)
+          const ground = heightAt(B.x, B.z, cfg), tall = Math.max(0.4, B.y - ground + 0.25)
+          o.position.set(B.x, ground - 0.4 + tall / 2, B.z)
+          o.quaternion.identity()
+          o.scale.set(1, tall, 1)
+          o.updateMatrix()
+          this.poleStumps.setMatrixAt(nPole++, o.matrix)
+        }
+      o.rotation.set(0, 0, 0)
+    }
+    this.poleWood.count = this.poleStumps.count = nPole
+    this.poleWood.instanceMatrix.needsUpdate = this.poleStumps.instanceMatrix.needsUpdate = true
     let nCave = 0
     const nIce = [0, 0, 0], tint = new THREE.Color()
     let nPond = 0

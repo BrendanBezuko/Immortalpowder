@@ -115,6 +115,11 @@ export function ridgeAt(x, z, c) {
   }
   return { k: -l1, ex, ez, d, wind: Math.abs(blows), peak, r }
 }
+// Existing crests and summits keep their sharp shape on a glacier too: the ice fills the slopes below them.
+export function crestKeep(x, z, c) {
+  const cr = crestAt(x, z, c, 1)
+  return cr ? cr.on : 0
+}
 // What stands on a crest at (x, z). on: 0..1 how much of a crest it is. crag: 0..1 broken rock, on the stretches the wind
 // keeps bare and on summits; the rest of it carries snow.
 function crestAt(x, z, c, high) {

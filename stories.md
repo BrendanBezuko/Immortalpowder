@@ -337,3 +337,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 176. As a rider braking sideways, the track follows the board perfectly and does not lead it. (Owner: "needs to perfectly track the baord better".)
 177. As a rider, the tip of the nose goes in under the snow, which closes over it, slightly more than just touching it. (Owner: "nose of the board still needs to get slightly more burried in the snow".)
 178. As a rider, my gloves are just hand length, with nothing round the wrists or forearms. (Owner: "make them jsut hand length").
+179. As a rider landing on a real mountain, the terrain follows its elevation: high up there are glaciers with smooth snow, blue ice, crevasses and rocky moraines; at the tree line the first trees appear with fallen logs, wooden pole jams to slide on and frozen creeks in open basins; below that, glades give open rides between clumps of trees. Two snow jumps are placed near the landing point. (`elevation.js`)
