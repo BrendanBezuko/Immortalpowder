@@ -1,4 +1,5 @@
 import L from 'leaflet'
+import { textTooltip, placeTooltip } from './tooltip.js'
 import 'leaflet/dist/leaflet.css'
 import { cachedTiles, worldToPixel } from './mini.js'
 import { savedTiles, clearTiles } from './tiles.js'
@@ -57,9 +58,9 @@ export function setupMap(root, hooks) {
         const line = (e, o) => L[e.a ? 'polygon' : 'polyline'](unpack(e.p).map((q) => toLatLon(place, q)), { weight: 3, opacity: 0.9, fillOpacity: 0.18, bubblingMouseEvents: false, ...o })
         const choose = (v) => () => { if ([...start.options].some((o) => o.value === v)) start.value = v }
         resortLines = L.layerGroup([
-          ...data.lifts.map((e) => line(e, { color: '#c22', weight: 2, dashArray: '2 5' }).bindTooltip(e.n || 'Lift', { sticky: true })),
-          ...data.runs.map((e) => line(e, { color: runColor(e.d) }).bindTooltip(`${e.n || 'Unnamed run'}${RUN_WORD[e.d] ? ` (${RUN_WORD[e.d]})` : ''}`, { sticky: true }).on('click', choose('run:' + e.n))),
-          ...data.parks.map((e) => line(e, { color: '#ff7a3d', weight: 4 }).bindTooltip(e.n || 'Terrain park', { sticky: true }).on('click', choose(e.n))),
+          ...data.lifts.map((e) => line(e, { color: '#c22', weight: 2, dashArray: '2 5' }).bindTooltip(textTooltip(e.n || 'Lift'), { sticky: true })),
+          ...data.runs.map((e) => line(e, { color: runColor(e.d) }).bindTooltip(textTooltip(`${e.n || 'Unnamed run'}${RUN_WORD[e.d] ? ` (${RUN_WORD[e.d]})` : ''}`), { sticky: true }).on('click', choose('run:' + e.n))),
+          ...data.parks.map((e) => line(e, { color: '#ff7a3d', weight: 4 }).bindTooltip(textTooltip(e.n || 'Terrain park'), { sticky: true }).on('click', choose(e.n))),
         ])
         showResort()
         const all = [...data.runs, ...data.lifts, ...data.parks].flatMap((e) => unpack(e.p).map((q) => toLatLon(place, q)))
@@ -85,7 +86,7 @@ export function setupMap(root, hooks) {
     parkLines?.remove()
     parkLines = L.layerGroup(parks.map((p) =>
       L.polygon(p.line.map((q) => map.unproject(L.point(worldToPixel(dem, q.x, q.z)), dem.z)), { color: '#ff7a3d', weight: 2, fillOpacity: 0.25, bubblingMouseEvents: false })
-        .bindTooltip(p.name, { permanent: true, direction: 'center', className: 'park-name' })
+        .bindTooltip(textTooltip(p.name), { permanent: true, direction: 'center', className: 'park-name' })
         .on('click', () => { if ([...start.options].some((o) => o.value === p.name)) start.value = p.name })
     )).addTo(map)
   }
@@ -118,7 +119,7 @@ export function setupMap(root, hooks) {
     PRESETS.forEach((p) => {
       const m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="pin ${p.kind}${p.parks && p.kind === 'resort' ? ' park' : ''}"></div>`, iconSize: [18, 18], iconAnchor: [9, 18] }) })
         .addTo(map)
-        .bindTooltip(p.parks ? `<b>${p.name}</b><br />${p.parks.length > 1 ? 'Terrain parks' : 'Terrain park'}: ${p.parks.map((k) => k.name).join(', ')}` : `<b>${p.name}</b>`, { direction: 'top', offset: [0, -16] })
+        .bindTooltip(placeTooltip(p), { direction: 'top', offset: [0, -16] })
       m.on('click', () => goTo(p))
       pins.push(m)
     })
@@ -135,7 +136,7 @@ export function setupMap(root, hooks) {
       if (seen.has(spot.join() + name)) return // one park can belong to two places
       seen.add(spot.join() + name)
       L.marker(spot, { icon: L.divIcon({ className: '', html: '<div class="park-pin">P</div>', iconSize: [20, 20], iconAnchor: at || REAL_PARKS[p.name]?.some((k) => k[0] === name) ? [10, 10] : [-8, 20] }), zIndexOffset: 500 })
-        .bindTooltip(`${name}${name.includes(p.name.split(',')[0]) ? '' : ` · ${p.name.split(',')[0]}`}`, { permanent: layer === known, direction: 'right', offset: [10, 0], className: 'park-name' })
+        .bindTooltip(textTooltip(`${name}${name.includes(p.name.split(',')[0]) ? '' : ` · ${p.name.split(',')[0]}`}`), { permanent: layer === known, direction: 'right', offset: [10, 0], className: 'park-name' })
         .on('click', () => goToPark(p, name, spot))
         .addTo(layer)
     }
