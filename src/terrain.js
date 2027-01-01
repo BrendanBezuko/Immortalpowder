@@ -8,6 +8,7 @@ import { carve, gullyBed, lieAt, cragAt } from './relief.js'
 import { riverAt, cutBed, lowAt, meadowRelief } from './water.js'
 import { stillAt, onStill, shoreLand } from './still.js'
 import { drifted } from './roofs.js'
+import { roadHeight, nearRoad } from './roads.js'
 import { SPECIES, KIT, YOUNG, floraOf, speciesAt, giantShare } from './trees.js'
 import { elevationDetail, bandClear, bandTreeDensity, bandsOn, treelineWeight, relativeElevation, elevationSurface } from './elevation.js'
 
@@ -94,6 +95,7 @@ const LEDGE_SPACING = 85 // metres between cliff bands
 
 // Downhill is -Z. Cliffs are always drops (never walls) so every ledge is a jump.
 // coarse: only the shapes that show from far off
+const preservedRelief = { value: 0 }
 export function heightAt(x, z, c, coarse = false) {
   if (c.dem) {
     const pool = stillAt(x, z, c)
@@ -103,20 +105,25 @@ export function heightAt(x, z, c, coarse = false) {
     const run = c.resort ? 1 - 0.85 * c.resort.on(x, z) : 1 // runs are smoothed
     const y = demHeight(c.dem, x, z) * (c.relief ?? 1), own = shapedAt(x, z, c), river = run > 0.85 ? riverAt(x, z, c) : null
     const still = (river ? smoothstep(river.w + 1, river.w + 30, river.d) : 1) * (pool ? smoothstep(1, 26, -pool.in) : 1) // nothing juts out into the water
-    const detail = elevationDetail(x, z, c, fine + rough + featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c)))
+    // Glaciers smooth the slopes, but the cornices and steep summits keep their full height.
+    preservedRelief.value = 0
+    const carved = own < 1 ? carve(x, z, y, c, coarse, preservedRelief) * (1 - 0.85 * own) : 0
+    const keep = preservedRelief.value * (1 - 0.85 * own)
+    const usual = fine + rough + featureAdd(x, z, c, coarse) + carved - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))
+    const detail = keep ? elevationDetail(x, z, c, usual - keep) + keep : elevationDetail(x, z, c, usual)
     const h = y + detail * run * still
     const land = river ? h + (cutBed(h, river, c, x, z) - h) * smoothstep(0.85, 0.9, run) : h // (a run crosses on snow)
-    const ground = parkHeight(pool ? shoreLand(land, pool) : land, x, z, c)
+    const ground = parkHeight(roadHeight(pool ? shoreLand(land, pool) : land, x, z, c), x, z, c)
     return c.resort?.drift ? drifted(ground, x, z, c) : ground
   }
-  if (c.school) return parkHeight(schoolBase(x, z, c.seed), x, z, c)
+  if (c.school) return parkHeight(roadHeight(schoolBase(x, z, c.seed), x, z, c), x, z, c)
   const y = procBase(x, z, c, plastered(x, z, c)), own = shapedAt(x, z, c), river = riverAt(x, z, c)
   const still = river ? smoothstep(river.w + 1, river.w + 30, river.d) : 1
   let h = y + (featureAdd(x, z, c, coarse) + (own < 1 ? carve(x, z, y, c, coarse) * (1 - 0.85 * own) : 0) - (coarse ? 0 : treeWell(x, z, c) - logHump(x, z, c))) * still
   if (river) h = cutBed(h, river, c, x, z)
   const lake = lakeAt(x, z, c)
   if (lake) h += (procBase(lake.cx, lake.cz - lake.R * 0.7, c) + lake.bank - h) * lake.m // dead level ice, mostly cut into the slope above it, so little stands proud below
-  return parkHeight(h, x, z, c)
+  return parkHeight(roadHeight(h, x, z, c), x, z, c)
 }
 
 // The broad ridges and bowls of a generated mountain: metres above or below the plain slope.
@@ -204,6 +211,7 @@ function growTree(ix, iz, c) {
   // open woods up high, closing in to thick forest lower down, and out into meadows with a few clumps at the bottom
   let local = c.treeDensity * (0.25 + 1.5 * smoothstep(0.28, 0.72, stand)) * (1 + 0.55 * dense) + Math.min(1, c.treeDensity * 2) * 0.42 * dense
   local *= (1 - 0.93 * meadow * (1 - bankside) * smoothstep(0.7, 0.55, stand)) * (1 - 0.2 * age)
+  if (nearRoad(x, z, c, 5)) return null
   const roll = giant ? 0 : hash2(ix, iz, c.seed + 1)
   const banded = bandsOn(c)
   const bandDensity = banded ? bandTreeDensity(x, z, c, local) : 0
@@ -265,7 +273,7 @@ export function plantsInRect(x0, z0, x1, z1, c) {
       if (onStill(x, z, c, 1)) continue
       const lake = lakeAt(x, z, c)
       if (lake && lake.d < lake.R + 3) continue // nothing grows out of a lake
-      if (r > grass + bush + young || bandClear(x, z, c) || nearPark(x, z, c, 2) || keepClear(x, z, c) || c.resort?.on(x, z) > 0.2 || c.resort?.under?.(x, z)) continue
+      if (r > grass + bush + young || bandClear(x, z, c) || nearRoad(x, z, c, 2.5) || nearPark(x, z, c, 2) || keepClear(x, z, c) || c.resort?.on(x, z) > 0.2 || c.resort?.under?.(x, z)) continue
       const s = hash2(ix, iz, c.seed + 54)
       if (r > grass + bush) {
         const form = SPECIES[speciesAt(floraOf(c), up, bank > 0.5, hash2(ix, iz, c.seed + 62))].form
@@ -288,7 +296,7 @@ export function logInCell(ix, iz, c) {
     let deadwood = (0.17 + 0.3 * dense + 0.36 * blown) * forest * Math.min(1, c.treeDensity * 3.3)
     const atLine = bandsOn(c) ? treelineWeight(relativeElevation(x, z, c)) : 0
     if (atLine > 0) deadwood = Math.max(deadwood, (0.22 + 0.16 * blown) * atLine * Math.min(1, c.treeDensity * 3.3))
-    if (hash2(ix, iz, c.seed + 57) < deadwood && !bandClear(x, z, c) && g.g < 1.3 && !(river && river.d < river.w + 6) && !lakeAt(x, z, c) && !onStill(x, z, c, 6) && !keepClear(x, z, c) && !c.resort?.under?.(x, z) && !nearPark(x, z, c, 6) && !(c.resort?.on(x, z) > 0) && !shapedAt(x, z, c) && !inMassif(x, z, c) && steepAt(x, z, c) < 0.95) {
+    if (hash2(ix, iz, c.seed + 57) < deadwood && !bandClear(x, z, c) && g.g < 1.3 && !(river && river.d < river.w + 6) && !lakeAt(x, z, c) && !onStill(x, z, c, 6) && !keepClear(x, z, c) && !c.resort?.under?.(x, z) && !nearPark(x, z, c, 6) && !nearRoad(x, z, c, 9) && !(c.resort?.on(x, z) > 0) && !shapedAt(x, z, c) && !inMassif(x, z, c) && steepAt(x, z, c) < 0.95) {
       const kind0 = hash2(ix, iz, c.seed + 58), kind = atLine > 0.5 && kind0 < 0.2 ? 0.6 : kind0, turn = hash2(ix, iz, c.seed + 59) - 0.5
       const look = kind < 0.2 ? 'stump' : kind < 0.48 ? 'log' : kind < 0.76 ? 'fallen' : 'snapped', long = look === 'fallen' || look === 'snapped'
       const a = blown > 0.5 && long ? fbm(x * 0.004, z * 0.004, c.seed + 64, 2) * 12 + turn * 0.7 : Math.atan2(g.fz, g.fx) + Math.PI / 2 + turn * 1.6 // mostly across the hill
@@ -372,7 +380,7 @@ function dropRock(ix, iz, c) {
   chance *= 1 - 0.93 * alpineAt(x, z, c) // up high the rock is in the faces; loose boulders end up lower down
   const crag = cragAt(x, z, c) // and in the broken crests and summits, where blocks of it stand out of the snow
   if (crag > 0.25) chance = Math.max(chance, 0.6 * crag)
-  if (bandClear(x, z, c) || nearPark(x, z, c, 6) || lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c) || c.resort?.on(x, z) > 0.1 || c.resort?.under?.(x, z)) return null
+  if (bandClear(x, z, c) || nearPark(x, z, c, 6) || nearRoad(x, z, c, 5) || lakeAt(x, z, c) || keepClear(x, z, c) || inMassif(x, z, c) || c.resort?.on(x, z) > 0.1 || c.resort?.under?.(x, z)) return null
   // rock gardens: a tight field of big boulders under snow pillows
   const f = naturalAt(x, z, c)
   const bandSurface = bandsOn(c) ? elevationSurface(x, z, c) : null

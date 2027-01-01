@@ -2,6 +2,7 @@ import { treeLine } from './dem.js'
 import L from 'leaflet'
 import { heightAt } from './terrain.js'
 import { parksOf, parkOutline, parkTop } from './park.js'
+import { roadsNear } from './roads.js'
 import { tileBlob } from './tiles.js'
 import { runColor } from './resort.js'
 
@@ -190,6 +191,12 @@ export class MiniMap {
     for (const p of this.parks)
       L.polygon(parkOutline(p).map((q) => this.ll(q.x, q.z)), { color: '#ff7a3d', weight: 2, fillOpacity: 0.22, bubblingMouseEvents: false })
         .bindTooltip(p.name, { sticky: true }).on('click', () => this.aimPark(p)).addTo(map)
+    // the roads, and where to jump them
+    for (const r of cfg.school ? [] : roadsNear(0, -1500, cfg, cfg.dem ? 1e5 : 3800)) L.polyline(r.pts.map((q) => this.ll(q.x, q.z)), { color: '#4b5058', weight: 2.5, opacity: 0.9, interactive: false }).addTo(map)
+    for (const r of cfg.school ? [] : roadsNear(0, -1500, cfg, cfg.dem ? 1e5 : 3800)) for (const p of r.strips) {
+      const q = p.at(p.roads[0].a, 0)
+      L.circleMarker(this.ll(q.x, q.z), { radius: 5, color: '#ffb020', weight: 2, fillOpacity: 0.6, bubblingMouseEvents: false }).bindTooltip('Road gap', { sticky: true }).on('click', () => this.aimPark(p)).addTo(map)
+    }
     this.parkBtn.hidden = !this.parks.length
     this.nextPark = 0
     this.trail = L.polyline([], { color: '#ff4d2e', weight: 3, opacity: 0.9, interactive: false }).addTo(map)

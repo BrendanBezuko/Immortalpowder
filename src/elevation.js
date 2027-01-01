@@ -7,7 +7,9 @@
 import { hash2, fbm } from './terrain.js'
 import { demHeight } from './dem.js'
 import { lieAt, crestKeep } from './relief.js'
-import { nearPark, parksOf } from './park.js'
+import { nearPark, nearFeaturePark, parksOf } from './park.js'
+import { roadAt, stripsNear, nearRoad, ROAD_W } from './roads.js'
+import { hornsNear } from './horns.js'
 import { inMassif, massifMask } from './alpine.js'
 import { riverAt, lowAt } from './water.js'
 import { naturalAt } from './features.js'
@@ -60,7 +62,7 @@ function cacheFor(c) {
 const cellKey = (ix, iz) => (ix + 32768) * 1048576 + (iz + 524288)
 
 function blocked(x, z, c, r) {
-  if (nearPark(x, z, c, r + 35) || inMassif(x, z, c)) return true
+  if (nearPark(x, z, c, r + 35) || inMassif(x, z, c) || nearRoad(x, z, c, r + 6)) return true
   const res = c.resort
   if (res && (res.on(x, z) > 0.1 || res.under?.(x, z) || res.solid?.(x, z, Math.min(r, 12)))) return true
   if (onStill(x, z, c, r)) return true
@@ -80,7 +82,7 @@ function jumpFits(j, c, strict) {
   // the whole of it has to be dry land, outside parks and massifs
   for (const [u, v] of [[0, 0], [-28, 0], [-18, 0], [15, 0], [28, 0], [0, -12], [0, 12], [-15, -10], [-15, 10], [18, -10], [18, 10]]) {
     const p = bandPoint(j, u, v)
-    if (onStill(p.x, p.z, c, 4)) return false
+    if (onStill(p.x, p.z, c, 4) || nearRoad(p.x, p.z, c, 12) || stripsNear(p.x, p.z, c, 12).length || hornsNear(p.x, p.z, c, 12).length) return false
     const river = riverAt(p.x, p.z, c)
     if (river && river.d < river.w + 5) return false
     if (strict) {
@@ -126,7 +128,7 @@ export function landingJumps(c) {
       if (out.length === 2) break
       if (out.some((j) => Math.hypot(j.cx - p.x, j.cz - p.z) < JUMP_R * 2 + 4)) continue
       const j = jumpFrame(p.x, p.z, c)
-      if (Math.hypot(p.x, p.z) >= JUMP_R + 12 && !onStill(p.x, p.z, c, JUMP_R) && !riverAt(p.x, p.z, c) && !nearPark(p.x, p.z, c, JUMP_R + 35) && !c.resort?.under?.(p.x, p.z) && !c.resort?.solid?.(p.x, p.z, JUMP_R)) out.push(j)
+      if (Math.hypot(p.x, p.z) >= JUMP_R + 12 && !onStill(p.x, p.z, c, JUMP_R) && !riverAt(p.x, p.z, c) && !nearPark(p.x, p.z, c, JUMP_R + 35) && !nearRoad(p.x, p.z, c, 32) && !hornsNear(p.x, p.z, c, 32).length && !c.resort?.under?.(p.x, p.z) && !c.resort?.solid?.(p.x, p.z, JUMP_R)) out.push(j)
     }
   out.forEach((j, i) => { j.index = i })
   cache.jumps = out
@@ -160,7 +162,7 @@ function makeFeature(ix, iz, c) {
   if (Math.hypot(cx, cz) < 30) return null // the immediate start remains clear
   if (hash2(ix, iz, c.seed + 1310) > 0.35 + 0.65 * Math.min(1, c.features / 0.8)) return null
   if (l.g > 1.45) return null
-  if (nearPark(cx, cz, c, 80) || c.resort?.touches?.(cx, cz, 35) || onStill(cx, cz, c, 35)) return null
+  if (nearFeaturePark(cx, cz, c, 80, 20) || c.resort?.touches?.(cx, cz, 35) || onStill(cx, cz, c, 35)) return null
   if (landingJumps(c).some((j) => Math.hypot(j.cx - cx, j.cz - cz) < JUMP_R + 47)) return null
   if (inMassif(cx, cz, c)) return null
 
@@ -212,6 +214,15 @@ function naturalMask(x, z, c) {
   if (m > 0) m *= 1 - existingNatural(x, z, c)
   if (m > 0 && relativeElevation(x, z, c) > 60) m *= 1 - glacierWeight(relativeElevation(x, z, c)) * crestKeep(x, z, c)
   if (m > 0 && c.resort) m *= 1 - Math.max(c.resort.on(x, z), c.resort.by?.(x, z) ?? 0)
+  if (m > 0) {
+    const road = roadAt(x, z, c, 18)
+    if (road) m *= 1 - road.m * smooth(18, ROAD_W, road.d)
+  }
+  if (m > 0) for (const p of stripsNear(x, z, c, 42)) {
+    const q = p.local(x, z)
+    const outside = Math.max(Math.abs(q.v) - p.hw - 3, -30 - q.a, q.a - p.L - 30)
+    m *= smooth(0, 12, outside)
+  }
   return m
 }
 

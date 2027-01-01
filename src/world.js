@@ -16,10 +16,14 @@ import { Parties } from './partymodel.js'
 import { riverAt, lowAt } from './water.js'
 import { FORM_H, KIT_H, YOUNG, YOUNG_H } from './trees.js'
 import { surfaceAt } from './snow.js'
+import { corniceAt } from './relief.js'
+import { LEE } from './horns.js'
 import { parksOf, schoolPark, SCHOOL, parkDig, combAt } from './park.js'
 import { buildParkSnow } from './parksnow.js'
 import { rockBase } from './boulders.js'
 import { CUT_PARS, CUT_FIND, CUT_COLOR, CUT_NORMAL, CUT_LIGHT } from './cutshader.js'
+import { Roads } from './roadmesh.js'
+import { roadAt, stripsNear, ROAD_W } from './roads.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
@@ -392,6 +396,7 @@ export class World {
       for (const n of ['grass1', 'grass2', 'bush']) this.sorts[n].castShadow = false
       this.treeCenter = null // put them in
     }).catch((e) => console.warn('tree models', e.message))
+    this.roads = new Roads(this.group)
     this.park = new THREE.Group()
     this.group.add(this.park)
     // Natural pole jams at the tree line: leaning trunks and the stumps that hold them up.
@@ -458,6 +463,7 @@ export class World {
     this.still.rebuild(cfg)
     this.lifts.rebuild(cfg)
     this.parties.rebuild(cfg, 'LITE' in (this.mat.defines || {}))
+    this.roads.rebuild(cfg)
     this.buildPark(cfg)
   }
 
@@ -481,6 +487,21 @@ export class World {
       disposePark(g)
     }
     for (const p of parksOf(cfg)) this.park.add(this.standPark(p))
+    this.gapAt = null
+  }
+  // the road gaps near you, each a small park of its own, stood up one at a time as you come towards them
+  updateGaps(px, pz) {
+    if (this.gapAt && Math.hypot(px - this.gapAt.x, pz - this.gapAt.z) < 25) return
+    const near = new Set(stripsNear(px, pz, this.cfg, 420)), have = new Set()
+    for (const g of [...this.park.children]) if (g.userData.gap) {
+      if (near.has(g.userData.gap)) have.add(g.userData.gap)
+      else { this.park.remove(g); disposePark(g) }
+    }
+    const next = [...near].filter((p) => !have.has(p)).sort((a, b) => Math.hypot(a.x0 - px, a.z0 - pz) - Math.hypot(b.x0 - px, b.z0 - pz))[0]
+    if (!next) return void (this.gapAt = { x: px, z: pz })
+    const g = this.standPark(next)
+    g.userData.gap = next
+    this.park.add(g)
   }
   standPark(p) {
     const on = (x, z) => heightAt(x, z, this.cfg), g = buildParkMeshes(p, on)
@@ -514,7 +535,7 @@ export class World {
     const glacierIce = new THREE.Color(0x8fc5df), crevasseIce = new THREE.Color(0x315f91), moraineRock = new THREE.Color(0x625f59)
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
-    const c = new THREE.Color()
+    const tar = new THREE.Color(0x45484e), c = new THREE.Color()
     // every height once, one point past the edge all round: the slope at a point is read off its neighbours
     const step = CHUNK / segs, G = segs + 3, hs = new Float32Array(G * G)
     for (let j = 0; j < G; j++) for (let k = 0; k < G; k++) hs[j * G + k] = heightAt(cx * CHUNK + (k - 1) * step, cz * CHUNK + (j - 1) * step, cfg, far ? (far.size > 200 ? 2 : 1) : 0)
@@ -530,7 +551,8 @@ export class World {
         pos.set([x, (rim ? y - rimDrop : y) - drop - (far ? 0 : parkDig(x, z, cfg, step * 1.45) * (step > 1.5 ? 1.9 : 1)), z], i)
                 nor.set([-gx * il, il, -gz * il], i)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
-        const steep = sf.groomed ? 0 : bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg)) // the wall of a pipe is cut snow, not rock
+        const edge = far || sf.groomed ? null : corniceAt(x, z, cfg)
+        const steep = sf.groomed ? 0 : (1 - 0.97 * (edge?.on ?? 0)) * bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg)) // the wall of a pipe is cut snow, not rock
         c.copy(snow)
         surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 0.5 + 0.499 * combAt(x, z, cfg) : sf.water ? 0 : -Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26)) * 0.9)], (i / 3) * 4)
         const stripe = 1
@@ -551,6 +573,12 @@ export class World {
           c.lerp(pines, Math.min(0.74, cfg.treeDensity * 2.2) * Math.min(1, room * 1.6) * (1 + 0.25 * low.dense) * (1 - 0.8 * low.meadow) * (0.8 + 0.2 * Math.sin(x * 0.013) * Math.cos(z * 0.017)))
         }
         if (!sf.water) c.lerp(rock, steep)
+        if (edge) { // the lip of a cornice leans out over its own face, which no height map can do, and the face is blue with shade
+          const out = Math.min(2.6, 0.5 * edge.H) * edge.on * Math.min(1, Math.max(0, (edge.d + 6) / 5.5)) * Math.min(1, Math.max(0, (LEE - edge.d) / (LEE - 0.4)))
+          pos[i] += edge.ex * out
+          pos[i + 2] += edge.ez * out
+          if (edge.d > 0) c.lerp(ice, 0.22 * edge.on)
+        }
         if (!far) {
           // by the water: wet stones in its bed and along its edge, and moss on the banks that stand over it
           const r = riverAt(x, z, cfg)
@@ -597,6 +625,7 @@ export class World {
             surf[si + 3] *= 1 - m
           }
         }
+        if (step > 1.5) { const q = roadAt(x, z, cfg, ROAD_W + step * 0.3); if (q && q.m > 0.5) { c.lerp(tar, 0.8); surf[(i / 3) * 4 + 3] = 0 } } // from far off it is a dark line across the hill
         const v = (0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)) * stripe
         col.set([c.r * v, c.g * v, c.b * v], i)
         i += 3
@@ -645,6 +674,8 @@ export class World {
 
   update(px, pz, budget = 3) {
     if (this.cfg.school) this.updateSchool(pz)
+    else this.updateGaps(px, pz)
+    this.roads.update(px, pz)
     this.water.update(px, pz)
     this.still.update(px, pz)
     this.water.near.value.set((Math.floor(px / CHUNK) - this.radius) * CHUNK, (Math.floor(pz / CHUNK) - this.radius) * CHUNK, (Math.floor(px / CHUNK) + this.radius + 1) * CHUNK, (Math.floor(pz / CHUNK) + this.radius + 1) * CHUNK)

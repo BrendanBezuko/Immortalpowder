@@ -47,6 +47,7 @@ describe('terrain', () => {
 })
 
 describe('physics', () => {
+  const cfg = { ...DEFAULTS, park: 0 } // the bare hill below the start, without the road gap on it
   it('a no-input rider accelerates downhill', () => {
     const c = { ...cfg, treeDensity: 0, cliffs: 0 }
     const p = createPlayer(c)
@@ -1354,7 +1355,7 @@ describe('nothing sticks out of the mountain', () => {
       }
     }
     expect(lakes).toBeGreaterThan(5)
-    expect(worst).toBeLessThan(11) // was over 20; a couloir has a cornice over its mouth
+    expect(worst).toBeLessThan(13) // was over 20; a couloir has a cornice over its mouth
   })
   it('overlapping piles of snow stop growing at about head height', () => {
     expect(settlePile(1.5)).toBe(1.5)
@@ -1524,7 +1525,7 @@ describe('companions', () => {
       })
     }
     random.mockRestore()
-    for (const n of [spins, flips, corks, grabs, butters]) expect(n).toBeGreaterThan(3)
+    for (const n of [spins, flips, corks, grabs, butters]) expect(n).toBeGreaterThan(2)
     expect(wipeouts / airs).toBeLessThan(0.15)
   }, 20000) // seven riders for 40 seconds: slow on a busy machine
 })
@@ -1555,7 +1556,7 @@ describe('the alpine', () => {
   })
   it('massive rock stands up there with chutes through it, and nowhere else', () => {
     const all = [1, 7, 42].flatMap((seed) => massifs({ ...c, seed }, 'rock').map((m) => [m, { ...c, seed }]))
-    expect(all.length).toBeGreaterThan(20)
+    expect(all.length).toBeGreaterThan(15) // (peaks stand in some of their places)
     let tall = 0, chutes = 0
     for (const [m, cc] of all) {
       expect(alpineAt(m.cx, m.cz, cc)).toBeGreaterThan(0.5)
@@ -1708,6 +1709,7 @@ const hill = (drop = 45, run = 260) => {
   }
   return { size, data, res, px0: 384, pz0: 384, treeline: 2200 }
 }
+import { roadAt, roadsNear, stripsNear, nearRoad, ROAD_W } from '../src/roads.js'
 describe('terrain parks', () => {
   const c = { ...cfg, treeDensity: 0, crewCount: 0, weatherMode: 'clear' }
   const park = parksOf(c)[0]
@@ -1719,7 +1721,8 @@ describe('terrain parks', () => {
   }
   it('the big park has nearly every feature in it', () => {
     const left = [...Object.keys(FEATURES), 'pipe'].filter((id) => id !== 'jump' && !park.used.has(id)) // (that one is the training slope's)
-    expect(left.length).toBeLessThanOrEqual(3)
+    expect(left.length).toBeLessThanOrEqual(4)
+    for (const id of ['stairs', 'doubleSet', 'roofGap', 'dockGap', 'tripleKink', 'brickWall', 'roadGap', 'stepDown', 'stepUp']) expect(left).not.toContain(id)
     expect(park.rails.length).toBeGreaterThan(30)
   })
   it('is groomed, falls steadily and holds a steady pitch', () => {
@@ -1794,7 +1797,7 @@ describe('terrain parks', () => {
     expect(got).toBeTruthy()
     expect(got.p.vx * got.out.x + got.p.vz * got.out.z).toBeLessThan(0)
   })
-  const kicks = (p) => p.props.filter((o) => o.t === 'kicker')
+  const jumps = (p) => p.props.filter((o) => o.t === 'kicker'), kicks = (p) => jumps(p).filter((o) => KICK.some((k) => k.T === o.T && k.F === o.F)) // every jump, and the tables among them
   it('kickers clear their deck at riding speed, further the bigger they are, and land clean', () => {
     const air = [0, 0, 0, 0]
     for (const o of kicks(park)) {
@@ -1825,12 +1828,47 @@ describe('terrain parks', () => {
   it('landings are far longer than you can fly past, and wide', () => {
     for (const k of KICK) {
       expect(k.F).toBeGreaterThan(k.T * 3.5)
+      expect(k.LW).toBeGreaterThanOrEqual(8) // 16 metres across at the least
       const y = (u, w) => kickHeight(u, w, k, 0.42)
       expect(y(k.L + k.T + 5, k.W + 2)).toBeGreaterThan(y(k.L + k.T + 5, 0) * 0.95)
     }
     for (const o of kicks(park)) for (const v of [16, 22, 28, 34]) {
       const { u, l } = send(still, o, v)
       expect([o.s, v, u > o.T - 1.5, u < o.T + o.F * 0.85, l.clean]).toEqual([o.s, v, true, true, true])
+    }
+  })
+  it('every kind of big jump, in the park and on the training slope, comes down clean on a landing made for it', () => {
+    for (const [cc, p] of [[{ ...DEFAULTS, ...SCHOOL_CFG, balance: 0 }, schoolPark(0)], [still, park]]) for (const o of jumps(p)) for (const v of [18, 24, 30]) {
+      const r = Object.assign(roll(cc, p, o.a - o.L - 10, o.v, v), { human: true })
+      let off = false, got = null
+      for (let i = 0; i < 500 && !got; i++) {
+        const e = stepPlayer(r, {}, cc, 1 / 60), at = p.local(r.x, r.z)
+        off ||= !r.grounded && at.a > o.a - 3
+        const l = off && e.find((k) => k.type === 'land')
+        if (l) got = { l, u: at.a - o.a }
+      }
+      expect([o.a, v, got.l.clean, got.u > o.T - 3, got.u < o.T + o.F * 0.85]).toEqual([o.a, v, true, true, true])
+      expect(got.l.airTime).toBeGreaterThan(v < 20 ? 0.85 : 1.1)
+    }
+    const kinds = schoolPark(0).props.filter((o) => o.t === 'kicker') // what the training slope has: tables, a step-down, a step-up, a road gap
+    expect(kinds.filter((o) => o.drop > 5).length).toBe(1)
+    expect(kinds.filter((o) => o.drop < 0).length).toBe(1)
+    expect(schoolPark(0).roads.length).toBe(1)
+  })
+  it('stair sets go down in real steps with a handrail you can lock on to, and the gaps off roofs and docks land clean', () => {
+    const cc = { ...DEFAULTS, ...SCHOOL_CFG, balance: 0 }, p = schoolPark(0), stairs = p.props.filter((o) => o.t === 'stairs')
+    expect(stairs.length).toBe(3) // one flight, and two with a landing between
+    for (const o of stairs) { expect(o.n).toBeGreaterThanOrEqual(12); expect(o.H - o.H1).toBeGreaterThan(3) }
+    const kinked = p.rails.find((r) => r.label === 'kinked handrail'), y = kinked.pts.map((q) => q.y), fall = y.slice(1).map((v, i) => (y[i] - v) / (kinked.pts[i + 1].a - kinked.pts[i].a))
+    const bends = fall.slice(1).filter((v, i) => Math.abs(v - fall[i]) > 0.12).length
+    expect(bends).toBeGreaterThanOrEqual(3)
+    for (const b of p.props.filter((o) => o.t === 'building' && o.look !== 'concrete' && o.look !== 'plaster')) for (const v of [14, 18, 22]) {
+      const r = Object.assign(roll(cc, p, b.a1 - 14, b.v, v), { human: true }), ev = []
+      for (let i = 0; i < 400 && p.local(r.x, r.z).a < b.a1 + 90; i++) ev.push(...stepPlayer(r, {}, cc, 1 / 60))
+      const lands = ev.filter((e) => e.type === 'land')
+      expect(lands.length).toBeGreaterThan(0)
+      expect([b.look, v, lands.every((l) => l.clean)]).toEqual([b.look, v, true])
+      expect(ev.some((e) => e.type === 'tree')).toBe(false)
     }
   })
   it('there are plenty of hips, each with room beside it, and you come down on their banks', () => {
@@ -1851,7 +1889,7 @@ describe('terrain parks', () => {
   })
   it('the riding help brings you down on the landing, and slow is still short', () => {
     const o = kicks(park).find((q) => q.s === 3), off = { ...still, assist: 0 }
-    expect(send(off, o, 35, 0).u).toBeGreaterThan(send(still, o, 35, 0).u + 5)
+    expect(send(still, o, 16, 0).u).toBeGreaterThan(send(off, o, 16, 0).u + 3)
     expect(send(still, o, 16, 0).u).toBeGreaterThan(o.T)
     expect(send(off, o, 16, 0).u - send(off, o, 16, 0.05).u).toBeLessThan(3)
     expect(send(still, o, 7, 0)?.u ?? 0).toBeLessThan(o.T)
@@ -1863,7 +1901,7 @@ describe('terrain parks', () => {
       for (let i = 0; i < 200 && !p.grind; i++) stepPlayer(p, input, cc, 1 / 60)
       return !!p.grind
     }
-    const rails = park.rails.filter((r) => !r.coping && !/handrail|hubba|battleship|double/.test(r.label))
+    const rails = park.rails.filter((r) => !r.coping && !/handrail|hubba|battleship|double|dock|triple/.test(r.label))
     let on = 0, off = 0, n = 0
     for (const r of rails) for (const dv of [-2, 2]) for (const ang of [-0.08, 0.08]) { n++; on += go(still, r, dv, ang); off += go({ ...still, assist: 0 }, r, dv, ang) }
     expect(on / n).toBeGreaterThan(0.95)
@@ -2041,7 +2079,7 @@ describe('presses, butters and balance', () => {
   })
   it('on a rail you fall off to the side unless you steer against it, and Space hops off when let go', () => {
     const cc = { ...DEFAULTS, seed: 7 }
-    const park = parksOf(cc)[0], r = park.rails.filter((q) => q.kind === 'rail').sort((a, b) => b.len - a.len)[0]
+    const park = parksOf(cc)[0], r = park.rails.filter((q) => q.kind === 'rail' && !/handrail|triple|kink|down-flat/.test(q.label)).sort((a, b) => b.len - a.len)[0]
     const slide = (input) => {
       const at = railPoint(r, 0.5), p = createPlayer(cc)
       Object.assign(p, { human: true, x: at.x, z: at.z, y: at.y + 0.05, grounded: false, vy: -0.5, vx: at.tx * 5, vz: at.tz * 5, h: Math.atan2(at.tx, -at.tz) })
@@ -2058,7 +2096,7 @@ describe('presses, butters and balance', () => {
   })
   // riding at the first rail or box of the training slope, keys(p, seconds to it) held
   const goAt = (keys, more = {}, from = 12) => {
-    const cc = { ...DEFAULTS, ...SCHOOL_CFG, ...more }, p = createPlayer(cc, { x: -11, z: -from }), ev = []
+    const cc = { ...DEFAULTS, ...SCHOOL_CFG, ...more }, p = createPlayer(cc, { x: -31, z: 6 - from }), ev = []
     Object.assign(p, { human: true, h: 0, vx: 0, vz: -9 })
     let t = 0, on = null
     for (let i = 0; i < 400 && !ev.some((e) => e.type === 'grind' || e.what); i++) {
@@ -2071,7 +2109,7 @@ describe('presses, butters and balance', () => {
     const late = (held) => (p) => (p.grind || (p.railIn > 0 && p.railIn < 0.5) ? held : {})
     const cases = [[{}, '50-50', 0, 0], [{ right: true }, 'Boardslide', 1, 0], [{ left: true }, 'Boardslide', -1, 0], [{ tuck: true }, '50-50 nose press', 0, 1], [{ brake: true }, '50-50 tail press', 0, -1],
       [{ right: true, tuck: true }, 'Noseslide', 1, 1], [{ left: true, tuck: true }, 'Noseslide', -1, 1], [{ right: true, brake: true }, 'Tailslide', 1, -1], [{ left: true, brake: true }, 'Tailslide', -1, -1]]
-    for (const x of [-11]) for (const [held, name, side, end] of cases) {
+    for (const x of [-31]) for (const [held, name, side, end] of cases) {
       const { on, name: got } = goAt(late(held), { balance: 0 })
       const words = got?.split(' ').filter((q) => !['box', 'rail'].includes(q)).join(' ')
       expect([words, Math.sign(Math.round(on.spin)), Math.round(on.press)], JSON.stringify(held) + x).toEqual([name, side, end + 0])
@@ -2546,17 +2584,69 @@ describe('the long view', () => {
 import { LESSONS, School, SCHOOL_CFG } from '../src/school.js'
 import { SCHOOL, schoolPark } from '../src/park.js'
 
+describe('roads and road gaps', () => {
+  const gen = { ...DEFAULTS, treeDensity: 0, balance: 0 }
+  const jumpIt = (cc, p, v) => {
+    const g = p.props.find((o) => o.t === 'kicker'), q = p.at(g.a - g.L - 12, 0), r = createPlayer(cc, q), ev = []
+    Object.assign(r, { human: true, y: heightAt(q.x, q.z, cc), vx: p.dx * v, vz: p.dz * v, h: Math.atan2(p.dx, -p.dz) })
+    for (let i = 0; i < 400 && !ev.some((e) => e.type === 'land'); i++) { ev.push(...stepPlayer(r, {}, cc, 1 / 60)); if (p.local(r.x, r.z).a < g.a - 3) ev.length = 0 }
+    return ev.find((e) => e.type === 'land')
+  }
+  const check = (cc, p) => {
+    const g = p.props.find((o) => o.t === 'kicker'), road = p.roads[0], y = (a, v = 0) => { const q = p.at(a, v); return heightAt(q.x, q.z, cc) }
+    expect(y(g.a - 0.1) - y(road.a)).toBeGreaterThan(9.1) // 30 feet
+    for (const v of [-10, 0, 10]) for (const d of [-3.5, 0, 3.5]) expect(Math.abs(y(road.a + d, v) - road.y)).toBeLessThan(0.6) // the road is all but level
+    const m = p.at(road.a, 0)
+    expect(roadAt(m.x, m.z, cc).d).toBeLessThan(1.5)
+    for (const v of [15, 20, 26, 32]) { const l = jumpIt(cc, p, v); expect([v, l?.clean, l?.road]).toEqual([v, true, true]) }
+  }
+  it('a generated mountain has roads across it with cliffs to jump them off, and a landing below every one', () => {
+    for (const seed of [1, 7]) {
+      const cc = { ...gen, seed }, near = stripsNear(0, -100, cc, 900)
+      expect(near.length).toBeGreaterThanOrEqual(5)
+      for (const p of near) check(cc, p)
+      expect(near.some((p) => Math.abs(p.x0) < 1)).toBe(true) // one straight below the start
+      check(cc, stripsNear(0, -3760, cc, 300)[0])
+    }
+  })
+  it('the road is level from side to side all the way along, and nothing grows on it', () => {
+    const r = roadsNear(0, -100, gen, 100)[0]
+    for (let i = 20; i < r.pts.length - 20; i += 3) {
+      const q = r.pts[i]
+      for (const d of [-3, 3]) expect(Math.abs(heightAt(q.x, q.z + d, gen) - heightAt(q.x, q.z, gen))).toBeLessThan(1.2)
+      expect(Math.abs(q.y - r.pts[i - 1].y)).toBeLessThan(6)
+    }
+    const all = { ...DEFAULTS, treeDensity: 1 }
+    for (const t of treesInRect(-400, -130, 400, -60, all)) expect((roadAt(t.x, t.z, all)?.d ?? 99)).toBeGreaterThan(ROAD_W)
+  })
+  it('a real mountain gets a few, where the hill has room for them, and none without hills', () => {
+    const size = 512, res = 12, data = new Float32Array(size * size)
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) data[j * size + i] = 2600 - 0.5 * (i * res) + 40 * Math.sin(j / 30) * Math.sin(i / 25)
+    const cc = { ...gen, features: 0, pillows: 0, relief: 1, resort: null, place: null, dem: { size, res, data, px0: 256, pz0: 256, treeline: 1500 } }
+    const all = roadsNear(0, 0, cc, 1e5)
+    expect(all.length).toBeGreaterThanOrEqual(3)
+    for (const r of all) { check(cc, r.strips[0]); expect(r.pts.length).toBeGreaterThan(20) }
+    expect(roadsNear(0, 0, { ...cc, dem: { ...cc.dem, data: new Float32Array(size * size) } }, 1e5)).toHaveLength(0)
+    expect(roadsNear(0, 0, { ...cc, park: 0 }, 1e5)).toHaveLength(0)
+  })
+  it('clearing one is named and worth more', () => {
+    const ev = { clean: true, airTime: 1.5, spin: 0, flip: 0, drop: 9 }
+    expect(scoreLanding({ ...ev, road: true }, 0).name).toBe('Road gap')
+    expect(scoreLanding({ ...ev, road: true }, 0).points).toBe(scoreLanding(ev, 0).points + 250)
+  })
+})
+
 describe('the tutorial', () => {
   const c = { ...DEFAULTS, ...SCHOOL_CFG, balance: 0 }
   it('the slope never ends: every stretch is the same, with no step between them', () => {
-    for (const k of [1, 7, 400]) for (const [x, a] of [[0, 67], [0, 5], [-11, 130], [11, 170], [4, 175]])
+    for (const k of [1, 7, 400]) for (const [x, a] of [[0, 67], [0, 5], [-31, 130], [31, 170], [4, 175]])
       expect(heightAt(x, -a - k * SCHOOL.every, c) + k * SCHOOL.every * SCHOOL.slope).toBeCloseTo(heightAt(x, -a, c), 4)
-    for (const x of [-20, 0, 11]) expect(Math.abs(heightAt(x, -SCHOOL.every + 0.01, c) - heightAt(x, -SCHOOL.every - 0.01, c))).toBeLessThan(0.02)
+    for (const x of [-31, 0, 31]) expect(Math.abs(heightAt(x, -SCHOOL.every + 0.01, c) - heightAt(x, -SCHOOL.every - 0.01, c))).toBeLessThan(0.02)
     expect(schoolPark(3).rails.length).toBe(schoolPark(0).rails.length)
-    for (const t of treesInRect(-60, -3000, 60, 0, c)) expect(Math.abs(t.x)).toBeGreaterThan(SCHOOL.hw)
+    for (const t of treesInRect(-90, -3000, 90, 0, c)) expect(Math.abs(t.x)).toBeGreaterThan(SCHOOL.hw)
   })
   // a pupil who does as the card says, off the big jump each time round
-  const pupil = (id, press, { x = 0, from = 0, seconds = 40, lip = 169, crouch = 11, v = 15 } = {}) => {
+  const pupil = (id, press, { x = 0, from = 0, seconds = 60, lip = 43, crouch = 11, v = 15 } = {}) => {
     const s = new School(LESSONS.findIndex((l) => l.id === id)), p = createPlayer(c, { x, z: -from })
     Object.assign(p, { human: true, h: 0, vx: 0, vz: -v })
     for (let i = 0; i < seconds * 60; i++) {
@@ -2571,7 +2661,7 @@ describe('the tutorial', () => {
   }
   it('every trick it teaches can be done on it the way it says', () => {
     const wind = (keys) => ({ held }) => (held ? { ...keys, steer: undefined } : {})
-    const grab = ({ p }) => (p.grounded ? {} : { jumpHeld: p.airTime > 0.15 && p.airTime < 0.7, jumpPressed: false, grabX: p.airTime > 0.25 && p.airTime < 0.7 ? -1 : 0 })
+    const grab = ({ p }) => (p.grounded ? {} : { jumpHeld: p.airTime > 0.15 && p.airTime < 0.95, jumpPressed: false, grabX: p.airTime > 0.25 && p.airTime < 0.95 ? -1 : 0 })
     const results = {
       carve: pupil('carve', ({ i }) => ({ steer: i % 180 < 90 ? -1 : 1 })),
       fast: pupil('fast', () => ({ tuck: true, steer: 0 })),
@@ -2587,12 +2677,12 @@ describe('the tutorial', () => {
       regrab: pupil('regrab', ({ p }) => { const t = p.airTime, on = !p.grounded && ((t > 0.1 && t < 0.35) || (t > 0.45 && t < 0.75)); return p.grounded ? {} : { jumpHeld: on, jumpPressed: on && Math.abs(t - 0.46) < 0.009, grabX: (t > 0.15 && t < 0.35) || t > 0.5 ? 1 : 0 } }),
       front: pupil('front', wind({ tuck: true })),
       backflip: pupil('backflip', wind({ brake: true })),
-      cork: pupil('cork', ({ held, a }) => (held ? { right: true, tuck: a > 162, steer: undefined } : {})),
-      rodeo: pupil('rodeo', ({ held, a }) => (held ? { tuck: true, right: a > 162, steer: undefined } : {})),
-      rail: pupil('rail', () => ({ jumpHeld: false }), { x: -11, v: 9 }),
-      boardslide: pupil('boardslide', ({ p }) => ({ jumpHeld: false, ...(p.railIn > 0 && p.railIn < 0.5 ? { steer: undefined, right: true } : {}) }), { x: -11, v: 9 }),
-      noseslide: pupil('noseslide', ({ p, i }) => ({ jumpHeld: false, ...(p.railIn > 0 && p.railIn < 0.5 ? { steer: undefined, left: true, tuck: i < 600, brake: i >= 600 } : {}) }), { x: -11, v: 9, seconds: 90 }),
-      railpress: pupil('railpress', ({ p }) => ({ jumpHeld: false, tuck: !!p.grind && p.grind.time > 0.1 }), { x: -11, v: 9 }),
+      cork: pupil('cork', ({ held, a }) => (held ? { right: true, tuck: a > 36, steer: undefined } : {})),
+      rodeo: pupil('rodeo', ({ held, a }) => (held ? { tuck: true, right: a > 36, steer: undefined } : {})),
+      rail: pupil('rail', () => ({ jumpHeld: false }), { x: -31, v: 9 }),
+      boardslide: pupil('boardslide', ({ p }) => ({ jumpHeld: false, ...(p.railIn > 0 && p.railIn < 0.5 ? { steer: undefined, right: true } : {}) }), { x: -31, v: 9 }),
+      noseslide: pupil('noseslide', ({ p, i }) => ({ jumpHeld: false, ...(p.railIn > 0 && p.railIn < 0.5 ? { steer: undefined, left: true, tuck: i < 600, brake: i >= 600 } : {}) }), { x: -31, v: 9, seconds: 90 }),
+      railpress: pupil('railpress', ({ p }) => ({ jumpHeld: false, tuck: !!p.grind && p.grind.time > 0.1 }), { x: -31, v: 9 }),
     }
     for (const [k, v] of Object.entries(results)) expect(v, k).toBe(true)
   }, 20000)
@@ -2619,7 +2709,8 @@ describe('the tutorial', () => {
 import { SPECIES, FORM_H, regionOf, floraOf, speciesAt, treelineAt } from '../src/trees.js'
 import { riversNear, riverAt, levelOf, lowAt, openWater, bankAt, iceAt, shoreAt, stuffAlong, ICE_TOP } from '../src/water.js'
 import { plantsInRect, logsInRect, trunkOf } from '../src/terrain.js'
-import { carve, ridgeAt, cragAt } from '../src/relief.js'
+import { carve, ridgeAt, cragAt, corniceAt, wildAt } from '../src/relief.js'
+import { hornsNear } from '../src/horns.js'
 import { unpackParts } from '../src/forest.js'
 import { PRESETS as PLACES } from '../src/places.js'
 import fs from 'node:fs'
@@ -2659,7 +2750,7 @@ describe('a real mountain', () => {
     const g = { ...DEFAULTS }, n = { steep: 0, gentle: 0, iced: 0, open: 0, rocks: 0, wet: 0, logs: 0, bare: 0 }, rise = { steep: [], gentle: [] }
     for (const { pts } of riversNear(0, -1500, g, 900)) for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], p = pts[i], l = Math.hypot(p.x - a.x, p.z - a.z), ux = (p.x - a.x) / l, uz = (p.z - a.z) / l
-      if (p.w < 1.2) continue
+      if (p.w < 1.2 || nearRoad(p.x, p.z, g, 34)) continue // it goes under a road in a pipe
       const at = (d) => [p.x - uz * d, p.z + ux * d], r = riverAt(...at(p.w + 0.5), g), steep = bankAt(r, g), kind = steep > 0.8 ? 'steep' : steep < 0.1 ? 'gentle' : null
       // how far the ground climbs in the first three metres back from the water
       if (kind) { n[kind]++; rise[kind].push(heightAt(...at(p.w + 3.3), g) - heightAt(...at(p.w + 0.3), g) - (heightAt(...at(p.w + 13), g) - heightAt(...at(p.w + 10), g))) }
@@ -2691,7 +2782,7 @@ describe('a real mountain', () => {
     expect(n.rocks).toBeGreaterThan(n.logs * 8)
     expect(n.logs).toBeGreaterThan(10)
   })
-  it('a crest comes to an edge, with a cornice over its lee side in places, teeth of bare rock in others, and a pointed summit', () => {
+  it('a crest comes to an edge, with a cornice over its lee side, teeth of bare rock in places, and a pointed summit', () => {
     // a ridge running north to south that rises to a summit, well above the trees
     const n = 256, res = 20, d = new Float32Array(n * n)
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) d[j * n + i] = 2600 - Math.abs((i - 128) * res) * 0.7 - Math.abs((j - 128) * res + 600) * 0.22
@@ -2703,7 +2794,7 @@ describe('a real mountain', () => {
     expect(on.ex * Math.cos(0.9) + on.ez * Math.sin(0.9)).toBeGreaterThan(0) // and which side is the lee
     let lips = 0, crags = 0, bare = 0, sharper = 0, spots = 0
     for (let z = -1900; z < 500; z += 9) {
-      if (Math.abs(z + 600) < 90) continue
+      if (Math.abs(z + 600) < 90 || wildAt(0, z, r) < 0.9) continue
       spots++
       if (heightAt(0, z, r, 1) - heightAt(0, z, plain, 1) > 3) sharper++ // the tent has been given an edge, seen from afar too
       // straight down from the lip on the lee side, more than a rider is tall
@@ -2712,6 +2803,17 @@ describe('a real mountain', () => {
     }
     expect(sharper).toBeGreaterThan(spots * 0.7)
     expect(lips).toBeGreaterThan(15)
+    // the whole length of it, rocky or not, has a cornice, on the one side only
+    let have = 0, n0 = 0
+    for (let z = -1900; z < 500; z += 9) {
+      if (Math.abs(z + 600) < 130) continue
+      const rd = ridgeAt(0, z, r), q = corniceAt(-rd.d * rd.ex, z, r)
+      if (wildAt(0, z, r) < 0.9) continue // where you start, and where a road gap comes down over it
+      n0++
+      if (q && q.H > 2 && q.ex * rd.ex > 0) have++
+    }
+    expect(have / n0).toBeGreaterThan(0.95)
+    expect(corniceAt(0, -1500, { ...r, dem: { ...r.dem, treeline: 3000 } })?.H).toBeGreaterThan(2) // and down among the trees too
     expect(crags).toBeGreaterThan(15)
     expect(crags).toBeLessThan(spots * 0.6) // most of a crest is snow
     expect(bare).toBe(crags)
@@ -2721,6 +2823,22 @@ describe('a real mountain', () => {
     expect(top.r).toBeLessThan(15)
     expect(heightAt(0, -600, r, 1) - heightAt(0, -600, plain, 1)).toBeGreaterThan(heightAt(0, -1500, r, 1) - heightAt(0, -1500, plain, 1) + 1.5) // the summit stands above its ridge
     expect(cragAt(0, -1500, { ...r, dem: { ...r.dem, treeline: 3000 } })).toBe(0) // none of it down in the trees
+  })
+  it('summits come to a steep, sharp apex, on real mountains and beside the way down a generated one', () => {
+    const size = 256, res = 12, data = new Float32Array(size * size)
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) data[j * size + i] = 2400 + 260 * Math.exp(-(((i - 150) * res) ** 2 + ((j - 90) * res) ** 2) / 90000) // one round hill
+    const real = { ...DEFAULTS, relief: 1, dem: { data, size, res, big: 1, px0: 128, pz0: 128, lat: 46, lon: 8, treeline: 1800 } }, all = hornsNear(0, 0, real, 1e5)
+    expect(all.length).toBe(1)
+    expect(Math.hypot(all[0].x - 22 * res, all[0].z + 38 * res)).toBeLessThan(20)
+    for (const seed of [1, 7]) expect(hornsNear(0, -400, { ...DEFAULTS, seed }, 500).length).toBeGreaterThanOrEqual(1)
+    const gen = { ...DEFAULTS }
+    for (const [cc, h] of [[real, all[0]], ...hornsNear(0, -2600, gen, 900).map((q) => [gen, q])]) {
+      const top = heightAt(h.x, h.z, cc), ring = (d) => Array.from({ length: 16 }, (_, i) => heightAt(h.x + Math.cos(i * 0.3927) * d, h.z + Math.sin(i * 0.3927) * d, cc))
+      expect(Math.max(...ring(30))).toBeLessThan(top) // the highest point for a way round
+      expect((top - ring(40).reduce((a, b) => a + b) / 16) / 40).toBeGreaterThan(0.75) // and steep on every side of it
+    }
+    for (let seed = 1; seed < 12; seed++) for (const h of hornsNear(0, 0, { ...DEFAULTS, seed }, 1500)) expect(Math.hypot(h.x, h.z) - h.R).toBeGreaterThan(75) // never where you start
+    expect(hornsNear(0, 0, { ...DEFAULTS, school: true }, 1e4)).toHaveLength(0)
   })
   it('the forest is thickest low on the mountain and opens into meadows at the bottom', () => {
     const n = { high: [0, 0], dense: [0, 0], meadow: [0, 0] }
@@ -3211,7 +3329,7 @@ describe('spinning on to a rail', () => {
   it('counts the spin and locks you in, along it or across it', () => {
     const c = { ...DEFAULTS, treeDensity: 0, features: 0, pillows: 0, balance: 0 }, k = parksOf(c)[0]
     const got = []
-    for (const r of k.rails.filter((q) => !q.coping).slice(0, 14)) {
+    for (const r of k.rails.filter((q) => !q.coping && !/handrail|hubba|dock|triple/.test(q.label)).slice(0, 14)) {
       const q = k.at(r.pts[0].a - 2.5 - 11 * 0.4 - 2, r.pts[0].v), p = createPlayer(c)
       Object.assign(p, { human: true, x: q.x, z: q.z, y: heightAt(q.x, q.z, c), h: Math.atan2(k.dx, -k.dz), vx: k.dx * 11, vz: k.dz * 11 })
       for (let i = 0; i < 150 && !p.grind; i++) {

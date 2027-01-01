@@ -9,7 +9,9 @@ import { hash2, fbm, jag, ridged, broadAt } from './terrain.js'
 import { alpineAt, massifMask } from './alpine.js'
 import { pillowTops } from './pillows.js'
 import { parksOf } from './park.js'
+import { stripsNear } from './roads.js'
 import { lowAt } from './water.js'
+import { hornAdd, hornLip, lip, LEE } from './horns.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -156,13 +158,35 @@ function crestAdd(x, z, c, high, coarse) {
     const blocks = Math.max(0, jag(x, z, 6.5, c.seed + 88)), splinter = Math.max(0, jag(x, z, 2.7, c.seed + 89) - 0.62)
     h += on * crag * smooth(13, 3, ad) * (1.5 + (3 + 9 * block) * tooth * (1 - split + split * (0.35 + 1.1 * blocks)) + split * (1.4 + 5 * tooth) * splinter)
   }
-  // a cornice: the wind packs snow up the side it blows on and out over the edge, and the lee side falls sheer from the lip
-  const lee = 2.6 // a sheerer face comes out as saw teeth where the crest crosses the grid at an angle
-  if (rd.d > -18 && rd.d < lee) {
-    const laden = fbm(x * 0.016 + 60, z * 0.016, c.seed + 86, 2), H = on * (1 - crag) * smooth(0.2, 0.55, rd.wind) * smooth(0.36, 0.52, laden) * (2.4 + 5 * laden)
-    h += rd.d <= 0 ? H * Math.pow(smooth(-18, 0, rd.d), 1.8) : H * (1 - smooth(0, lee, rd.d))
-  }
   return h
+}
+
+// Every ridge line carries a cornice along one side of it, the lee side, whatever it is made of and wherever on the mountain it is.
+// A little thinner where the crest is broken rock; where a ridge turns along the wind it changes over from one side to the other.
+function corniceAdd(x, z, c) {
+  const rd = ridgeAt(x, z, c)
+  return rd && rd.d > -22 && rd.d < LEE ? lip(rd.d, corniceOf(rd, x, z, c)) : 0
+}
+// Is this on the edge of one? { d: metres out from the lip, above 0 on the face of it, (ex, ez): the way it faces, H: how high it is, on: 0..1 }
+export function corniceAt(x, z, c) {
+  if (c.school || !((c.features ?? 0) > 0)) return null
+  let q = hornLip(x, z, c)
+  if (!q) {
+    const rd = ridgeAt(x, z, c)
+    if (!rd || rd.d < -9 || rd.d > LEE + 3) return null
+    q = { d: rd.d, ex: rd.ex, ez: rd.ez, H: corniceOf(rd, x, z, c) }
+  }
+  if (q.H < 0.8) return null
+  const wild = wildAt(x, z, c) * (1 - massifMask(x, z, c))
+  q.H *= wild
+  q.on = smooth(0.8, 2.2, q.H) * smooth(LEE + 3, LEE + 1, q.d)
+  return q.on > 0 ? q : null
+}
+function corniceOf(rd, x, z, c) {
+  const k = rd.k * (c.dem ? 1 : 2.2), on = smooth(0.0034, 0.0075, k) * (1 - rd.peak * smooth(26, 10, rd.r)) * smooth(0, 0.14, rd.wind)
+  if (on <= 0) return 0
+  const rocky = smooth(0.5, 0.6, fbm(x * 0.011 + 40, z * 0.011, c.seed + 84, 2)) * smooth(0.3, 0.7, alpineAt(x, z, c))
+  return on * (1 - 0.35 * rocky) * (4.2 + 5 * fbm(x * 0.016 + 60, z * 0.016, c.seed + 86, 2))
 }
 
 // ---------- carving ----------
@@ -185,7 +209,7 @@ const RIBS = 58 // metres from rib to rib
 export function wildAt(x, z, c) {
   let w = smooth(22, 75, Math.hypot(x, z))
   if (w > 0 && c.resort?.by) w *= 1 - c.resort.by(x, z)
-  if (w > 0) for (const p of parksOf(c)) {
+  if (w > 0) for (const p of [...parksOf(c), ...stripsNear(x, z, c, 110)]) {
     const rx = x - p.x0, rz = z - p.z0, a = rx * p.dx + rz * p.dz, v = Math.abs(-rx * p.dz + rz * p.dx)
     if (a < -110 || a > p.L + 110 || v > p.hw + 100) continue
     w *= Math.max(smooth(p.hw + 26, p.hw + 90, v), smooth(-34, -100, a), smooth(p.L + 34, p.L + 100, a))
@@ -212,7 +236,7 @@ export function capAt(x, z, c, l = null, high = null) {
 }
 
 // Metres to add to the mountain. y: how high it is there without this. coarse: seen from far off, so only the big shapes.
-export function carve(x, z, y, c, coarse = false) {
+export function carve(x, z, y, c, coarse = false, preserved = null) {
   if (c.school || !((c.features ?? 0) > 0)) return 0
   const wild = wildAt(x, z, c) * (1 - massifMask(x, z, c))
   if (wild <= 0) return 0
@@ -240,6 +264,9 @@ export function carve(x, z, y, c, coarse = false) {
     }
   }
   if (coarse !== 2) h += crestAdd(x, z, c, high, coarse)
+  const cornice = !coarse ? corniceAdd(x, z, c) : 0, horn = hornAdd(x, z, c, coarse)
+  h += cornice + horn
+  if (preserved) preserved.value = (cornice + horn) * wild * Math.min(1, k)
   if (!coarse) {
     // gnarled ground: roots, deadfall and rocks under the snow, worst in the thick forest
     const low = lowAt(x, z, y, l.g, c), rough = (0.3 + 0.7 * low.dense + 0.25 * steep) * (1 - 0.8 * low.meadow) * (0.4 + 1.2 * smooth(0.35, 0.65, fbm(x * 0.018, z * 0.018, c.seed + 81, 2)))

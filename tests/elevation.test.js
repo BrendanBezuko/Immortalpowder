@@ -4,7 +4,8 @@ import { DEFAULTS } from '../src/config.js'
 import { heightAt, gradAt, treesInRect, logsInRect, treeHit, rockHit } from '../src/terrain.js'
 import { surfaceAt } from '../src/snow.js'
 import { createPlayer, stepPlayer } from '../src/physics.js'
-import { railAt } from '../src/park.js'
+import { railAt, nearPark } from '../src/park.js'
+import { roadAt, stripsNear } from '../src/roads.js'
 import { elevationBand, bandFeatureInCell, bandPoint, landingJumps, creekCentre, elevationSurface } from '../src/elevation.js'
 
 function mountain(start, slope = 0.45, extra = {}) {
@@ -47,6 +48,7 @@ describe('real mountains change with elevation', () => {
       }
       for (let u = -32; u <= 32; u += 8) for (let v = -36; v <= 36; v += 6) {
         const q = bandPoint(f, u, v), b = elevationSurface(q.x, q.z, high), sf = surfaceAt(q.x, q.z, 0, 0.45, high)
+        if (b?.moraine > 0.6 && sf.groomed) { expect(sf.depth).toBe(0.9); continue } // a road gap is groomed over the hill
         if (b?.moraine > 0.6) { seen.moraine++; expect(sf.depth).toBeLessThan(0.28) }
         if (sf.kind === 'ice') seen.ice++
         if (sf.kind === 'powder') seen.snow++
@@ -71,7 +73,13 @@ describe('real mountains change with elevation', () => {
   it('starts the trees at the tree line, with logs, creek basins and pole jams', () => {
     const creeks = features(line, 'creek')
     expect(creeks.length).toBeGreaterThan(3)
-    const f = creeks[0], p = bandPoint(f, 8, creekCentre(f, 8)), side = bandPoint(f, 8, creekCentre(f, 8) + 32)
+    // Roads and road gaps reshape the banks beside them; measure a creek that they leave alone.
+    const f = creeks.find((q) => {
+      const a = bandPoint(q, 8, creekCentre(q, 8)), b = bandPoint(q, 8, creekCentre(q, 8) + 32)
+      return [a, b].every((p) => !roadAt(p.x, p.z, line) && !stripsNear(p.x, p.z, line, 42).length && !nearPark(p.x, p.z, line))
+    })
+    expect(f).toBeTruthy()
+    const p = bandPoint(f, 8, creekCentre(f, 8)), side = bandPoint(f, 8, creekCentre(f, 8) + 32)
     expect(heightAt(p.x, p.z, line) - (2130 + p.z * 0.45)).toBeLessThan(-1.5)
     expect(elevationSurface(p.x, p.z, line).creek).toBeGreaterThan(0.7)
     expect(Number.isFinite(heightAt(side.x, side.z, line))).toBe(true)

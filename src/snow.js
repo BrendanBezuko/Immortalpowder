@@ -39,6 +39,8 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   const B = biasFor(c)
   const lake = lakeAt(x, z, c)
   if (lake?.real && lake.open) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, pond: true, deep: lake.d < lake.R + SHORE - 1 })
+  const road = roadAt(x, z, c, ROAD_W)
+  if (road && road.m > 0.5) return fin({ depth: 0.62, hard: 0.66, crust: 0, wet: 0 }) // ploughed, and what is left on it packed hard
   if (inPark(x, z, c)) {
     return fin({ depth: 0.9, hard: 0.52, crust: 0, wet: 0, groomed: true })
   }
@@ -109,11 +111,13 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
         depth += (0.1 - depth) * smoothBand(band.moraine)
         hard += (0.65 - hard) * band.moraine
       }
-      const shore = shoreAt(x, z, c), crag = cragAt(x, z, c)
+      const shore = shoreAt(x, z, c), edge = corniceAt(x, z, c), crag = cragAt(x, z, c) * (edge?.d > 0 ? 1 - edge.on : 1)
+      if (edge) { depth += edge.on * (1 - crag) * (0.3 + Math.max(0, steep - 1.6) * 0.6); hard -= edge.on * 0.2 } // wind-packed snow, right out to its lip and down its face
       return fin({ depth: clamp(depth) * (1 - 0.85 * shore) * (1 - 0.94 * clamp((crag - 0.1) / 0.4) * (1 - sm)), hard: clamp(hard), crust: clamp(crust), wet: ice > 0.5 ? 0 : B.wet, band })
     }
   }
-  const shore = shoreAt(x, z, c), crag = cragAt(x, z, c) // melted back off the stones at the water's edge, blown off the rock of a crest
+  const shore = shoreAt(x, z, c), edge = corniceAt(x, z, c), crag = cragAt(x, z, c) * (edge?.d > 0 ? 1 - edge.on : 1) // melted back off the stones at the water's edge, blown off the rock of a crest
+  if (edge) { depth += edge.on * (1 - crag) * (0.3 + Math.max(0, steep - 1.6) * 0.6); hard -= edge.on * 0.2 } // wind-packed snow, right out to its lip and down its face
   return fin({ depth: clamp(depth) * (1 - 0.85 * shore) * (1 - 0.94 * clamp((crag - 0.1) / 0.4)), hard: clamp(hard), crust: clamp(crust), wet: B.wet })
 }
 
@@ -218,9 +222,10 @@ export function surfaceNoise(x, z, seed) {
 
 // kept here to avoid a cycle with features.js
 import { inPark } from './park.js'
+import { roadAt, ROAD_W } from './roads.js'
 import { SHORE, lakeAt, naturalAt, moundAdd, downOf, acrossOf, icefallIce } from './features.js'
 import { plastered } from './alpine.js'
 import { openWater, shoreAt } from './water.js'
-import { cragAt } from './relief.js'
+import { cragAt, corniceAt } from './relief.js'
 import { elevationSurface } from './elevation.js'
 const smoothBand = (m) => { const t = clamp((m - 0.15) / 0.6); return t * t * (3 - 2 * t) }
