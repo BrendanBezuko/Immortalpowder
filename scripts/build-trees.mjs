@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
+import { readModelBuffer } from './model-buffer.mjs'
 import * as THREE from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { SimplifyModifier } from 'three/examples/jsm/modifiers/SimplifyModifier.js'
@@ -15,7 +16,7 @@ const TYPE = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Flo
 
 // the parts of a model, wood and leaves apart
 function load(file) {
-  const g = JSON.parse(fs.readFileSync(file)), bins = g.buffers.map((b) => fs.readFileSync(path.join(path.dirname(file), decodeURIComponent(b.uri))))
+  const g = JSON.parse(fs.readFileSync(file)), bins = g.buffers.map((b) => readModelBuffer(file, b.uri))
   const read = (i) => {
     const a = g.accessors[i], v = g.bufferViews[a.bufferView], T = TYPE[a.componentType], n = N[a.type], b = bins[v.buffer], at = (v.byteOffset || 0) + (a.byteOffset || 0), stride = v.byteStride || n * T.BYTES_PER_ELEMENT
     const r = new Float64Array(a.count * n), view = new DataView(b.buffer, b.byteOffset)
