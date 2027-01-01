@@ -20,7 +20,7 @@ const STEP = 0.35 // metres from one row to the next
 export const cutDepth = (fx, bite = 0) => 0.27 * Math.pow(Math.min(1, fx.depth * (0.78 + 0.45 * bite)), 1.6)
 export const heapOf = (fx) => 0.12 * Math.pow(fx.berm, 1.3)
 // How wide the wall and the heap are. The wall is inside the width of what made it, so a trench is never wider than the board.
-const WALL = [0.018, 0.2], BRIM = [0.03, 1]
+const WALL = [0.04, 0.25], BRIM = [0.03, 1]
 const wallOf = (depth) => WALL[0] + depth * WALL[1], brimOf = (berm) => BRIM[0] + berm * BRIM[1]
 const glsl = (v) => v.toFixed(3), wallGl = (d) => `${glsl(WALL[0])} + ${d} * ${glsl(WALL[1])}`, brimGl = (b) => `${glsl(BRIM[0])} + ${b} * ${glsl(BRIM[1])}`
 // half the floor of a trench as wide as what made it (half-width hw), and how much snow it heaps up beside it: riding straight
@@ -162,7 +162,7 @@ export class Tracks {
 
 // The picture from above. Red: metres dug out. Green: metres heaped up. Blue: how much of the floor is dirt and not snow.
 // Alpha: how packed the snow is there. Where lines cross, the deepest and the highest win.
-const SIZE = 1024
+const SIZE = 1536 // 2 cm to a dot: a wall is two or more of them wide, or its edge would show as steps
 export const HALF_CUT = 15 // metres from its middle to its edge
 export class SnowCut {
   constructor(renderer) {
@@ -224,7 +224,8 @@ export class SnowCut {
         // and the snow falls back in over the tip that is under it
         load *= 1.0 - 0.85 * uEnds.w * smoothstep(0.8 - 0.08 * nose, 0.94 - 0.08 * nose, s + (tNoise(vQ * 16.0 + uBoard.xy * 3.0) - 0.5) * 0.12);
         float on = min(load, 1.0);
-        float d = length(max(abs(vQ) - vec2(0.0, 0.64), 0.0)) - 0.145, wall = ${wallGl('uPress.x')};
+        float d = length(max(abs(vQ) - vec2(0.0, 0.64), 0.0)) - 0.15, wall = ${wallGl('uPress.x')};
+        d += wall * 0.5; // tight round the board
         d += (tNoise(vQ * 14.0 + uBoard.xy * 3.0) - 0.5) * (0.02 + 0.08 * uPress.z);
         float t = clamp(d / wall, 0.0, 1.0), brim = ${brimGl('uPress.y')}, b = (d - wall * 0.8) / brim;
         gl_FragColor = vec4(min(uPress.x * load, 0.34) * (1.0 - t * t * (3.0 - 2.0 * t)), on * uPress.y * smoothstep(0.0, 0.3, b) * (1.0 - smoothstep(0.3, 1.0, b)) * (0.7 + 0.6 * tNoise(vQ * 11.0 + uBoard.xy * 5.0)), 0.0, on * (1.0 - smoothstep(-0.02, 0.02, d)));
