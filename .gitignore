@@ -97,3 +97,6 @@ Thumbs.db
 
 # a ski resort, not a secret: chongli-secret-garden-china.json
 !public/resorts/*.json
+
+# photos to model from: they can hold a place and a date, and may not be ours to publish
+refs/

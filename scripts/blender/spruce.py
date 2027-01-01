@@ -2,6 +2,7 @@
 # normals), then thousands of those boughs are hung on a trunk, drooping under their snow the way a spruce sheds it.
 import sys, os, math, random, tempfile
 sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'photos'))
 from lib import *
 import numpy as np
 
@@ -9,6 +10,7 @@ A = args()
 OUT, PRE, SEED = A[0], (A[1] if len(A) > 1 else ''), int(A[2]) if len(A) > 2 else 1
 TALL = float(A[3]) if len(A) > 3 else 24.0
 FULL = float(A[4]) if len(A) > 4 else 1.0  # 1 near, less for a lighter one further off
+BARK = A[5] if len(A) > 5 else ''  # a photo of bark, used in place of the painted one
 random.seed(SEED)
 rng = np.random.default_rng(SEED)
 TMP = tempfile.mkdtemp()
@@ -127,8 +129,15 @@ def rgba(rgb, a=None, srgb=True):
 
 c, n, a = bough_maps()
 bough = pbr('bough', rough=0.82, color_map=image('bough', 1024, 1024, rgba(c, a), TMP, 'PNG'), normal_map=image('bough_n', 1024, 1024, rgba(n, srgb=False), TMP), cut=True)
-c, n = bark_maps()
-bark = pbr('bark', rough=0.92, color_map=image('bark', 512, 512, rgba(c), TMP), normal_map=image('bark_n', 512, 512, rgba(n, srgb=False), TMP))
+if BARK:
+    from photo import surface
+    c, h = surface(BARK)
+    gx, gy = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 1.6, (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 1.6
+    l = np.sqrt(gx * gx + gy * gy + 1)
+    n = np.stack([0.5 - 0.5 * gx / l, 0.5 - 0.5 * gy / l, 0.5 + 0.5 / l], -1)
+else:
+    c, n = bark_maps()
+bark = pbr('bark', rough=0.92, color_map=image('bark', c.shape[1], c.shape[0], rgba(c), TMP), normal_map=image('bark_n', c.shape[1], c.shape[0], rgba(n, srgb=False), TMP))
 
 V, F, UV, M = [], [], [], []
 def tube(points, radii, sides, vlen=1.0):

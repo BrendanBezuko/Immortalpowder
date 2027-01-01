@@ -1,13 +1,15 @@
 # Cliff faces and boulders: rock worked out as a field 2048 dots across, of which the mesh takes the shape and the normal map the rest.
-#   Blender ... -P scripts/blender/rock.py -- <out.glb> <preview.png|-> <face|boulder> [seed] [metres] [points across] [texture size]
+#   Blender ... -P scripts/blender/rock.py -- <out.glb> <preview.png|-> <face|boulder> [seed] [metres] [points across] [texture size] [photo of rock] [metres the photo spans]
 import sys, os, math, tempfile
 sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'photos'))
 from lib import *
 import numpy as np
 
 A = args()
 OUT, PRE, KIND = A[0], A[1], A[2]
 SEED, SIZE, GRID, N = int(A[3]) if len(A) > 3 else 1, float(A[4]) if len(A) > 4 else 12.0, int(A[5]) if len(A) > 5 else 300, int(A[6]) if len(A) > 6 else 2048
+PHOTO, SPAN = A[7] if len(A) > 7 else '', float(A[8]) if len(A) > 8 else 3.0
 rng = np.random.default_rng(SEED)
 TMP = tempfile.mkdtemp()
 empty()
@@ -70,6 +72,12 @@ else:
     base = out * (r * R * 0.86)[..., None] * np.array([1.0, 0.86, 0.72])
     d, fine, crack = rock(base + SEED * 31.7, SIZE * 1.3)
     d = (d - d.mean()) * 0.26  # its planes make the shape, the cracks only mark it
+if PHOTO:  # a real rock's own grain and cracks in place of the made-up fine ones
+    from photo import surface, wrapped
+    skin, deep = surface(PHOTO)
+    rough_n = np.cross(np.gradient(base + out * d[..., None], axis=1), np.gradient(base + out * d[..., None], axis=0))
+    rough_n /= np.maximum(np.linalg.norm(rough_n, axis=-1, keepdims=True), 1e-9)
+    fine = wrapped(deep, base + out * d[..., None], rough_n, SPAN) * SPAN * 0.011
 full = base + out * (d + fine)[..., None]
 shape = base + out * d[..., None]
 
@@ -100,6 +108,7 @@ rust = np.clip((fbm(Pn, 0.8, 35, 4) - 0.52) * 5, 0, 1) * (0.4 + 0.6 * (1 - crack
 lich = np.clip((fbm(Pn, 3.1, 37, 5) - 0.6) * 9, 0, 1) * np.clip(nf[..., 2] + 0.6, 0, 1); col = col * (1 - lich[..., None] * 0.5) + np.array([0.2, 0.21, 0.1]) * lich[..., None] * 0.5
 streak = np.clip((fbm(Pn * np.array([2.6, 2.6, 0.16]), 1.0, 39, 4) - 0.55) * 6, 0, 1) * np.clip(1.1 - np.abs(nf[..., 2]) * 2, 0, 1); col = col * (1 - 0.6 * streak[..., None])
 col = col * (0.35 + 0.65 * crack[..., None])
+if PHOTO: col = wrapped(skin, shape, rough_n, SPAN) * (0.6 + 0.4 * crack[..., None])
 snow = np.clip((nl[..., 2] * 0.55 + nf[..., 2] * 0.45 + 0.22 * (fbm(Pn, 2.4, 41, 4) - 0.5) - 0.56) * 7, 0, 1); snow = snow * snow * (3 - 2 * snow)
 col = col * (1 - snow[..., None]) + np.array([0.86, 0.9, 0.96]) * snow[..., None]
 nm = nm * (1 - 0.8 * snow[..., None]) + np.array([0, 0, 1]) * 0.8 * snow[..., None]; nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
