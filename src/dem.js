@@ -3,7 +3,7 @@ import { treelineAt } from './trees.js'
 // Only tile coordinates are requested. No identity, no cookies, nothing stored remotely.
 import { stillOf, sizeUp } from './still.js'
 import { tileBlob } from './tiles.js'
-import { decodePng } from './png.js'
+import { decodePng, PngLimitError, MAX_PNG_SIZE } from './png.js'
 
 export const TILE_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`
 
@@ -37,8 +37,18 @@ async function loadTile(z, x, y) {
   const blob = await tileBlob(TILE_URL(z, x, y))
   try {
     return await decodePng(await blob.arrayBuffer())
-  } catch {
+  } catch (e) {
+    if (e instanceof PngLimitError) throw e
+    // The browser fallback must not decode an image larger than an elevation tile either.
+    const head = new Uint8Array(await blob.slice(0, 24).arrayBuffer())
+    const dv = new DataView(head.buffer, head.byteOffset, head.byteLength)
+    if (head.length < 24 || dv.getUint32(0) !== 0x89504e47) throw e
+    if (dv.getUint32(16) > MAX_PNG_SIZE || dv.getUint32(20) > MAX_PNG_SIZE) throw new PngLimitError('PNG dimensions are too large')
     const bm = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+    if (bm.width > MAX_PNG_SIZE || bm.height > MAX_PNG_SIZE) {
+      bm.close()
+      throw new PngLimitError('PNG dimensions are too large')
+    }
     const c = document.createElement('canvas')
     c.width = c.height = 256
     const cx = c.getContext('2d', { willReadFrequently: true })
