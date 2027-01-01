@@ -5,6 +5,7 @@ import { propHit } from '../src/solids.js'
 import { SEATS, seatOf } from '../src/seat.js'
 import { SNOW_FX } from '../src/snow.js'
 import { roofAt, floorAt, overHouse } from '../src/roofs.js'
+import { joinRoads, packLine } from '../scripts/road-lines.mjs'
 import { cutDepth, floorHalf, heapShare } from '../src/tracks.js'
 import { FlightLog } from '../src/flightlog.js'
 import { wakeAt, ringAt, armAt } from '../src/wake.js'
@@ -2638,6 +2639,54 @@ describe('roads and road gaps', () => {
     for (const r of all) { check(cc, r.strips[0]); expect(r.pts.length).toBeGreaterThan(20) }
     expect(roadsNear(0, 0, { ...cc, dem: { ...cc.dem, data: new Float32Array(size * size) } }, 1e5)).toHaveLength(0)
     expect(roadsNear(0, 0, { ...cc, park: 0 }, 1e5)).toHaveLength(0)
+  })
+  // a hill that is steep up to z = 0 and nearly flat below it, with real roads given to it
+  const resortHill = (roads, pitch = 0.5) => {
+    const size = 512, res = 12, data = new Float32Array(size * size)
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) { const z = (j - 256) * res; data[j * size + i] = 2600 + (z < 0 ? -z * pitch : -z * 0.06) }
+    return { ...gen, features: 0, pillows: 0, relief: 1, place: null, resort: { roads, parks: [], on: () => 0 }, dem: { size, res, data, px0: 256, pz0: 256, treeline: 1500 } }
+  }
+  const line = (z, kind = 0, x = 1500) => ({ name: 'Road', kind, pts: [{ x: -x, z }, { x, z }] })
+  it('a resort has its real roads, and a gap only over those with enough vertical above and below', () => {
+    const cc = resortHill([line(-900), line(700)]), all = roadsNear(0, 0, cc, 1e5)
+    expect(all).toHaveLength(2)
+    const [steep, flat] = [all.find((r) => r.pts[0].z < 0), all.find((r) => r.pts[0].z > 0)]
+    expect(steep.strips.length).toBeGreaterThan(0)
+    expect(flat.strips).toHaveLength(0) // it is there, with nothing to jump
+    for (const p of steep.strips) check(cc, p)
+    expect(roadsNear(0, 0, resortHill([line(-900)], 0.22), 1e5)[0].strips).toHaveLength(0) // too gentle a hill
+    for (const q of flat.pts.slice(10, -10)) expect(Math.abs(roadAt(q.x, q.z, cc).d)).toBeLessThan(0.5)
+  })
+  it('nobody is sent over a gap on to another road, and a track without a gap stays under the snow', () => {
+    const two = resortHill([line(-900), line(-800)])
+    for (const r of roadsNear(0, 0, two, 1e5)) for (const p of r.strips) for (let a = 0; a < p.L; a += 5) {
+      const q = p.at(a, 0), d = Math.min(...roadsNear(0, 0, two, 1e5).filter((o) => o !== r).flatMap((o) => o.pts.map((w) => Math.hypot(w.x - q.x, w.z - q.z))))
+      expect(d).toBeGreaterThan(12)
+    }
+    expect(roadsNear(0, 0, resortHill([line(700, 2)]), 1e5)).toHaveLength(0)
+    expect(roadsNear(0, 0, resortHill([line(-900, 2)]), 1e5)[0].strips.length).toBeGreaterThan(0)
+  })
+  it('roads that meet are level with each other, and the ground between two of them has no step in it', () => {
+    const cc = resortHill([line(-900), { name: '', kind: 1, pts: [{ x: 600, z: -900 }, { x: 900, z: -860 }, { x: 1500, z: -700 }] }])
+    for (let x = 560; x < 1300; x += 7) for (let z = -930; z < -720; z += 6) {
+      if (stripsNear(x, z, cc, 14).length) continue
+      expect(Math.abs(heightAt(x, z + 0.25, cc) - heightAt(x, z - 0.25, cc))).toBeLessThan(1.2) // no steeper than the bank of one road by itself
+    }
+  })
+  it('a road straight down a steep hill stays on the ground', () => {
+    const cc = resortHill([{ name: '', kind: 1, pts: [{ x: 300, z: -2000 }, { x: 300, z: -200 }] }])
+    for (const q of roadsNear(0, 0, cc, 1e5)[0].pts) expect(Math.abs(q.y - (2600 - q.z * 0.5))).toBeLessThan(6)
+  })
+  it('the real roads are saved with the resorts, joined up out of the short pieces of the map', () => {
+    const P = (...a) => a.map(([x, z]) => ({ x, z }))
+    const got = joinRoads([{ n: 'A', k: 0, pts: P([0, 0], [100, 0]) }, { n: 'A', k: 0, pts: P([220, 5], [100, 0]) }, { n: '', k: 2, pts: P([100, 0], [100, 300]) }, { n: '', k: 1, pts: P([500, 0], [520, 0]) }])
+    expect(got.map((r) => [r.k, r.pts.length])).toEqual([[0, 3], [2, 2]]) // one road, one track off it, and the 20 m stub is gone
+    expect(packLine(P([10, 5], [12, 5], [30, 9]))).toEqual([10, 5, 20, 4])
+    const have = PRESETS.map((p) => new URL(`../public/resorts/${slugOf(p)}.json`, import.meta.url)).filter((u) => existsSync(u)).map((u) => JSON.parse(readFileSync(u)))
+    const done = have.filter((d) => d.roads) // the others keep made-up ones until theirs are fetched
+    expect(done.length).toBeGreaterThan(40)
+    for (const d of done) for (const r of d.roads) { expect([0, 1, 2]).toContain(r.k); expect(r.p.length).toBeGreaterThanOrEqual(4) }
+    expect(done.filter((d) => d.roads.some((r) => r.k < 2)).length).toBeGreaterThan(done.length * 0.8)
   })
   it('clearing one is named and worth more', () => {
     const ev = { clean: true, airTime: 1.5, spin: 0, flip: 0, drop: 9 }

@@ -146,6 +146,12 @@ export function layResort(data, place, dem) {
     builds: Array.from({ length: Math.floor(B.length / 6) }, (_, i) => ({ x: B[i * 6] * big + ox, z: B[i * 6 + 1] * big + oz, w: B[i * 6 + 2] * big, d: B[i * 6 + 3] * big, turn: (B[i * 6 + 4] * Math.PI) / 180, kind: B[i * 6 + 5] })).filter(inside),
     power: (data.power || []).map((p) => ({ pts: unpack(p.p).map((q) => ({ x: q.x * big + ox, z: q.z * big + oz })).filter(inside), big: p.k === 1 })).filter((p) => p.pts.length > 1),
   }
+  // the roads round it, cut where they leave the loaded map. null where none were ever downloaded
+  out.roads = data.roads ? data.roads.flatMap((r) => {
+    const pieces = [[]]
+    for (const q of unpack(r.p)) { const w = { x: q.x * big + ox, z: q.z * big + oz }; if (inside(w)) pieces.at(-1).push(w); else if (pieces.at(-1).length) pieces.push([]) }
+    return pieces.filter((pts) => pts.length > 1).map((pts) => ({ name: r.n, kind: r.k, pts }))
+  }) : null
   const wet = (x, z, r = 4) => onStill(x, z, { dem }, r) // nothing of ours is built on a lake
   const plan = planLifts(out.lifts, H, (x, z) => (wet(x, z) ? 1 : out.on(x, z)), real), cut = new Uint8Array(n * n)
   const swath = (a, b, R) => {

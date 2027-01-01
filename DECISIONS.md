@@ -476,3 +476,12 @@ enough (0.32 to 0.95) to carry you to it, with an orange pole at each side of th
 **Decision:** The walls of a trench are inside the width of the board, not added to it, and riding straight heaps next to no snow beside it.
 Across the hill (a brake, a butter) the swath is still as wide as what slides over it.
 **Decided by:** Owner.
+
+### 2027-01-01 — Real roads for the built-in resorts
+**Decision:** The roads come from OpenStreetMap and are saved with each resort (`roads`, by `scripts/fetch-roads.mjs`). All paved ones are
+there. Dirt and forest tracks stay under the snow unless there is a gap over them, as clearing every track would take the rocks, gullies and
+trees off half the mountain. A gap needs an average pitch of at least 0.34 down its whole strip, a hill above the road for speed, a road that
+runs across the slope, and no other road, lake, house, run or park where you land. At most 8 a resort, 340 m apart, within 2.8 km of the
+pin. Resorts with no such place have roads and no gaps. Made-up roads remain only on places without downloaded data.
+Roads that meet take their height from the place alone, so that they are level with each other (`manyRoads` in `roads.js`).
+**Decided by:** Owner (real roads, gaps only with enough vertical); the numbers and leaving out tracks by Claude.

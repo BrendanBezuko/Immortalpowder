@@ -38,3 +38,6 @@ dist
 **/.aws/credentials
 **/.bw-session
 **/bw-session*
+
+# a ski resort, not a secret: chongli-secret-garden-china.json
+!public/resorts/*.json

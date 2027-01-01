@@ -4,13 +4,15 @@ import { heightAt } from './terrain.js'
 import { roadsNear, roadAt, ROAD_W } from './roads.js'
 
 const REACH = 620, LONG = 24 // metres: how far off they are built, and how much of a road one picture covers
-function paint() {
+// track: ploughed down to packed snow, with the dirt of the wheel tracks showing through and no lines
+function paint(track) {
   const cv = document.createElement('canvas'), W = (cv.width = 256), H = (cv.height = 512), g = cv.getContext('2d')
-  g.fillStyle = '#3d4046'
+  g.fillStyle = track ? '#c9ccd0' : '#3d4046'
   g.fillRect(0, 0, W, H)
   let s = 7
   const r = () => (s = (s * 16807) % 2147483647) / 2147483647
-  for (let i = 0; i < 9000; i++) { const v = 40 + r() * 60; g.fillStyle = `rgba(${v},${v + 2},${v + 6},.5)`; g.fillRect(r() * W, r() * H, 1 + r() * 2, 1 + r() * 2) }
+  for (let i = 0; i < 9000; i++) { const v = (track ? 165 : 40) + r() * 60; g.fillStyle = `rgba(${v},${v + 2},${v + 6},.5)`; g.fillRect(r() * W, r() * H, 1 + r() * 2, 1 + r() * 2) }
+  if (track) for (const at of [W * 0.3, W * 0.7]) for (let i = 0; i < 2600; i++) { const v = 70 + r() * 50; g.fillStyle = `rgba(${v + 22},${v + 6},${v - 12},.35)`; g.fillRect(at + (r() + r() + r() - 1.5) * 26, r() * H, 2 + r() * 4, 2 + r() * 6) }
   // packed snow left between the wheel tracks and along the edges. It has to meet itself top to bottom
   for (const [at, wide, a] of [[0, 30, 0.95], [W, 30, 0.95], [W * 0.27, 14, 0.22], [W * 0.73, 14, 0.22], [W / 2, 20, 0.16]])
     for (let y = 0; y < H; y += 2) {
@@ -20,10 +22,12 @@ function paint() {
       g.fillStyle = f
       g.fillRect(at - w, y, w * 2, 2)
     }
-  g.fillStyle = 'rgba(236,236,230,.8)'
-  for (const x of [30, W - 34]) g.fillRect(x, 0, 4, H)
-  g.fillStyle = 'rgba(240,186,52,.9)'
-  for (const y of [0, H / 2]) g.fillRect(W / 2 - 3, y + 40, 6, H / 4)
+  if (!track) {
+    g.fillStyle = 'rgba(236,236,230,.8)'
+    for (const x of [30, W - 34]) g.fillRect(x, 0, 4, H)
+    g.fillStyle = 'rgba(240,186,52,.9)'
+    for (const y of [0, H / 2]) g.fillRect(W / 2 - 3, y + 40, 6, H / 4)
+  }
   const t = new THREE.CanvasTexture(cv)
   t.colorSpace = THREE.SRGBColorSpace
   t.wrapT = THREE.RepeatWrapping
@@ -50,14 +54,22 @@ export class Roads {
     for (const m of g.children) { if (m.isInstancedMesh) m.dispose(); else m.geometry.dispose() }
   }
   update(px, pz) {
-    if (this.at && Math.hypot(px - this.at.x, pz - this.at.z) < 60) return
-    this.at = { x: px, z: pz }
-    const near = new Set(roadsNear(px, pz, this.cfg, REACH))
-    for (const [r, g] of this.built) if (!near.has(r)) { this.drop(g); this.built.delete(r) }
-    for (const r of near) if (!this.built.has(r) && r.pts.length > 3) { const g = this.build(r); this.built.set(r, g); this.group.add(g) }
+    if (!this.at || Math.hypot(px - this.at.x, pz - this.at.z) >= 60) {
+      const first = !this.at
+      this.at = { x: px, z: pz }
+      const near = new Set(roadsNear(px, pz, this.cfg, REACH)), far = (r) => r.pts.reduce((d, q) => Math.min(d, Math.hypot(q.x - px, q.z - pz)), Infinity)
+      for (const [r, g] of this.built) if (!near.has(r)) { this.drop(g); this.built.delete(r) }
+      this.todo = [...near].filter((r) => !this.built.has(r) && r.pts.length > 3).map((r) => [far(r), r]).sort((a, b) => a[0] - b[0]).map((q) => q[1])
+      this.slice = first ? 120 : 4 // ms a frame: a town has dozens of them
+    }
+    const t = performance.now()
+    while (this.todo?.length && performance.now() - t < this.slice) { const r = this.todo.shift(), g = this.build(r); this.built.set(r, g); this.group.add(g) }
+    this.slice = 4
   }
   build(r) {
-    this.mat ||= new THREE.MeshStandardMaterial({ map: paint(), roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
+    const look = r.kind === 2 ? 1 : 0
+    this.mats ||= []
+    const mat = (this.mats[look] ||= new THREE.MeshStandardMaterial({ map: paint(look), roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))
     const g = new THREE.Group(), pos = [], uv = [], idx = [], poles = [], n = r.pts.length, o = new THREE.Object3D()
     let along = 0
     r.pts.forEach((p, i) => {
@@ -82,7 +94,7 @@ export class Roads {
     geo.setIndex(idx)
     geo.computeVertexNormals()
     if (geo.attributes.normal.getY(0) < 0) { geo.setIndex(idx.flatMap((_, i) => (i % 3 ? [] : [idx[i], idx[i + 2], idx[i + 1]]))); geo.computeVertexNormals() }
-    const m = new THREE.Mesh(geo, this.mat)
+    const m = new THREE.Mesh(geo, mat)
     m.receiveShadow = true
     g.add(m)
     if (poles.length) {

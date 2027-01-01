@@ -627,7 +627,7 @@ export class World {
             surf[si + 3] *= 1 - m
           }
         }
-        if (step > 1.5) { const q = roadAt(x, z, cfg, ROAD_W + step * 0.3); if (q && q.m > 0.5) { c.lerp(tar, 0.8); surf[(i / 3) * 4 + 3] = 0 } } // from far off it is a dark line across the hill
+        if (step > 1.5) { const q = roadAt(x, z, cfg, ROAD_W + step * 0.3); if (q && q.m > 0.5 && q.road.kind !== 2) { c.lerp(tar, 0.8); surf[(i / 3) * 4 + 3] = 0 } } // from far off it is a dark line across the hill
         const v = (0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)) * stripe
         col.set([c.r * v, c.g * v, c.b * v], i)
         i += 3

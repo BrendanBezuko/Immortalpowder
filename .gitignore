@@ -94,3 +94,6 @@ bw-session*
 .DS_Store
 Thumbs.db
 # === end arcticspas-workspace-hygiene ===
+
+# a ski resort, not a secret: chongli-secret-garden-china.json
+!public/resorts/*.json
