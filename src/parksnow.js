@@ -8,9 +8,10 @@ const LEN = 80 // metres of park per mesh, so that what is behind you is not dra
 
 function lines(s) { // where the rows lie down a shape; a lip gets two at the same place, for a crisp edge
   const long = s.a1 - s.a0, step = s.step ?? (long < 16 ? 0.5 : 1.1), out = []
-  const cut = s.cut ?? -1
+  const cuts = [s.cut ?? -1, ...(s.cuts || [])]
   for (let u = -EDGE; u < long + EDGE; u += u < (s.fine ?? 0) && u > -0.6 ? 0.4 : step) {
-    if (cut > 0 && u >= cut - 0.2 && out[out.length - 1]?.u < cut - 0.001) {
+    const cut = cuts.find((q) => q > 0 && u >= q - 0.2 && out[out.length - 1]?.u < q - 0.001)
+    if (cut) {
       out.push({ u: cut - 0.001 }, { u: cut - 0.001, split: true }, { u: cut + 0.05 }, { u: cut + 0.05, split: true })
       u = cut + 0.05
     } else out.push({ u })

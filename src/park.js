@@ -4,6 +4,8 @@
 // real slope near the resort: the resort and the park's name are real, the exact line and the features are ours.
 import { hash2, fbm, procBase } from './terrain.js'
 import { demHeight, lonLatToTile } from './dem.js'
+import { stripsNear, PLOUGHED } from './roads.js'
+import { ROAD_GAP } from './roadgap.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -33,24 +35,48 @@ export function parkRelief(z, c) {
 // ---------- the features ----------
 // Each one is built at (a, v) and returns how much of the lane it takes up. b collects shapes in the snow, rails, solid
 // things and dressing for the models.
-const SIZE = [ // take-off length, height, table length, half width
-  { L: 6, H: 1.2, T: 4, W: 3.2 }, { L: 7.5, H: 1.9, T: 7, W: 4 }, { L: 9, H: 2.8, T: 11, W: 4.8 }, { L: 11, H: 3.8, T: 15, W: 5.6 },
-]
 // Jumps as park crews build them: a transition of one even radius with the last bit cut straight, the lip standing a
-// little over a flat deck, a rounded knuckle, then a landing far longer than you need, steeper than the hill and dug in a little below it, and a
-// run-out that brings you back up to it. Small, medium, large, extra large: 23, 36, 50 and 60 feet from lip to knuckle.
-// The landing is as long as the furthest you can fly: popped at 80 km/h you come down two thirds of the way along it.
-// L take-off, H lip, T deck, W half width, over: lip above the deck, F length of the landing, O of the run-out, D how deep it is dug
+// little over a flat deck, a rounded knuckle, then a landing far longer and wider than you need, steeper than the hill and dug in
+// a little below it, and a run-out that brings you back up to it. Small, medium, large, extra large: 30, 46, 64 and 79 feet
+// from lip to knuckle. The landing is as long as the furthest you can fly.
+// L take-off, H lip, T from the lip to the knuckle, W half width, over: lip above the deck, LW half width of the landing, F its length,
+// O of the run-out, D how deep it is dug. And for the jumps that are not tables: lead, lift: how long and high a bank of snow the
+// take-off stands on; drop: how far below the deck the knuckle is (below 0: a step-up); gap: how deep the hole between them
 export const KICK = [
-  { L: 7, H: 2.1, T: 7, W: 3, over: 0.25, F: 42, O: 14, D: 1.6 }, { L: 9, H: 3.4, T: 11, W: 3.8, over: 0.45, F: 54, O: 18, D: 2.4 }, { L: 11, H: 4.5, T: 15, W: 4.6, over: 0.7, F: 64, O: 22, D: 3.1 }, { L: 13, H: 5.7, T: 18, W: 5.4, over: 0.9, F: 74, O: 26, D: 3.8 },
+  { L: 8, H: 2.4, T: 9, W: 3.4, over: 0.25, LW: 8, F: 54, O: 20, D: 2.2 }, { L: 10.5, H: 4, T: 14, W: 4.4, over: 0.45, LW: 10, F: 70, O: 26, D: 3 }, { L: 13, H: 5.4, T: 19.5, W: 5.2, over: 0.7, LW: 12, F: 84, O: 32, D: 4 }, { L: 16, H: 7, T: 24, W: 6, over: 0.9, LW: 13, F: 100, O: 38, D: 5 },
 ]
+export const STEP_DOWN = { lead: 42, lift: 5, L: 9.5, H: 3.2, T: 17, W: 5.5, over: 0.4, drop: 7, LW: 13, F: 90, O: 40, D: 5 }
+export const STEP_UP = { L: 12, H: 4.8, T: 15, W: 5.5, over: 0.4, drop: -2.2, gap: 4, LW: 13, F: 84, O: 30, D: 3.5 }
+export const GAP_JUMP = { L: 11, H: 4.4, T: 18, W: 5, over: 0.3, drop: 1, gap: 3, LW: 12, F: 78, O: 28, D: 3.5 }
+const CLIFF = 9.6, ROAD_HALF = 5.7
+function roadGapHeight(at, w, g, pitch, lift, road) { // road(at): how far the road is above the even ground there
+  const { lead, L, H, T, W, LW, F, O, D, mid } = g, u = at - lead, v = Math.abs(w), out = u - L
+  const bank = lift * smooth(0, lead, at) * smooth(W + 11, W + 3, v), up = mid - ROAD_HALF
+  if (out <= 0) return bank + takeoff(u, L, H) * across(W, w)
+  const near = Math.abs(out - mid) <= ROAD_HALF, level = road(at) + (near ? PLOUGHED * smooth(ROAD_HALF - 1.1, ROAD_HALF, Math.abs(out - mid)) : PLOUGHED)
+  if (out < up) { // the cliff: sheer under the lip, a steep bank to either side of it
+    const sheer = smooth(W + 5, W + 0.5, v), t = smooth(0, up, out)
+    return (bank + (level - bank) * t) * (1 - sheer) + level * sheer
+  }
+  if (near) return level
+  const k = T, dig = Math.min(D, pitch * 0.4 * O), from = road(lead + L + mid + ROAD_HALF) + PLOUGHED // the landing starts at the edge of the road
+  const t = out - mid - ROAD_HALF, side = smooth(LW + 7, LW - 1, v), beyond = from * (1 - smooth(0, 14, t))
+  const land = out < k + F ? from - (from + dig) * eased(t / (k + F - mid - ROAD_HALF)) : -dig * (1 - smooth(k + F, k + F + O, out))
+  return beyond + (land - beyond) * side
+}
+const longOf = (k) => (k.lead || 0) + k.L + k.T + k.F + k.O
 // even pitch with both ends rounded off, 0 to 1
 const eased = (t, r = 0.16) => { t = clamp(t, 0, 1); return t < r ? (t * t) / (2 * r * (1 - r)) : t > 1 - r ? 1 - ((1 - t) * (1 - t)) / (2 * r * (1 - r)) : (t - r / 2) / (1 - r) }
-export function kickHeight(u, w, { L, H, T, W, over, F, O, D }, pitch) {
-  if (u <= L) return takeoff(u, L, H) * across(W, w)
-  const deck = H - over, k = L + T, dig = Math.min(D, pitch * 0.4 * O), wide = W + 3.5
-  const side = u < k ? across(W + 1.4 * smooth(L, L + 4, u), w) : smooth(wide + 4, wide - 1, Math.abs(w))
-  return side * (u < k ? deck : u < k + F ? deck - (deck + dig) * eased((u - k) / F) : -dig * (1 - smooth(k + F, k + F + O, u)))
+export function kickHeight(at, w, { lead = 0, lift = 0, L, H, T, W, over, drop = 0, gap = 0, LW, F, O, D }, pitch) {
+  const u = at - lead, v = Math.abs(w), bank = lift ? lift * smooth(0, lead, at) * smooth(W + 10, W + 3, v) : 0
+  if (u <= L) return bank + takeoff(u, L, H) * across(W, w)
+  const deck = lift + H - over, low = deck - drop, k = L + T, dig = Math.min(D, pitch * 0.4 * O)
+  if (u >= k) return smooth(LW + 5, LW - 1, v) * (u < k + F ? low - (low + dig) * eased((u - k) / F) : -dig * (1 - smooth(k + F, k + F + O, u)))
+  // from the lip to the knuckle: a flat deck, one that falls off sheer under the lip, or a hole with a bank on its far side
+  const wide = W + 1.4 * smooth(L, L + 4, u) + (LW - W - 1.4) * smooth(k - 9, k, u)
+  const out = smooth(wide + 1.2 + 3.8 * smooth(k - 9, k, u), wide - 0.8, v)
+  const fall = drop > 0 ? 1 - smooth(L, L + 2.5, u) : 0, rise = gap ? smooth(k - 9, k - 1, u) : 1
+  return Math.max(out * (low * rise + (deck - low) * fall), bank * fall)
 }
 const across = (W, v) => smooth(W + 1.2, W - 0.8, Math.abs(v))
 const lerpAt = (pts, t) => {
@@ -72,7 +98,7 @@ const slide = (label, { L: real = 11, long = LONG, off = [[0, 0.6], [1, 0.6]], b
     b.rail({ label, look, hw, worth, L, at: (t) => [a0 + t * L, v + (bend ? bend(t) : 0), typeof off === 'function' ? off(t) : lerpAt(off, t)] })
   },
 })
-const jump = (id, len, W, f, more) => ({ id, len, build(b, a, v, s) { const lip = LIP[id]?.(s); b.shape(a, a + (typeof len === 'function' ? len(s) : len), (u, w) => f(u, w, s), v, lip ? { cut: lip } : {}); more?.(b, a, v, s) } })
+const mound = (id, len, f) => ({ id, len, build(b, a, v) { b.shape(a, a + len, f, v) } })
 const CUT = 1.6 // metres of straight lip
 const takeoff = (u, L, H) => { const c = L - CUT, k = H / (c * c + 2 * CUT * c); return u <= 0 || u > L ? 0 : u < c ? k * u * u : k * c * (2 * u - c) }
 
@@ -108,8 +134,49 @@ const hip = (id, way, o = {}) => ({
   },
 })
 
-const LIP = { jump: (s) => SIZE[s].L, gapJump: (s) => SIZE[s].L, stepUp: () => 8, stepDown: () => 7 }
-LIP['gap jump'] = LIP.gapJump; LIP['step-up'] = LIP.stepUp; LIP['step-down'] = LIP.stepDown
+// A jump of any kind: k(s) is its measurements, as in KICK. size: how its flag is coloured
+const kick = (id, k) => ({
+  id, len: (s) => longOf(k(s)),
+  build(b, a, v, s) {
+    const q = k(s), lip = a + (q.lead || 0) + q.L, pitch = b.pitch(lip + q.T, lip + q.T + q.F)
+    b.shape(a, a + longOf(q), (u, w) => kickHeight(u, w, q, pitch), v, { cut: lip - a, fine: lip - a + 2 })
+    b.prop({ t: 'kicker', a: lip, v, s, ...q })
+    landing(b, lip, v, q.W, q.T, q.T + q.F, q.LW - 2.5)
+  },
+})
+
+// A flight or two of stairs. flights: [steps, how far it comes down, how long it is]. Where it ends the snow is dug into a landing.
+// mid: one handrail down the middle, flat across the landing between the flights; otherwise one at each side.
+function stairSet(id, flights, { W, mid = false }) {
+  const up = 16, deck = 30, flat = 7, H = flights.reduce((t, f) => t + f[1], 0) - 0.4, line = [[0, H], [deck, H]]
+  for (const [i, [, h, l]] of flights.entries()) {
+    const [u, y] = line[line.length - 1]
+    line.push([u + l, y - h])
+    if (i < flights.length - 1) line.push([u + l + flat, y - h])
+  }
+  const [foot, last] = line[line.length - 1], F = 62, O = 26
+  return {
+    id, len: foot + F + O,
+    build(b, a, v) {
+      b.shape(a, a + foot + F + O, (u, w) => {
+        if (u >= foot) return (last - (last + 1.9) * eased((u - foot) / 30)) * (1 - smooth(foot + F, foot + F + O, u)) * smooth(W + 9, W + 3, Math.abs(w))
+        return (u < deck ? H * smooth(0, up, u) : lerpAt(line, u)) * across(W, w)
+      }, v)
+      b.prop({ t: 'building', a0: a + up - 4, a1: a + deck, v, W, h: H, look: 'concrete' })
+      line.forEach(([u, y], i) => { const f = line[i + 1]; if (i && f && f[1] < y) b.prop({ t: 'stairs', a: a + u, v, L: f[0] - u, H: y, H1: f[1], n: flights[(i - 1) >> 1][0], W: W - 0.5 }) })
+      // the handrail keeps its height over the nose of each step, and runs on flat past the top and the bottom
+      const from = deck - 5, to = foot + 5, path = [[from, H], ...line.slice(1), [to, last]].map(([u, y]) => [(u - from) / (to - from), y + 0.55])
+      const at = (x) => (t) => [a + from + t * (to - from), v + x, lerpAt(path, t)]
+      if (mid) {
+        b.shape(a + from - 5, a + from, (u, w) => 0.55 * Math.pow(u / 5, 1.3) * across(1.2, w), v)
+        b.rail({ label: 'kinked handrail', look: 'rail', hw: 0.45, worth: 95, L: to - from, at: at(0) })
+      } else for (const s of [-1, 1]) b.rail({ label: s < 0 ? 'handrail' : 'hubba', look: s < 0 ? 'rail' : 'hubba', hw: s < 0 ? 0.45 : 0.6, worth: 65, L: to - from, at: at(s * (W - 1.5)) })
+      b.land({ a: a + deck, v, W, aim: (u, w) => [clamp(u, foot - deck + 5, foot - deck + 42), clamp(w, -W - 1, W + 1)] })
+    },
+  }
+}
+// Below a wall: bare ground for k metres, then a landing bank LW to each side, F long, and O metres back up out of it.
+const landed = (u, w, { k, LW, F, O, dig }) => smooth(LW + 5, LW - 1, Math.abs(w)) * -dig * smooth(0, k + F * 0.4, u) * (1 - smooth(k + F, k + F + O, u))
 
 export const FEATURES = {
   // --- rails, boxes and things to slide ---
@@ -119,8 +186,8 @@ export const FEATURES = {
   tube: slide('tube', { L: 12, off: [[0, 0.7], [1, 0.7]], hw: 0.55, look: 'tube', worth: 10 }),
   down: slide('down rail', { L: 11, off: [[0, 1.5], [1, 0.5]], worth: 20 }),
   up: slide('up rail', { L: 9, off: [[0, 0.5], [1, 1.7]], worth: 30 }),
-  kink: slide('kink', { L: 15, off: [[0, 1.4], [0.3, 0.9], [0.5, 1.6], [0.78, 0.8], [1, 1.1]], worth: 45 }),
-  dfd: slide('down-flat-down', { L: 16, off: [[0, 1.9], [0.33, 1], [0.62, 1.7], [1, 0.5]], worth: 50 }),
+  kink: slide('kink', { L: 15, off: [[0, 1.6], [0.38, 0.7], [0.55, 2.3], [1, 0.6]], worth: 45 }),
+  dfd: slide('down-flat-down', { L: 16, off: [[0, 1.9], [0.33, 0.9], [0.52, 2.7], [1, 0.5]], worth: 50 }),
   updown: slide('up-flat-down box', { L: 14, off: [[0, 0.5], [0.3, 1.5], [0.68, 1.5], [1, 0.5]], hw: 0.8, look: 'box', worth: 30 }),
   aframe: slide('A-frame', { L: 11, off: [[0, 0.4], [0.5, 1.9], [1, 0.4]], hw: 0.7, look: 'box', worth: 35 }),
   rainbow: slide('rainbow', { L: 12, off: (t) => 0.45 + 1.5 * Math.sin(Math.PI * t), hw: 0.6, look: 'rainbow', worth: 45 }),
@@ -149,50 +216,78 @@ export const FEATURES = {
       for (const s of [-1, 1]) b.rail({ label: 'battleship rail', look: 'tube', hw: 0.45, worth: 80, L: 30, at: (t) => [a + 7 + t * 30, v + s * 1.95, lerpAt(s < 0 ? [[0, 1], [0.3, 1.8], [0.55, 1.1], [0.8, 1.7], [1, 0.8]] : [[0, 1], [0.45, 2.3], [1, 0.7]], t)] })
     },
   },
-  // up onto a deck, then a flight of stairs with a handrail down each side and a ledge up the middle to miss
-  stairs: {
-    id: 'stairs', len: 37,
+  // --- street: what is ridden in towns, its real shape made longer like everything here ---
+  // a sixteen stair: on to the plaza, down the stairs, or a handrail on one side and a hubba ledge on the other, or over the lot
+  stairs: stairSet('stairs', [[16, 5, 11]], { W: 4.4 }),
+  // two flights with a landing between, and a handrail with real kinks down the middle of them
+  doubleSet: stairSet('double set', [[12, 3.6, 8.5], [12, 3.6, 8.5]], { W: 4.4, mid: true }),
+  // a long handrail on its own that goes down, flat, down, flat, down
+  tripleKink: slide('triple kink', { L: 18, off: [[0, 3.2], [0.22, 1.4], [0.36, 3], [0.58, 1.2], [0.72, 2.8], [1, 0.6]], worth: 90, ramp: 12 }),
+  ledge: slide('ledge', { L: 14, off: [[0, 0.75], [1, 0.75]], hw: 0.7, look: 'hubba', worth: 35 }),
+  // off a loading dock: a bank of snow up to it, a sheer wall, the yard below
+  dockGap: {
+    id: 'loading dock', len: 142,
     build(b, a, v) {
-      const H = 2, deck = 13, foot = 27
-      b.shape(a, a + foot, (u, w) => H * (u < deck ? smooth(0, 7, u) : 1 - (u - deck) / (foot - deck)) * across(3.6, w), v)
-      b.prop({ t: 'stairs', a: a + deck, v, L: foot - deck, H, W: 2.9 })
-      for (const s of [-1, 1]) b.rail({ label: s < 0 ? 'handrail' : 'hubba', look: s < 0 ? 'rail' : 'hubba', hw: s < 0 ? 0.45 : 0.6, worth: 65, L: 21, at: (t) => [a + 9 + t * 21, v + s * 2.3, lerpAt([[0, H + 0.45], [0.19, H + 0.5], [0.86, 0.7], [1, 0.7]], t)] })
+      const H = 5, W = 6, up = 26, edge = 38
+      b.shape(a, a + 142, (u, w) => (u <= edge ? H * smooth(0, up, u) * across(W, w) : landed(u - edge, w, { k: 8, LW: 12, F: 66, O: 30, dig: 2.4 })), v, { cut: edge })
+      b.prop({ t: 'building', a0: a + up - 6, a1: a + edge, v, W, h: H, look: 'dock' })
+      b.prop({ t: 'lip', a: a + edge, v, W })
+      landing(b, a + edge, v, W, 9, 70, 10)
+      b.rail({ label: 'dock ledge', look: 'hubba', hw: 0.5, worth: 30, L: 10, at: (t) => [a + up + 1 + t * 10, v + W - 1.4, H + 0.45] })
+    },
+  },
+  // roof to roof: up the drift on to the first building, over the alley, along the second and off its far end
+  roofGap: {
+    id: 'roof gap', len: 218,
+    build(b, a, v) {
+      const H = 7, low = 5.6, W = 6.5, up = 40, lip = 58, far = 70, end = 92, LW = 13
+      const kickUp = (u) => 1.5 * Math.pow(clamp((u - lip + 9) / 9, 0, 1), 1.5)
+      b.shape(a, a + 218, (u, w) => {
+        if (u <= lip) return H * smooth(0, up, u) * across(W, w) + kickUp(u) * across(W - 1.5, w)
+        if (u < far) return 0 // the alley
+        if (u <= end) return low * across(W + 1.5, w)
+        return landed(u - end, w, { k: 8, LW, F: 84, O: 34, dig: 3 })
+      }, v, { cut: lip, cuts: [far, end] })
+      b.prop({ t: 'building', a0: a + up - 8, a1: a + lip, v, W, h: H, look: 'brick', windows: true })
+      b.prop({ t: 'building', a0: a + far, a1: a + end, v, W: W + 1.5, h: low, look: 'plaster', windows: true })
+      b.prop({ t: 'lip', a: a + lip, v, W: W - 1.5 })
+      b.prop({ t: 'lip', a: a + end, v, W })
+      b.land({ a: a + lip, v, W: W - 1.5, aim: (u, w) => [u > far - lip + 24 ? clamp(u, end - lip + 14, end - lip + 60) : clamp(u, far - lip + 3, far - lip + 13), clamp(w, -W, W)] })
+      landing(b, a + end, v, W + 1.5, 9, 90, LW - 2.5)
     },
   },
   // --- things to tap ---
   ball: tap('ball', 0.85, 1.7), barrel: tap('barrel', 0.45, 1.1), tyre: tap('tyre', 0.6, 1.2), mailbox: tap('mailbox', 0.3, 1.25),
   // --- jumps ---
-  jump: jump('jump', (s) => SIZE[s].L + SIZE[s].T + SIZE[s].H * 11, 0, (u, w, s) => {
-    const { L, H, T, W } = SIZE[s]
-    return (u <= L ? takeoff(u, L, H) : u <= L + T ? H : H * (1 - smooth(L + T, L + T + H * 11, u))) * across(u > L ? W + 1 : W, w)
-  }, (b, a, v, s) => { const { L, H, T, W } = SIZE[s]; b.prop({ t: 'lip', a: a + L, v, W }); landing(b, a + L, v, W, T, T + H * 10, W - 0.8) }),
-  kicker: {
-    id: 'kicker', len: (s) => KICK[s].L + KICK[s].T + KICK[s].F + KICK[s].O,
-    build(b, a, v, s) {
-      const k = KICK[s], pitch = b.pitch(a + k.L + k.T, a + k.L + k.T + k.F)
-      b.shape(a, a + this.len(s), (u, w) => kickHeight(u, w, k, pitch), v, { cut: k.L, fine: k.L + 2 })
-      b.prop({ t: 'kicker', a: a + k.L, v, s, ...k })
-      landing(b, a + k.L, v, k.W, k.T, k.T + k.F, k.W + 1.5)
+  kicker: kick('kicker', (s) => KICK[s]),
+  gapJump: kick('gap jump', () => GAP_JUMP),
+  stepUp: kick('step-up', () => STEP_UP),
+  stepDown: kick('step-down', () => STEP_DOWN),
+  roadGap: {
+    id: 'road gap', len: longOf(ROAD_GAP),
+    build(b, a, v) {
+      const g = ROAD_GAP, lip = a + g.lead + g.L, mid = lip + g.mid, y = b.ground(mid) - g.cut, fall = b.ground(lip) - y
+      const lift = clamp(CLIFF - g.H - fall, 1.2, 7), len = longOf(g)
+      b.shape(a, a + len, (u, w) => roadGapHeight(u, w, g, b.pitch(lip + g.T, lip + g.T + g.F), lift, (q) => y - b.ground(a + q)), v, { cut: lip - a, fine: lip - a + 16, w: 24, dig: 6 })
+      b.road({ a: mid, y })
+      b.prop({ t: 'cliff', a: lip, v, W: g.W + 1.4, y, top: CLIFF - 0.3 })
+      b.prop({ t: 'kicker', a: lip, v, ...g, over: CLIFF })
+      landing(b, lip, v, g.W, g.T, g.T + g.F, g.LW - 2.5)
     },
   },
-  gapJump: jump('gap jump', (s) => SIZE[s].L + SIZE[s].T + SIZE[s].H * 11, 0, (u, w, s) => {
-    const { L, H, T, W } = SIZE[s], k = L + T
-    return (u <= L ? takeoff(u, L, H) : H * 0.75 * smooth(k - 5, k - 1, u) * (1 - smooth(k, k + H * 10, u))) * across(W, w)
-  }, (b, a, v, s) => { const { L, H, T, W } = SIZE[s]; b.prop({ t: 'lip', a: a + L, v, W }); landing(b, a + L, v, W, T, T + H * 10, W - 0.8) }),
-  stepUp: jump('step-up', 54, 0, (u, w) => (u <= 8 ? takeoff(u, 8, 2.4) : 3 * smooth(11, 14, u) * (1 - smooth(18, 54, u))) * across(4.2, w), (b, a, v) => { b.prop({ t: 'lip', a: a + 8, v, W: 4.2 }); landing(b, a + 8, v, 4.2, 9, 44, 3) }),
-  stepDown: jump('step-down', 64, 0, (u, w) => (u <= 7 ? takeoff(u, 7, 1.6) : -2.2 * smooth(7, 13, u) * (1 - smooth(24, 64, u))) * across(5, w), (b, a, v) => { b.prop({ t: 'lip', a: a + 7, v, W: 5 }); landing(b, a + 7, v, 5, 7, 50, 3.8) }),
   hip: hip('hip', 0),
   hipRight: hip('hip to the right', 1),
   hipLeft: hip('hip to the left', -1),
   gapHip: hip('gap hip', 1, { gap: 8 }),
   doubleHip: hip('double hip', -1, { twice: true }), // one way, then back the other
-  spine: jump('spine', 26, 0, (u, w) => 2.4 * Math.pow(Math.max(0, 1 - Math.abs(w) / 4.5), 1.4) * smooth(0, 9, u) * smooth(26, 19, u)),
-  volcano: jump('volcano', 20, 0, (u, w) => 2.3 * smooth(8.5, 2.5, Math.hypot(u - 10, w))),
-  rollers: jump('rollers', 48, 0, (u, w) => 0.7 * (0.5 - 0.5 * Math.cos((2 * Math.PI * u) / 12)) * across(4.5, w)),
-  berm: jump('berm', 30, 0, (u, w) => 2 * smooth(-1, 3.5, w) * smooth(9, 5, w) * smooth(0, 9, u) * smooth(30, 21, u)),
+  spine: mound('spine', 26, (u, w) => 2.4 * Math.pow(Math.max(0, 1 - Math.abs(w) / 4.5), 1.4) * smooth(0, 9, u) * smooth(26, 19, u)),
+  volcano: mound('volcano', 20, (u, w) => 2.3 * smooth(8.5, 2.5, Math.hypot(u - 10, w))),
+  rollers: mound('rollers', 48, (u, w) => 0.7 * (0.5 - 0.5 * Math.cos((2 * Math.PI * u) / 12)) * across(4.5, w)),
+  berm: mound('berm', 30, (u, w) => 2 * smooth(-1, 3.5, w) * smooth(9, 5, w) * smooth(0, 9, u) * smooth(30, 21, u)),
   // --- transitions: a wall you ride up, with a coping to stall on ---
   quarter: transition('quarter pipe', { H: 2.6, T: 4.2, L: 26, round: true }),
   wall: transition('wall ride', { H: 3, T: 2.7, L: 26, round: false }),
+  brickWall: transition('brick wall ride', { H: 5.2, T: 3.6, L: 34, round: false, brick: true }), // the side of a building, with snow banked up against its foot
 }
 function tap(id, r, h) {
   return {
@@ -204,11 +299,11 @@ function tap(id, r, h) {
   }
 }
 // the face looks across the park toward its middle, so you carve out to it, up it, and back down
-function transition(id, { H, T, L, round }) {
+function transition(id, { H, T, L, round, brick = false }) {
   return {
     id, len: L,
     build(b, a, v) {
-      const face = (t) => (round ? (1 - Math.sqrt(1 - 0.92 * t * t)) / (1 - Math.sqrt(0.08)) : t * t * 0.45 + t * 0.55)
+      const face = (t) => (brick ? 0.3 * t * t * t + (t < 0.35 ? 0.9 * t * t : 0.11 + 0.9 * (t - 0.35)) : round ? (1 - Math.sqrt(1 - 0.92 * t * t)) / (1 - Math.sqrt(0.08)) : t * t * 0.45 + t * 0.55)
       const s = v < 0 ? -1 : 1 // which side of the park
       const f = (u, w) => {
         const q = w * s + T // from the foot of the face, outward
@@ -217,7 +312,7 @@ function transition(id, { H, T, L, round }) {
       }
       b.shape(a, a + L, f, v)
       if (round) b.rail({ label: 'coping', look: 'coping', hw: 0.4, worth: 40, L: L - 4, coping: s, at: (t) => [a + 2 + t * (L - 4), v + s * 0.1, H + 0.05] })
-      else b.walls.push({ a0: a, a1: a + L, v0: Math.min(v, v - s * T), v1: Math.max(v, v - s * T) }), b.prop({ t: 'wall', a, v, s, L, T, H })
+      else b.walls.push({ a0: a, a1: a + L, v0: Math.min(v, v - s * T), v1: Math.max(v, v - s * T) }), b.prop({ t: brick ? 'brick' : 'wall', a, v, s, L, T, H })
     },
   }
 }
@@ -271,26 +366,28 @@ export function pipeAt(x, z, c) {
 //   pipe      just that, with a few rails above it
 //   first     somewhere to learn: wide boxes, rollers and small jumps
 // The setups are ours in that manner, not surveys of the real ones, which are rebuilt all winter.
-const R = 'rails', K = 'kick', F = 'flow', C = 'centre', N = 'natural', H = 'hips'
+const D = 'road', R = 'rails', K = 'kick', F = 'flow', C = 'centre', N = 'natural', H = 'hips', U = 'urban'
 export const STYLES = {
-  freeway: [R, R, R, K, K, K, K, H, C, F, R, K, K, H, C],
-  triple: [K, K, K, H, R, F, K, K, K, H, C, R],
-  kickers: [R, K, K, K, K, K, H, C, R, H, F, R],
-  laax: [R, C, F, R, H, K, K, K, K, F, R, H, C],
+  freeway: [R, R, R, K, K, K, K, U, H, C, F, R, K, K, U, H, C],
+  triple: [K, K, K, U, H, R, F, K, K, K, H, C, R],
+  kickers: [R, K, K, K, K, K, U, H, C, R, H, F, R],
+  laax: [R, U, F, R, H, K, K, K, K, F, C, H, U],
   stash: [N, H, N, F, H, C, N, F, N, H, N],
-  olympic: [R, C, R, K, K, K, H, R, C, H, K, K],
+  olympic: [R, U, R, K, K, K, H, R, C, H, K, K],
   pipe: [R, R],
   first: [R, 'rollers', K, R, H, K, R, F, K, R, H],
-  all: [R, C, H, K, K, K, N, R, F, H, C, F, K, K, R, H, C, F, R, H],
+  all: [R, U, K, K, K, D, U, F, H, N, R, F, C, K, U, D, F, R, H, F, U, R, F, H],
 }
 const KNOWN = [[/stash/i, 'stash'], [/freeway/i, 'freeway'], [/park lane/i, 'triple'], [/absolut|penken|stubai|main park/i, 'kickers'], [/laax|curnius|plauns/i, 'laax'], [/slopestyle|freestyle|3 kings|carinthia|buttermilk/i, 'olympic'], [/powder park/i, 'all'], [/pipe$/i, 'pipe'], [/beginner|small|kids|mini|grom|easy|junior|progression|play/i, 'first']]
 export const styleOf = (def) => KNOWN.find(([re]) => re.test(def.name))?.[1] || (def.size === 1 ? 'first' : ['olympic', 'kickers', 'laax', 'triple', 'freeway'][Math.floor(hash2(def.name.length, def.name.charCodeAt(0), 77) * 5)])
 const DECKS = {
   easy: ['box', 'wide', 'rail', 'rainbow', 'tube', 'updown', 'poleJam', 'aframe', 'double'],
   hard: ['rail', 'tube', 'down', 'crail', 'box', 'rainbow', 'kink', 'poleJam', 'gapRail', 'updown', 'srail', 'double', 'wide', 'dfd', 'rainbowRail', 'aframe', 'donkey', 'coaster', 'up', 'table'],
-  centre: ['battleship', 'stairs', 'container'],
+  centre: ['battleship', 'container'],
+  urban: ['stairs', 'roofGap', 'doubleSet', 'dockGap'],
+  street: ['tripleKink', 'ledge', 'dfd', 'kink'],
   tap: ['barrel', 'ball', 'tyre', 'mailbox'],
-  flow: ['hip', 'spine', 'stepUp', 'volcano', 'gapJump', 'stepDown', 'rollers'],
+  flow: ['stepDown', 'stepUp', 'gapJump', 'hip', 'spine', 'volcano', 'rollers'],
   hips: ['hipRight', 'hip', 'hipLeft', 'doubleHip', 'gapHip'],
   natural: ['table', 'poleJam', 'rainbow', 'wide', 'aframe'], // no logs: nothing in a park should look like something that fell there
   mound: ['hip', 'spine', 'volcano', 'rollers'],
@@ -300,7 +397,7 @@ const PIPE_V = 27 // where the pipe lies in a wide park, with the jump lines bes
 // ---------- building one ----------
 const STEP = 2, PAD = 40, BIN = 8, FADE = 24
 // The surface a park would have there, and how far it gets from the hill it lies on.
-function groomed(H, { x0, z0, dx, dz, L, hw }, real) {
+function groomed(H, { x0, z0, dx, dz, L, hw, lo: low, hi: high }, real) {
   const nat = (a, v) => H(x0 + dx * a - dz * v, z0 + dz * a + dx * v)
   const raw = [], g = []
   for (let a = -PAD - 32; a <= L + PAD + 32; a += STEP) raw.push((nat(a, -hw * 0.6) + nat(a, 0) + nat(a, hw * 0.6)) / 3)
@@ -308,7 +405,7 @@ function groomed(H, { x0, z0, dx, dz, L, hw }, real) {
   const n = Math.floor((L + 2 * PAD) / STEP) + 1
   // never flatter than the features need, and no steeper than a park should be unless the whole hill is; it heads for where
   // the hill will be a little further on, so that the two never drift far apart
-  const lo = real ? 0.22 : 0.25, hi = !real ? 0.42 : clamp(((mean(0) - mean(n - 1)) / ((n - 1) * STEP)) * 1.15, 0.42, 0.62), look = real ? 40 : 30
+  const lo = low ?? (real ? 0.22 : 0.25), hi = high ?? (!real ? 0.42 : clamp(((mean(0) - mean(n - 1)) / ((n - 1) * STEP)) * 1.15, 0.42, 0.62)), look = real ? 40 : 30
   let y = mean(0), pitch = clamp((y - mean(6)) / (6 * STEP), lo, hi)
   for (let i = 0; i < n; i++) {
     g.push(y)
@@ -322,9 +419,9 @@ function groomed(H, { x0, z0, dx, dz, L, hw }, real) {
   for (let i = PAD / STEP; i < n - PAD / STEP; i++) { const d = g[i] - raw[i + 16]; up = Math.max(up, d); down = Math.min(down, d) }
   return { g: g.map((q) => q - (up + down) / 2), dev: (up - down) / 2 }
 }
-function makePark(def, c, dem) {
+export function makePark(def, c, dem) {
   const { size, L, hw } = def, s = size - 1
-  const p = { ...def, rails: [], solids: [], walls: [], props: [], lands: [], used: new Set(), shapes: [], g: [] }
+  const p = { ...def, rails: [], solids: [], walls: [], props: [], lands: [], roads: [], used: new Set(), shapes: [], g: [] }
   p.at = (a, v) => ({ x: p.x0 + p.dx * a - p.dz * v, z: p.z0 + p.dz * a + p.dx * v })
   p.local = (x, z) => ({ a: (x - p.x0) * p.dx + (z - p.z0) * p.dz, v: -(x - p.x0) * p.dz + (z - p.z0) * p.dx })
   // the groomed surface: the mountain's own fall line, smoothed, with the pitch held where jumps work
@@ -342,6 +439,8 @@ function makePark(def, c, dem) {
   }
   const b = {
     walls: p.walls,
+    ground: p.ground,
+    road: (o) => p.roads.push(o),
     pitch: (a0, a1) => (p.ground(a0) - p.ground(a1)) / (a1 - a0),
     // cut: where a lip breaks off; fine: how far it is drawn closely; cols: where to put the lines across it; dig: see parkDig
     shape: (a0, a1, f, v, o = {}) => {
@@ -413,7 +512,11 @@ function makePark(def, c, dem) {
     const build = {
       rails: () => row(lanes.map((v, i) => [v, wide && i === 4 ? 'tap' : jibs])),
       centre: () => (s === 0 ? build.rails() : row(wide ? [[-28, 'tap'], [-15, jibs], [0, 'centre'], [15, jibs], edge('wall')] : [[-16, jibs], [2, 'centre'], [17, 'tap']])),
-      flow: () => row(wide ? [[-(hw - 8), 'quarter'], [-12, 'flow'], [12, 'flow'], [hw - 8, flows++ % 2 ? 'wall' : 'quarter']] : [[-10, 'flow'], [hw - 8, flows++ % 2 ? 'wall' : 'quarter']]),
+      // a block of the town: the big thing in the middle, a handrail on one side and the wall of a building on the other
+      urban: () => (s === 0 ? build.rails() : row(wide ? [[-26, a > pipeTo ? 'street' : jibs], [-4, 'urban'], edge('brickWall')] : [[-5, 'urban'], edge('brickWall')])),
+      // a road right across the park, and the cliff over it
+      road: () => a > pipeTo && row([[0, 'roadGap']]),
+      flow: () => row(wide ? [[-(hw - 8), 'quarter'], [0, 'flow'], [hw - 8, flows++ % 2 ? 'wall' : 'quarter']] : [[-7, 'flow'], [hw - 8, flows++ % 2 ? 'wall' : 'quarter']]),
       natural: () => row(wide ? [[-28, 'natural'], [-12, 'mound'], [4, 'natural'], [18, 'natural'], edge(sides % 3 === 2 ? 'wall' : 'berm')] : [[-16, 'natural'], [0, 'mound'], [hw - 8, sides++ % 2 ? 'wall' : 'berm']]),
       // side by side they fall towards each other and make a bowl, and there is room to come down all round
       hips: () => {
@@ -440,11 +543,11 @@ function makePark(def, c, dem) {
             pipeTo = a + 12 + room.L + PIPE_OUT + 8
           }
         }
-        const lines = wide ? [[a > pipeTo ? -24 : -28, big], [a > pipeTo ? -1 : -6, Math.max(0, big - 1)], [21, Math.max(0, big - 2)]] : [[-9, big], [11, Math.max(0, big - 1)]]
+        const lines = wide ? (a > pipeTo ? [[-20, big], [20, Math.max(0, big - 1)]] : [[-27, big], [1, Math.max(0, big - 1)]]) : [[-11, big], [17, Math.max(0, big - 2)]] // wide landings need room between them
         const lip = a + KICK[big].L
         for (const [v, k] of lines) if (free(v, 8)) put1('kicker', lip - KICK[k].L, v, k)
         jumps++
-        a += sizeOf('kicker', big) + 14 + big * 3 // and a straight run at the next one
+        a += sizeOf('kicker', big) + 12 // and a straight run at the next one
         return true
       },
     }
@@ -541,8 +644,16 @@ function clash(o, x0, z0, dx, dz, L, hw) {
 // ---------- the training slope ----------
 // One even pitch for ever, with the same stretch of jumps down the middle and rails and boxes at the sides every
 // `every` metres. Each stretch is a park of its own, built when something first asks about it.
-export const SCHOOL = { every: 280, slope: 0.32, hw: 22 }
-const SCHOOL_LINE = [['jump', 60, 0, 1], ['jump', 160, 0, 2], ['box', 36, -11, 0], ['rail', 125, -11, 0], ['rainbow', 215, -11, 0], ['wide', 85, 11, 0], ['tube', 165, 11, 0], ['down', 240, 11, 0]]
+export const SCHOOL = { every: 1000, slope: 0.4, hw: 42 }
+// down the middle: a table, a step-down, a road gap, a step-up and the biggest table, one after another. To the left something to slide
+// every few seconds, to the right a street of it: stairs, a wall ride, a loading dock, a roof gap. Nothing stands where the road runs.
+const SIDE = 31
+const SCHOOL_LINE = [
+  ['kicker', 30, 0, 2], ['stepDown', 190, 0], ['roadGap', 394, 0], ['stepUp', 622, 0], ['kicker', 776, 0, 3],
+  ...['box', 'rail', 'rainbow', 'kink', 'down', 'box'].map((id, i) => [id, 30 + i * 66, -SIDE, 0]),
+  ...['rail', 'tripleKink', 'box', 'updown', 'wide', 'tube', 'ledge'].map((id, i) => [id, 486 + i * 68, -SIDE, 0]),
+  ['stairs', 40, SIDE, 2], ['brickWall', 178, SIDE, 2], ['doubleSet', 236, SIDE, 2], ['dfd', 396, SIDE, 2], ['roofGap', 500, SIDE, 2], ['dockGap', 734, SIDE, 2], ['rainbowRail', 890, SIDE, 2],
+]
 let stretches = new Map()
 export function schoolPark(k) {
   let p = stretches.get(k)
@@ -554,7 +665,7 @@ export function schoolPark(k) {
   return p
 }
 export function schoolBase(x, z, seed) {
-  const out = smooth(26, 95, Math.abs(x)) // banks either side, so you drift back to the middle
+  const out = smooth(SCHOOL.hw + 4, SCHOOL.hw + 73, Math.abs(x)) // banks either side, so you drift back to the middle
   return z * SCHOOL.slope + out * (13 + 9 * (fbm(x * 0.012, z * 0.012, seed, 3) - 0.5))
 }
 
@@ -591,6 +702,7 @@ function parkAt(x, z, c, room = FADE) {
     const v = -rx * p.dz + rz * p.dx
     if (Math.abs(v) < p.hw + room) return { p, a, v }
   }
+  for (const p of stripsNear(x, z, c, room)) { const q = p.local(x, z); return { p, a: q.a, v: q.v } }
   return null
 }
 export const nearPark = (x, z, c, room = 0) => !!parkAt(x, z, c, FADE + room)
@@ -608,7 +720,7 @@ export function parkHeight(h, x, z, c) {
     return w > 0 ? h + (surface(q) - h) * w : h
   }
   const near = []
-  for (const p of parksOf(c)) {
+  for (const p of [...parksOf(c), ...stripsNear(x, z, c, WIDEST + 30)]) {
     const rx = x - p.x0, rz = z - p.z0, a = rx * p.dx + rz * p.dz, v = -rx * p.dz + rz * p.dx
     if (a > -WIDEST - 30 && a < p.L + WIDEST + 30 && Math.abs(v) < p.hw + WIDEST + FADE) near.push({ p, a, v })
   }

@@ -16,6 +16,7 @@ export const GOALS = [
   G('combo', 'Grab a spinning trick', 1, 350, land((e) => e.grab && Math.abs(e.spin) + Math.abs(e.flip) + e.cork > 3)),
   G('air', 'Stay up for 2 seconds', 1, 300, land((e) => e.airTime >= 2)),
   G('drop', 'Drop 12 metres', 1, 300, land((e) => e.drop >= 12)),
+  G('road', 'Jump over a road', 1, 400, land((e) => e.road)),
   G('press', 'Hold a press for 2 seconds', 1, 250, (e) => (e.type === 'butter' && e.time >= 2 ? 1 : 0)),
   G('butter', 'Butter round a 360', 1, 250, (e) => (e.type === 'butter' && e.half >= 2 ? 1 : 0)),
   G('fast', 'Reach 100 km/h', 100, 250, null, (p) => Math.floor(Math.hypot(p.vx, p.vz) * 3.6)),
@@ -25,7 +26,7 @@ export const GOALS = [
   G('board', 'Slide one sideways', 1, 250, (e) => (e.type === 'grind' && /slide/i.test(e.name) ? 1 : 0)),
   G('park', 'Bonk, stall or wall ride', 1, 250, (e) => (e.type === 'bonk' || e.type === 'stall' || e.type === 'wall' ? 1 : 0)),
 ]
-const PARK = new Set(['rails', 'board', 'park'])
+const PARK = new Set(['rails', 'board', 'park', 'road'])
 
 export class Goals {
   constructor(rnd = Math.random) {

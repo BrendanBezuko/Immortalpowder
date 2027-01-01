@@ -19,6 +19,8 @@ import { parksOf, schoolPark, SCHOOL, parkDig, combAt } from './park.js'
 import { buildParkSnow } from './parksnow.js'
 import { rockBase } from './boulders.js'
 import { CUT_PARS, CUT_FIND, CUT_COLOR, CUT_NORMAL, CUT_LIGHT } from './cutshader.js'
+import { Roads } from './roadmesh.js'
+import { roadAt, stripsNear, ROAD_W } from './roads.js'
 import { buildParkMeshes, disposePark } from './parkmodels.js'
 import { rockShapeOf, rockTurnOf } from './shapes.js'
 import { caveBase } from './solids.js'
@@ -391,6 +393,7 @@ export class World {
       for (const n of ['grass1', 'grass2', 'bush']) this.sorts[n].castShadow = false
       this.treeCenter = null // put them in
     }).catch((e) => console.warn('tree models', e.message))
+    this.roads = new Roads(this.group)
     this.park = new THREE.Group()
     this.group.add(this.park)
     this.rockMat = rockMaterial()
@@ -454,6 +457,7 @@ export class World {
     this.still.rebuild(cfg)
     this.lifts.rebuild(cfg)
     this.parties.rebuild(cfg, 'LITE' in (this.mat.defines || {}))
+    this.roads.rebuild(cfg)
     this.buildPark(cfg)
   }
 
@@ -477,6 +481,21 @@ export class World {
       disposePark(g)
     }
     for (const p of parksOf(cfg)) this.park.add(this.standPark(p))
+    this.gapAt = null
+  }
+  // the road gaps near you, each a small park of its own, stood up one at a time as you come towards them
+  updateGaps(px, pz) {
+    if (this.gapAt && Math.hypot(px - this.gapAt.x, pz - this.gapAt.z) < 25) return
+    const near = new Set(stripsNear(px, pz, this.cfg, 420)), have = new Set()
+    for (const g of [...this.park.children]) if (g.userData.gap) {
+      if (near.has(g.userData.gap)) have.add(g.userData.gap)
+      else { this.park.remove(g); disposePark(g) }
+    }
+    const next = [...near].filter((p) => !have.has(p)).sort((a, b) => Math.hypot(a.x0 - px, a.z0 - pz) - Math.hypot(b.x0 - px, b.z0 - pz))[0]
+    if (!next) return void (this.gapAt = { x: px, z: pz })
+    const g = this.standPark(next)
+    g.userData.gap = next
+    this.park.add(g)
   }
   standPark(p) {
     const on = (x, z) => heightAt(x, z, this.cfg), g = buildParkMeshes(p, on)
@@ -509,7 +528,7 @@ export class World {
     const gravel = new THREE.Color(0x4a4a44), moss = new THREE.Color(0x2c3d14)
     const ice = new THREE.Color(0x9cc4ea), crustC = new THREE.Color(0xdcdfe3), slush = new THREE.Color(0xc4d0dc)
     const groundLow = new THREE.Color(0x5a5a42), groundHigh = new THREE.Color(0x6b6a68)
-    const c = new THREE.Color()
+    const tar = new THREE.Color(0x45484e), c = new THREE.Color()
     // every height once, one point past the edge all round: the slope at a point is read off its neighbours
     const step = CHUNK / segs, G = segs + 3, hs = new Float32Array(G * G)
     for (let j = 0; j < G; j++) for (let k = 0; k < G; k++) hs[j * G + k] = heightAt(cx * CHUNK + (k - 1) * step, cz * CHUNK + (j - 1) * step, cfg, far ? (far.size > 200 ? 2 : 1) : 0)
@@ -559,6 +578,7 @@ export class World {
           const r = riverAt(x, z, cfg)
           if (r && r.d < r.w + step * 0.35 && !(cfg.resort?.on(x, z) > 0.1)) { c.lerp(river, Math.min(0.85, r.w / (step * 0.5))); surf[(i / 3) * 4 + 3] = 0 }
         }
+        if (step > 1.5) { const q = roadAt(x, z, cfg, ROAD_W + step * 0.3); if (q && q.m > 0.5) { c.lerp(tar, 0.8); surf[(i / 3) * 4 + 3] = 0 } } // from far off it is a dark line across the hill
         const v = (0.95 + 0.05 * Math.sin(x * 0.7) * Math.cos(z * 0.9)) * stripe
         col.set([c.r * v, c.g * v, c.b * v], i)
         i += 3
@@ -607,6 +627,8 @@ export class World {
 
   update(px, pz, budget = 3) {
     if (this.cfg.school) this.updateSchool(pz)
+    else this.updateGaps(px, pz)
+    this.roads.update(px, pz)
     this.water.update(px, pz)
     this.still.update(px, pz)
     this.water.near.value.set((Math.floor(px / CHUNK) - this.radius) * CHUNK, (Math.floor(pz / CHUNK) - this.radius) * CHUNK, (Math.floor(px / CHUNK) + this.radius + 1) * CHUNK, (Math.floor(pz / CHUNK) + this.radius + 1) * CHUNK)

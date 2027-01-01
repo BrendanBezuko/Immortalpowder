@@ -443,3 +443,14 @@ From the air you land on any of them.
 front of you). V switches. This replaces the old mix, where flips turned the view and spins mostly did not. In both, the view stays on
 your line on the snow and on rails. The angle of the head is worked out in `view.js` (pure).
 **Decided by:** Owner; 'turn' as the default by Claude.
+
+### 2026-12-31 — Bigger jumps, a street section, roads and road gaps
+**Decision:** Every jump (table, step-down, step-up, gap, road gap) is one shape, `kickHeight` or `roadGapHeight`, described by its
+measurements, with a landing 16 to 30 m wide and 54 to 105 m long. Checked by riding them from 14 to 34 m/s with and without the riding
+help. Wide parks have two lines of jumps instead of three, so that the landings fit beside each other. Roads are in `roads.js` (pure) and
+`roadmesh.js`; the small import-free `roadgap.js` breaks the circle between parks and roads. Each road gap is a small terrain park, so
+grooming, riding help and keeping trees and rocks away come with it. A stream goes under a road in a pipe.
+**Roads on real mountains are made up:** there is no road data yet, so they follow the contours where the hill has room for a gap, clear
+of runs, lifts, buildings, parks and water.
+**Alternatives:** Real roads from OpenStreetMap: waits for the owner's approval of the download.
+**Decided by:** Owner; sizes, number (up to 8 on a real mountain) and places by Claude.

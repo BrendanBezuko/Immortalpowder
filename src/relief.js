@@ -9,6 +9,7 @@ import { hash2, fbm, jag, ridged, broadAt } from './terrain.js'
 import { alpineAt, massifMask } from './alpine.js'
 import { pillowTops } from './pillows.js'
 import { parksOf } from './park.js'
+import { stripsNear } from './roads.js'
 import { lowAt } from './water.js'
 
 const smooth = (a, b, x) => {
@@ -180,7 +181,7 @@ const RIBS = 58 // metres from rib to rib
 export function wildAt(x, z, c) {
   let w = smooth(22, 75, Math.hypot(x, z))
   if (w > 0 && c.resort?.by) w *= 1 - c.resort.by(x, z)
-  if (w > 0) for (const p of parksOf(c)) {
+  if (w > 0) for (const p of [...parksOf(c), ...stripsNear(x, z, c, 110)]) {
     const rx = x - p.x0, rz = z - p.z0, a = rx * p.dx + rz * p.dz, v = Math.abs(-rx * p.dz + rz * p.dx)
     if (a < -110 || a > p.L + 110 || v > p.hw + 100) continue
     w *= Math.max(smooth(p.hw + 26, p.hw + 90, v), smooth(-34, -100, a), smooth(p.L + 34, p.L + 100, a))

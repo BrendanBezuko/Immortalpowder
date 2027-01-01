@@ -1,6 +1,7 @@
 import { heightAt as snowAt, gradAt as snowGrad, treeHit, rockHit, trunkOf } from './terrain.js'
 import { surfaceAt as snowKind, surfaceParams } from './snow.js'
 import { roofAt, floorAt, floorGrad, chimneyHit, overHouse } from './roofs.js'
+import { clearedRoad } from './roads.js'
 import { railAt, railPoint, railAimed, landingOf, solidHit, onWall, inPark, pipeAt } from './park.js'
 import { grabName } from './tricks.js'
 import { hash2 } from './terrain.js'
@@ -386,6 +387,8 @@ function step(p, input, cfg, dt) {
     p.h += dh
 
     const { gx, gz } = P ? wallGrad(P) : gradAt(p.x, p.z, cfg)
+    p.fromX = p.x // where you last stood on the snow
+    p.fromZ = p.z
     const sf = surfaceAt(p.x, p.z, gx, gz, cfg, cfg.fresh || 0, p.y)
     const sprm = surfaceParams(sf, speed)
     p.surf = sf
@@ -715,6 +718,7 @@ function step(p, input, cfg, dt) {
         grab: p.airTime > 0 && p.grabTime / p.airTime > 0.4,
         grabName: bestGrab(p), surface: ls.kind,
         drop: Math.max(0, p.peak - ground),
+        road: !!cfg.park && p.airTime > 0.45 && p.fromX !== undefined && clearedRoad(p.fromX, p.fromZ, p.x, p.z, cfg), // right over a road
         out: !!p.pipeAir?.exit, // over the lip and on to the deck
         pipe: p.pipeAir && !p.pipeAir.exit ? Math.max(0, p.pipeAir.high) : 0, // metres out of the pipe
       }
@@ -1095,7 +1099,7 @@ export function aimLanding(p, cfg) {
   const G = cfg.gravity, t0 = airLeft(p, cfg), u0 = at.u + va * t0, w0 = at.w + vw * t0
   const [u1, w1] = at.land.aim(u0, w0)
   const far = (u1 - at.u) / (u0 - at.u)
-  if (far > 1.9) return // nowhere near fast enough
+  if (far > 2.3) return // nowhere near fast enough
   const end = at.p.at(at.land.a + u1, at.land.v + w1), y1 = heightAt(end.x, end.z, cfg)
   let k = Math.max(0.82, Math.min(1.25, Math.pow(far, 0.6))), best = null
   for (let i = 0; i < 14 && !best; i++, k *= 0.96) { // a higher arc until it clears the knuckle
@@ -1105,7 +1109,7 @@ export function aimLanding(p, cfg) {
     for (let s = 0.1; s < t - 0.12 && clear; s += 0.06) clear = p.y + vy * s - (G * s * s) / 2 > heightAt(p.x + vx * s, p.z + vz * s, cfg)
     if (clear) best = { vx, vy, vz }
   }
-  if (!best || best.vy > p.vy + 5) return
+  if (!best || best.vy > p.vy + 7.5) return
   p.vx += (best.vx - p.vx) * help
   p.vy += (best.vy - p.vy) * help
   p.vz += (best.vz - p.vz) * help

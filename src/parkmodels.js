@@ -178,8 +178,14 @@ export function buildParkMeshes(park, heightAt) {
     }
   }
 
+  // the stone along the top of a wall
+  const sweepEdge = (o, w, color) => {
+    const pts = []
+    for (let a = o.a0; a <= o.a1 + 0.01; a += (o.a1 - o.a0) / 8) { const q = park.at(a, o.v + w); pts.push({ ...q, y: park.ground(a) + o.h + 0.06, a, v: o.v + w, off: 0, s: a }) }
+    sweep(pts, slab(-0.18, 0.18, -0.25, 0), color)
+  }
   for (const o of park.props) {
-    at(o.a)
+    at(o.a ?? o.a0)
     if (o.t === 'lip') { // the blue dye line along a take-off
       for (let v = -o.W; v < o.W - 0.1; v += 0.8) {
         const A = park.at(o.a - 0.25, o.v + v), B = park.at(o.a - 0.25, o.v + v + 0.8)
@@ -196,15 +202,70 @@ export function buildParkMeshes(park, heightAt) {
       for (let v = -o.W - 1; v < o.W + 1; v += 1.8) line(o.a + o.T, o.v + v, o.a + o.T, o.v + v + 0.9, 0.3)
       // a flag either side in the colour of its size: green, blue, red, black
       for (const k of [-1, 1]) {
-        const P = park.at(o.a - 0.4, o.v + k * (o.W + 1.1)), y = heightAt(P.x, P.z), c = [0x23c16b, 0x2e86ff, 0xe5383b, 0x15171c][o.s], top = o.H + 2.6
+        const P = park.at(o.a - 0.4, o.v + k * (o.W + 1.1)), y = heightAt(P.x, P.z), c = [0x23c16b, 0x2e86ff, 0xe5383b, 0x15171c][o.s ?? 2], top = o.H + 2.6
         tube({ ...P, y: y - 0.4 }, { ...P, y: y + top }, 0.035, 0xe8c27a, false, 6)
         add(new THREE.BoxGeometry(0.03, 1.5, 0.55), c, place(P.x + park.dx * 0.3, y + top - 0.8, P.z + park.dz * 0.3, new THREE.Quaternion().setFromAxisAngle(Y, cross)))
       }
     } else if (o.t === 'stairs') {
-      const n = 11
-      for (let i = 0; i < n; i++) {
-        const a = o.a + ((i + 0.5) / n) * o.L, P = park.at(a, o.v), h = o.H * (1 - i / n)
-        add(new THREE.BoxGeometry(o.W * 2, h + 0.1, o.L / n), i % 2 ? 0x8d959f : 0xa3abb5, place(P.x, park.ground(a) + h / 2, P.z, new THREE.Quaternion().setFromAxisAngle(Y, cross)))
+      // concrete steps with a strip of snow left on each and a dark edge to its nose
+      const turn = new THREE.Quaternion().setFromAxisAngle(Y, cross), deep = o.L / o.n
+      for (let i = 0; i < o.n; i++) {
+        const a = o.a + (i + 0.5) * deep, P = park.at(a, o.v), y = park.ground(a - deep / 2) + o.H + ((o.H1 - o.H) * i) / o.n + 0.05
+        add(new THREE.BoxGeometry(o.W * 2, 1.2, deep), i % 2 ? 0x8f979f : 0xa1a8b0, place(P.x, y - 0.6, P.z, turn))
+        const N = park.at(a + deep / 2 - 0.05, o.v), B = park.at(a - deep * 0.2, o.v)
+        add(new THREE.BoxGeometry(o.W * 2, 0.02, 0.07), 0x5a616a, place(N.x, y + 0.005, N.z, turn))
+        add(new THREE.BoxGeometry(o.W * 1.96, 0.05, deep * 0.5), 0xf1f5fb, place(B.x, y + 0.01, B.z, turn))
+      }
+    } else if (o.t === 'cliff') {
+      // the rock the road was blasted through: broken, sheer, with snow on whatever sticks out
+      const nx = 14, ny = 9, r = (i, j, k) => { const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + o.a) * 43758.5453; return s - Math.floor(s) }
+      const P = (i, j) => { const q = park.at(o.a + (j === ny ? 0.03 : 0.25 + 1.5 * r(i, j, 1) * (1 - 0.5 * j / ny)), o.v + (i / nx * 2 - 1) * o.W + (r(i, j, 2) - 0.5) * 0.7); return new THREE.Vector3(q.x, o.y - 0.4 + (j + (j && j < ny ? r(i, j, 3) - 0.5 : 0)) / ny * (o.top + 0.4), q.z) }
+      const out = new THREE.Vector3(park.dx, 0, park.dz)
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (const T of [[P(i, j), P(i + 1, j), P(i + 1, j + 1)], [P(i, j), P(i + 1, j + 1), P(i, j + 1)]]) {
+        const n = new THREE.Vector3().subVectors(T[1], T[0]).cross(new THREE.Vector3().subVectors(T[2], T[0])).normalize()
+        if (n.dot(out) < 0) { T.reverse(); n.negate() }
+        const g = new THREE.BufferGeometry().setFromPoints(T)
+        g.computeVertexNormals()
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2))
+        add(g, n.y > 0.52 ? 0xeef3fa : [0x5c5d62, 0x6a6a6d, 0x525156, 0x736f6b][Math.floor(r(i, j, 4) * 4)], new THREE.Matrix4())
+      }
+    } else if (o.t === 'building') {
+      // its walls stand just outside the snow on its roof, and go down into the ground all round
+      const look = { brick: [0x8c4a3a, 0x743b2e], plaster: [0xb9ad97, 0x9d917c], concrete: [0x9aa1a9, 0x868d95], dock: [0x8b9098, 0x70757c] }[o.look]
+      const W = o.W + 1.1, n = Math.max(1, Math.round((o.a1 - o.a0) / 2.5)), course = o.look === 'brick' ? 0.3 : 1.2
+      const P = (a, w, h) => { const q = park.at(a, o.v + w); return new THREE.Vector3(q.x, park.ground(a) + h, q.z) }
+      const quad = (A, B, C, D, color) => { const g = new THREE.BufferGeometry().setFromPoints([A, B, C, A, C, D, A, C, B, A, D, C]); g.computeVertexNormals(); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(24), 2)); add(g, color, new THREE.Matrix4()) }
+      const wall = (p, tall, k) => { // p(t, h): a point of it, t 0..1 along
+        for (let h = -1.5, i = 0; h < tall - 0.01; h += course, i++) { const t = Math.min(tall, h + course); quad(p(0, h), p(1, h), p(1, t), p(0, t), look[(i + k) % 2]) }
+      }
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < n; i++) { const a = (t) => o.a0 + ((o.a1 - o.a0) * (i + t)) / n; wall((t, h) => P(a(t), s * W, h), o.h, 0) }
+        sweepEdge(o, s * W, look[1])
+        if (o.windows) for (let i = 1; i < n; i += 2) for (let h = 1.6; h < o.h - 1.6; h += 2.6) {
+          const a = o.a0 + ((o.a1 - o.a0) * (i + 0.5)) / n, lit = (i * 7 + Math.round(h * 3)) % 3 === 0
+          for (const [d, m, c] of [[0.03, 0.12, 0xe8e4da], [0.05, 0, lit ? 0xffd27a : 0x2c3a4a]]) quad(P(a - 0.7 - m, s * (W + d), h - m), P(a + 0.7 + m, s * (W + d), h - m), P(a + 0.7 + m, s * (W + d), h + 1.3 + m), P(a - 0.7 - m, s * (W + d), h + 1.3 + m), c)
+        }
+      }
+      for (const a of [o.a0, o.a1]) {
+        const d = a === o.a1 ? 0.12 : -0.12
+        wall((t, h) => P(a + d, (t * 2 - 1) * W, h), o.h - 0.12, 1)
+        if (a === o.a1 && o.look === 'dock') for (const x of [-3, 0, 3]) quad(P(a + 0.16, x - 1.2, 0.4), P(a + 0.16, x + 1.2, 0.4), P(a + 0.16, x + 1.2, 3.4), P(a + 0.16, x - 1.2, 3.4), 0x4a5560)
+        if (o.windows) for (let x = -W + 2; x < W - 1; x += 2.6) quad(P(a + d * 1.4, x - 0.6, 2.2), P(a + d * 1.4, x + 0.6, 2.2), P(a + d * 1.4, x + 0.6, 3.6), P(a + d * 1.4, x - 0.6, 3.6), 0x2c3a4a)
+      }
+    } else if (o.t === 'brick') {
+      // courses of brick laid up the face, a painted panel in the middle of it, and a stone coping along the top
+      const n = 16
+      for (let i = 0; i <= n; i++) {
+        const t = 0.16 + (i / n) * 0.84, v = o.v - o.s * o.T * (1 - t), m = 10
+        for (let j = 0; j < m; j++) {
+          const a0 = o.a + 1.6 + ((o.L - 3.2) * j) / m, a1 = o.a + 1.6 + ((o.L - 3.2) * (j + 1)) / m, art = j > 2 && j < 7 && i > 5 && i < 15
+          const X = (a, w) => { const q = park.at(a, w); return { ...q, y: heightAt(q.x, q.z) + 0.05 } }, w1 = v + (o.s * o.T * 0.84) / n
+          const A = X(a0, v), B = X(a1, v), C = X(a1, w1), D = X(a0, w1), V3 = (q) => new THREE.Vector3(q.x, q.y, q.z)
+          const g = new THREE.BufferGeometry().setFromPoints([A, B, C, A, C, D, A, C, B, A, D, C].map(V3))
+          g.computeVertexNormals()
+          g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(24), 2))
+          add(g, i === n ? 0xc9ccd0 : art ? PAINT[(j + ((i / 3) | 0)) % PAINT.length] : (i + j) % 2 ? 0x8c4a3a : 0x7a3f31, new THREE.Matrix4())
+        }
       }
     } else if (o.t === 'wall') { // boards laid up the face
       for (let i = 0; i < 9; i++) {

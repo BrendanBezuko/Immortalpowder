@@ -5,6 +5,7 @@ import { fbm, hash2, procBase } from './terrain.js'
 import { gnarl, streamEdge, streamAmp } from './gnarl.js'
 import { demHeight } from './dem.js'
 import { stillOf, stillAt, onStill } from './still.js'
+import { underRoad } from './roads.js'
 import { SHOULDER, EVERY, LONG, alpineAt } from './alpine.js'
 
 const smooth = (a, b, x) => {
@@ -279,7 +280,7 @@ export function cutBed(h, r, c, x, z) {
 // Is there open water to ride into at (x, z)? Runs and parks have a snow bridge over it, and ice carries you.
 export function openWater(x, z, c) {
   const r = riverAt(x, z, c)
-  return r && r.d < r.w && !(c.resort?.on(x, z) > 0.12) && iceAt(x, z, r, c) < 0.5 ? r : null
+  return r && r.d < r.w && !(c.resort?.on(x, z) > 0.12) && iceAt(x, z, r, c) < 0.5 && !underRoad(x, z, r.y, c) ? r : null
 }
 // Beside open water the snow is melted back off the stones: 0..1, how bare the ground is at (x, z).
 export function shoreAt(x, z, c) {

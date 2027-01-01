@@ -39,6 +39,8 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   const B = biasFor(c)
   const lake = lakeAt(x, z, c)
   if (lake?.real && lake.open) return fin({ depth: 0.6, hard: 0.97, crust: 0, wet: 0, pond: true, deep: lake.d < lake.R + SHORE - 1 })
+  const road = roadAt(x, z, c, ROAD_W)
+  if (road && road.m > 0.5) return fin({ depth: 0.62, hard: 0.66, crust: 0, wet: 0 }) // ploughed, and what is left on it packed hard
   if (inPark(x, z, c)) {
     return fin({ depth: 0.9, hard: 0.52, crust: 0, wet: 0, groomed: true })
   }
@@ -185,6 +187,7 @@ export function surfaceNoise(x, z, seed) {
 
 // kept here to avoid a cycle with features.js
 import { inPark } from './park.js'
+import { roadAt, ROAD_W } from './roads.js'
 import { SHORE, lakeAt, naturalAt, moundAdd, downOf, acrossOf, icefallIce } from './features.js'
 import { plastered } from './alpine.js'
 import { openWater, shoreAt } from './water.js'

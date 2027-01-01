@@ -6,6 +6,7 @@ import { hash2, fbm } from './terrain.js'
 import { alpineAt, inMassif, massifAdd } from './alpine.js'
 import { pillowTops } from './pillows.js'
 import { nearPark } from './park.js'
+import { nearRoad } from './roads.js'
 import { lieAt } from './relief.js'
 import { riverAt } from './water.js'
 import { lakeEdge } from './gnarl.js'
@@ -50,7 +51,7 @@ function makeNatural(ix, iz, c) {
   const cx = (ix + 0.5 + (hash2(ix, iz, c.seed + 702) - 0.5) * jit) * NCELL
   const cz = (iz + 0.5 + (hash2(ix, iz, c.seed + 703) - 0.5) * jit) * NCELL
   if (cx * cx + cz * cz < 45 * 45) return null // keep the start area clear
-  if (nearPark(cx, cz, c, NCELL / 2) || c.resort?.touches(cx, cz, 30)) return null // a park is shaped by its own features
+  if (nearPark(cx, cz, c, NCELL / 2) || nearRoad(cx, cz, c, 42) || c.resort?.touches(cx, cz, 30)) return null // a park is shaped by its own features
   if (riverAt(cx, cz, c) || onStill(cx, cz, c, 45)) return null
   let r = hash2(ix, iz, c.seed + 701), type = NATURAL_TYPES[0]
   const allowed = c.dem ? DEM_TYPES : NATURAL_TYPES
@@ -297,7 +298,7 @@ export function moundInCell(ix, iz, c) {
   const tight = smooth(0.56, 0.64, field) // in a field, or a stray out on the open slope
   if (hash2(ix, iz, c.seed + 740) > c.pillows * (0.05 + 1.25 * tight) * (1 - 0.9 * alpineAt(cx, cz, c))) return null
   if (cx * cx + cz * cz < 28 * 28) return null // the start stays smooth
-  if (nearPark(cx, cz, c) || c.resort?.on(cx, cz) > 0) return null // parks are groomed
+  if (nearPark(cx, cz, c) || nearRoad(cx, cz, c, 9) || c.resort?.on(cx, cz) > 0) return null // parks are groomed
   if (pillowCountry(cx, cz, c) > 0.15) return null // pillow country has its own
   {
     // shaped features keep their run-in, lip and landing clean; pillow fields and rock gardens just get more
