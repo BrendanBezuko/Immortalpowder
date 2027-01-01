@@ -174,7 +174,8 @@ export function trackShape(vx, vz, heading, edge = 0, drawn = heading) {
   const bx = Math.sin(heading), bz = -Math.cos(heading)
   const along = Math.abs(bx * dx + bz * dz), cross = Math.abs(bx * dz - bz * dx)
   const flat = 0.14 - 0.085 * Math.min(1, Math.abs(edge)) // half the waist, down to an edge-width line
-  const hw = flat * along + 0.76 * cross, t = Math.min(1, Math.max(0, (cross - 0.2) / 0.3)), u = t * t * (3 - 2 * t)
+  const t = Math.min(1, Math.max(0, (cross - 0.2) / 0.3)), u = t * t * (3 - 2 * t)
+  const hw = flat * along + 0.76 * cross * u // going forward it is never wider than the board, however it drifts a little
   let ax = Math.sin(drawn), az = -Math.cos(drawn), side = az * dx - ax * dz
   if (side < 0) { ax = -ax; az = -az; side = -side }
   if (!u || side < 0.2) return { rx: -dz, rz: dx, hw }

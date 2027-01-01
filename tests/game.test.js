@@ -5,7 +5,7 @@ import { propHit } from '../src/solids.js'
 import { SEATS, seatOf } from '../src/seat.js'
 import { SNOW_FX } from '../src/snow.js'
 import { roofAt, floorAt, overHouse } from '../src/roofs.js'
-import { cutDepth } from '../src/tracks.js'
+import { cutDepth, floorHalf, heapShare } from '../src/tracks.js'
 import { FlightLog } from '../src/flightlog.js'
 import { wakeAt, ringAt, armAt } from '../src/wake.js'
 import { ribbon, restOn } from '../src/watermesh.js'
@@ -658,6 +658,16 @@ describe('snow types and tracks', async () => {
     expect(slide.hw).toBeGreaterThan(flat.hw * 4)
     expect(Math.hypot(flat.rx, flat.rz)).toBeCloseTo(1)
     expect(flat.rx * 0 + flat.rz * -10).toBeCloseTo(0) // across the direction of travel
+  })
+  it('going forward the track is never wider than the board, in any snow', () => {
+    for (const drift of [0, 0.05, 0.1, 0.2]) for (const edge of [0, 0.5, 1]) expect(trackShape(0, -10, drift, edge).hw).toBeLessThanOrEqual(0.146) // half of 29 cm
+    for (const kind of Object.keys(SNOW_FX)) {
+      const d = cutDepth(SNOW_FX[kind], 0), floor = floorHalf(0.14, d)
+      expect(floor).toBeGreaterThan(0.04)
+      expect(floor).toBeLessThan(0.14)
+    }
+    expect(heapShare(0)).toBeLessThan(0.2) // and riding straight heaps next to nothing beside it
+    expect(heapShare(1)).toBe(1)
   })
   it('leaves no track when standing still', () => {
     expect(trackShape(0.1, 0.1, 0, 0)).toBe(null)

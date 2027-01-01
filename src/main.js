@@ -44,7 +44,7 @@ import { swellAt } from './waves.js'
 import { lakeAt, SHORE } from './features.js'
 import { readPad, rumble } from './gamepad.js'
 import { setupMap } from './map.js'
-import { Tracks, SnowCut, heapOf, cutDepth } from './tracks.js'
+import { Tracks, SnowCut, heapOf, heapShare, cutDepth } from './tracks.js'
 import { Post } from './post.js'
 import { Clouds } from './clouds.js'
 import { gradeFor } from './grade.js'
@@ -1573,8 +1573,7 @@ function frame(now) {
   rig.rotation.z = (-p.bal * 0.12 + boardEdge) * stance
   rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map' && !p.swim // (in the water you have let it go)
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
-  rig.rotation.y = -boardRel - stopAmt * STOP_YAW + (p.grounded ? -p.steerVis * 0.25 * (1 - Math.abs(stopAmt)) : 0)
-    + (p.grounded ? Math.abs(p.press) * 0.38 * stance : 0) // a press opens the board a little, so you see it bend and not just its end
+  rig.rotation.y = -boardRel - stopAmt * STOP_YAW + (p.grounded ? -p.steerVis * 0.25 * (1 - Math.abs(stopAmt)) : 0)  // (a press by itself never turns the board: it stays pointed the way you ride)
   if (walkAmt > 0.001) {
     // on foot the board is carried upright under the right arm, swinging a little with each step
     const w = walkAmt, sw = Math.sin(p.walkT * 2.6) * 0.04
@@ -1748,7 +1747,7 @@ function cutSnow(p, onSnow, bare, pressed) {
   hollow.getWorldQuaternion(tmpQ)
   tmpV.set(0, 0, -1).applyQuaternion(tmpQ).setY(0).normalize()
   if (lookBack > 0.02) tmpV.set(Math.sin(p.h + p.butter), 0, -Math.cos(p.h + p.butter)) // the drawn board turns away with your head; the one in the snow stays under you
-  const fx = snowFx(p.surf?.kind), board = onSnow && !p.swim && !p.skim && !tumble && !p.onRock && !roofAt(p.x, p.z, p.y, cfg) ? { x: seen.x, z: seen.z, lead: lookBack > 0.02 ? 1 : stance, press: lookBack > 0.02 ? p.press : pressed, scale: seen.k, tuck, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx) * bare, heap: bare * heapOf(fx) * (0.4 + 0.6 * Math.min(1, Math.hypot(p.vx, p.vz) / 8)), ragged: fx.ragged } : null
+  const fx = snowFx(p.surf?.kind), board = onSnow && !p.swim && !p.skim && !tumble && !p.onRock && !roofAt(p.x, p.z, p.y, cfg) ? { x: seen.x, z: seen.z, lead: lookBack > 0.02 ? 1 : stance, press: lookBack > 0.02 ? p.press : pressed, scale: seen.k, tuck, dx: tmpV.x, dz: tmpV.z, deep: tracks.depth || cutDepth(fx) * bare, heap: bare * heapOf(fx) * heapShare(Math.max(Math.abs(p.edge), Math.abs(p.stop))), ragged: fx.ragged } : null
   camera.getWorldDirection(tmpV)
   cut.draw([tracks, ...crew.riders.map((r) => r.tracks)], camera.position.x + tmpV.x * 7, camera.position.z + tmpV.z * 7, board)
   world.cutNear()

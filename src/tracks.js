@@ -19,7 +19,14 @@ const STEP = 0.35 // metres from one row to the next
 // Metres deep, and metres heaped beside it, for a snow's track style (SNOW_FX in snow.js). Soft snow goes far deeper than firm.
 export const cutDepth = (fx, bite = 0) => 0.27 * Math.pow(Math.min(1, fx.depth * (0.78 + 0.45 * bite)), 1.6)
 export const heapOf = (fx) => 0.12 * Math.pow(fx.berm, 1.3)
-const wallOf = (depth) => 0.025 + depth * 0.5, brimOf = (berm) => 0.06 + berm * 2.2 // how wide the wall and the heap are
+// How wide the wall and the heap are. The wall is inside the width of what made it, so a trench is never wider than the board.
+const WALL = [0.018, 0.2], BRIM = [0.03, 1]
+const wallOf = (depth) => WALL[0] + depth * WALL[1], brimOf = (berm) => BRIM[0] + berm * BRIM[1]
+const glsl = (v) => v.toFixed(3), wallGl = (d) => `${glsl(WALL[0])} + ${d} * ${glsl(WALL[1])}`, brimGl = (b) => `${glsl(BRIM[0])} + ${b} * ${glsl(BRIM[1])}`
+// half the floor of a trench as wide as what made it (half-width hw), and how much snow it heaps up beside it: riding straight
+// presses the snow down and throws next to none aside; on edge or across the hill (bite) it does
+export const floorHalf = (hw, depth) => Math.max(0.02, hw - wallOf(depth))
+export const heapShare = (bite) => 0.15 + 0.85 * Math.min(1, bite * 1.4)
 
 const zero = { value: new THREE.Vector4(0, 0, 1, 0) }
 export class Tracks {
@@ -58,7 +65,7 @@ export class Tracks {
             vec2 rel = abs(vAt.xz - uCutAt.xy) / uCutAt.z;
             float inside = uCutAt.w * (1.0 - smoothstep(0.8, 0.98, max(rel.x, rel.y))) * (1.0 - vFlat.z);
             float side = vAcross.x < 0.0 ? vStyle.y : vStyle.z, jag = (tNoise(vec2(vAcross.y * 6.0, sign(vAcross.x) * 3.0)) - 0.5) * vStyle.w * 0.12;
-            float a = abs(vAcross.x) + jag, w = vFlat.x, wall = 0.025 + vStyle.x * 0.5, brim = 0.06 + side * 2.2;
+            float a = abs(vAcross.x) + jag, w = vFlat.x, wall = ${wallGl('vStyle.x')}, brim = ${brimGl('side')};
             tFloor = 1.0 - smoothstep(w, w + wall, a);
             tWall = smoothstep(w - 0.01, w + wall * 0.5, a) * (1.0 - smoothstep(w + wall * 0.5, w + wall + 0.01, a));
             tHeap = smoothstep(w + wall, w + wall + brim * 0.4, a) * (1.0 - smoothstep(w + wall + brim * 0.5, w + wall + brim, a));
@@ -104,7 +111,8 @@ export class Tracks {
   // more: { side: -1..1 the way the snow is thrown (+ to the right), feet: true on foot, top: the ground's height,
   // soft: 1 on snow .. 0 on bare rock, which takes no mark }
   add(x, z, rx, rz, hw, cfg, fx = { depth: 0.5, berm: 0.5, ragged: 0.3, floor: [0.8, 0.85, 0.93] }, bite = 0, { side = 0, feet = false, top = heightAt, roof = false, soft = 1 } = {}) {
-    const depth = cutDepth(fx, bite) * (feet ? 1.15 : 1) * soft, heap = soft * heapOf(fx) * (feet ? 0.4 : 1) * Math.min(1.25, 0.75 + hw), bl = heap * (1 - 0.8 * side), br = heap * (1 + 0.8 * side)
+    const depth = cutDepth(fx, bite) * (feet ? 1.15 : 1) * soft, heap = soft * heapOf(fx) * (feet ? 0.4 : heapShare(bite)) * Math.min(1.25, 0.75 + hw), bl = heap * (1 - 0.8 * side), br = heap * (1 + 0.8 * side)
+    if (!feet) hw = floorHalf(hw, depth)
     const w = hw + wallOf(depth) + brimOf(Math.max(bl, br)) + 0.03 // the strip carries the walls and the heaps too
     this.depth = depth
     const prev = this.prev, step = prev ? Math.hypot(x - prev.x, z - prev.z) : 0
@@ -173,7 +181,7 @@ export class SnowCut {
       varying vec3 vCol;
       void main(){
         float x = vAcross.x, along = vAcross.y, end = smoothstep(0.0, 1.0, vAcross.z) * (1.0 - vFlat.z);
-        float deep = vStyle.x, side = x < 0.0 ? vStyle.y : vStyle.z, w = vFlat.x, wall = 0.025 + deep * 0.5, brim = 0.06 + side * 2.2;
+        float deep = vStyle.x, side = x < 0.0 ? vStyle.y : vStyle.z, w = vFlat.x, wall = ${wallGl('deep')}, brim = ${brimGl('side')};
         // where the snow breaks off in plates and clods the edge wanders; loose snow runs smooth
         float n1 = tNoise(vec2(along * 5.0, sign(x) * 7.0)) - 0.5, n2 = tNoise(vec2(along * 17.0, x * 13.0)) - 0.5;
         float a = abs(x) + (n1 * 0.16 + n2 * 0.09) * vStyle.w * (0.35 + 6.0 * deep) * 0.6;
@@ -216,9 +224,9 @@ export class SnowCut {
         // and the snow falls back in over the tip that is under it
         load *= 1.0 - 0.85 * uEnds.w * smoothstep(0.8 - 0.08 * nose, 0.94 - 0.08 * nose, s + (tNoise(vQ * 16.0 + uBoard.xy * 3.0) - 0.5) * 0.12);
         float on = min(load, 1.0);
-        float d = length(max(abs(vQ) - vec2(0.0, 0.64), 0.0)) - 0.145, wall = 0.02 + uPress.x * 0.4;
+        float d = length(max(abs(vQ) - vec2(0.0, 0.64), 0.0)) - 0.145, wall = ${wallGl('uPress.x')};
         d += (tNoise(vQ * 14.0 + uBoard.xy * 3.0) - 0.5) * (0.02 + 0.08 * uPress.z);
-        float t = clamp(d / wall, 0.0, 1.0), brim = 0.05 + uPress.y * 2.0, b = (d - wall * 0.8) / brim;
+        float t = clamp(d / wall, 0.0, 1.0), brim = ${brimGl('uPress.y')}, b = (d - wall * 0.8) / brim;
         gl_FragColor = vec4(min(uPress.x * load, 0.34) * (1.0 - t * t * (3.0 - 2.0 * t)), on * uPress.y * smoothstep(0.0, 0.3, b) * (1.0 - smoothstep(0.3, 1.0, b)) * (0.7 + 0.6 * tNoise(vQ * 11.0 + uBoard.xy * 5.0)), 0.0, on * (1.0 - smoothstep(-0.02, 0.02, d)));
       }`, this.own))
     this.board.frustumCulled = false
