@@ -91,3 +91,4 @@ Park sizes (real pipes and jumps, for scale only): https://en.wikipedia.org/wiki
 
 ## High resolution models made here
 Spruce, cliff faces, boulders, sled and helicopter are modelled by the scripts in `scripts/blender` (Blender, no downloaded meshes or textures). `node scripts/photos/make.mjs` also turns the owner's own photos into models; the photos stay in `refs/`, which is never committed. Note the source and licence here of any photo that somebody else took before a model made from it is published.
+The sled and the helicopter in `public/models/machines` come from `scripts/blender/machines.py`; their engine sounds are synthesised in `src/audio.js`.

@@ -347,6 +347,6 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 186. As a rider, going forward the track I leave is at most as wide as my board. (Owner: "make them at make the width of the board for realism".)
 187. As a rider, W or S presses the nose or tail and the board stays pointed the way I ride. (Owner: "when pressing w or s for a press it slightly angles the board for some reason get rid of that".)
 188. As a rider, the built-in resorts have their real roads, and a road gap only over the ones with enough vertical. (Owner: "download the real roads from OpenStreetMap"; "not every road needs to just with enough vertical".)
-189. As a player I can drive a snow sled up and around the mountain.
-190. As a player I can fly a helicopter, and ride from wherever it drops me.
+189. As a player I press 1 and a snow sled comes to me, to drive up and around the mountain, off jumps too. F gets me off.
+190. As a player I press 2 for a helicopter I fly myself (3 flies me to the top), and F drops me out of it on my board, on the ground or in the air.
 191. As a player with a very strong graphics card I can choose graphics levels with masses of high resolution trees and rock faces, while everyone else keeps the levels that run well for them.
