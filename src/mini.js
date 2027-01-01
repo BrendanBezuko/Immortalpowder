@@ -5,6 +5,7 @@ import { parksOf, parkOutline, parkTop } from './park.js'
 import { roadsNear } from './roads.js'
 import { tileBlob } from './tiles.js'
 import { runColor } from './resort.js'
+import { textTooltip } from './tooltip.js'
 
 // OpenTopoMap tiles, read through the on-device cache.
 export const OTM = 'https://tile.opentopomap.org/{z}/{x}/{y}.png'
@@ -183,14 +184,14 @@ export class MiniMap {
       const line = (e, o) => L.polyline((e.area ? [...e.pts, e.pts[0]] : e.pts).map((q) => this.ll(q.x, q.z)), { opacity: 0.85, bubblingMouseEvents: false, ...o })
       const drawn = L.canvas({ padding: 0.2, tolerance: 4 })
       for (const e of cfg.resort.lifts) line(e, { renderer: drawn, color: '#c22', weight: 1.5, dashArray: '2 4', interactive: false }).addTo(map)
-      for (const e of cfg.resort.runs) line(e, { renderer: drawn, color: runColor(e.d), weight: 2.5 }).bindTooltip(e.name || 'Unnamed run', { sticky: true })
+      for (const e of cfg.resort.runs) line(e, { renderer: drawn, color: runColor(e.d), weight: 2.5 }).bindTooltip(textTooltip(e.name || 'Unnamed run'), { sticky: true })
         .on('click', () => { this.setTarget(e.pts[0]); this.info.textContent = `${e.name || 'Unnamed run'}, ${Math.round(e.len)} m` }).addTo(map)
     }
     // every terrain park, by name: click one to start from its top
     this.parks = parksOf(cfg)
     for (const p of this.parks)
       L.polygon(parkOutline(p).map((q) => this.ll(q.x, q.z)), { color: '#ff7a3d', weight: 2, fillOpacity: 0.22, bubblingMouseEvents: false })
-        .bindTooltip(p.name, { sticky: true }).on('click', () => this.aimPark(p)).addTo(map)
+        .bindTooltip(textTooltip(p.name), { sticky: true }).on('click', () => this.aimPark(p)).addTo(map)
     // the roads, and where to jump them
     for (const r of cfg.school ? [] : roadsNear(0, -1500, cfg, cfg.dem ? 1e5 : 3800)) L.polyline(r.pts.map((q) => this.ll(q.x, q.z)), { color: '#4b5058', weight: 2.5, opacity: 0.9, interactive: false }).addTo(map)
     for (const r of cfg.school ? [] : roadsNear(0, -1500, cfg, cfg.dem ? 1e5 : 3800)) for (const p of r.strips) {
