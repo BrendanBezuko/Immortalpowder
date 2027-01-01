@@ -52,6 +52,7 @@ describe('saved map tiles', () => {
       tiles.setTileCache(true)
       vi.stubGlobal('fetch', vi.fn(async () => new Response('new')))
       await tiles.tileBlob('b')
+      await tiles.savedTiles() // saving goes on behind it
       expect([...data.keys()]).toEqual(['b'])
     })
   }
@@ -67,6 +68,12 @@ describe('saved map tiles', () => {
     release.resolve()
     await Promise.all([result, cleared])
     expect(await tiles.savedTiles()).toBe(0)
+  })
+
+  it('hands a tile over without waiting for any to be saved', async () => {
+    cache.put = () => new Promise(() => {}) // a disk that never finishes
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('tile')))
+    for (const u of ['a', 'b', 'c']) expect(await (await tiles.tileBlob(u)).text()).toBe('tile')
   })
 
   it('keeps saving pending downloads when an unrelated setting leaves saving enabled', async () => {

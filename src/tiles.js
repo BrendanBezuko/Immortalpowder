@@ -38,21 +38,20 @@ export function tileBlob(url) {
 async function getTile(url) {
   const gen = generation
   const allowed = () => store.on && gen === generation
-  const c = store.on ? await ordered(() => (allowed() ? open() : null)) : null
+  const c = store.on ? await open() : null
   const hit = c && allowed() && (await c.match(url).catch(() => null))
   if (hit) return hit.blob()
   const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'strict-origin-when-cross-origin' })
   if (!res.ok) throw new Error(`tile failed to load (${res.status})`)
   if (c && allowed()) {
-    try {
-      await ordered(async () => {
-        if (!allowed()) return
-        await c.put(url, res.clone())
-        if (!allowed()) return
-        if (!puts) navigator.storage?.persist?.().catch(() => {}) // ask the browser not to clear them when space runs low
-        if (++puts % 40 === 0) trim(c)
-      })
-    } catch { /* storage full or blocked: play on without saving */ }
+    const copy = res.clone()
+    ordered(async () => { // saved while you already look at it: no tile waits for the others to be written
+      if (!allowed()) return
+      await c.put(url, copy)
+      if (!allowed()) return
+      if (!puts) navigator.storage?.persist?.().catch(() => {}) // ask the browser not to clear them when space runs low
+      if (++puts % 40 === 0) trim(c)
+    }).catch(() => {}) // storage full or blocked: play on without saving
   }
   return res.blob()
 }
