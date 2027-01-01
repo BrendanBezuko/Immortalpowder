@@ -462,3 +462,17 @@ changes sides only where the ridge turns along the wind. Since a height map cann
 summits above the trees, 36 to 95 m higher than the map says, and beside the way down a generated one. None where a run, a lift, a
 park or your start is, so the tops of some resorts keep their real shape.
 **Decided by:** Owner; sizes and places by Claude.
+
+### 2027-01-01 — Grok's pull requests: security fixes as they are, the terrain with changes
+**Decision:** #16 to #22 (plain-text map names, Docker ignore list, model file paths, map cache clearing, picture size limits, a content
+policy for the built site, a deploy job with fewer rights) are merged unchanged. #8 (`elevation.js`, pure: glaciers, creeks and pole jams at
+the tree line, glades below) is merged with changes. The ice stays on the gentler ground, since it covered cliffs and summits and smoothed
+the alpine. Its two 2 m jumps became up to two 46 foot tables with the landing they have in a park, only where the hill is even and steep
+enough (0.32 to 0.95) to carry you to it, with an orange pole at each side of the lip.
+**A new outside service needs adding to the content policy in `vite.config.js`,** or the built site blocks it while the dev server does not.
+**Decided by:** Owner ("merge or modify it if it enhances this"); what to change by Claude.
+
+### 2027-01-01 — Tracks as wide as the board
+**Decision:** The walls of a trench are inside the width of the board, not added to it, and riding straight heaps next to no snow beside it.
+Across the hill (a brake, a butter) the swath is still as wide as what slides over it.
+**Decided by:** Owner.

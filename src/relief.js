@@ -117,6 +117,11 @@ export function ridgeAt(x, z, c) {
   }
   return { k: -l1, ex, ez, d, wind: Math.abs(blows), peak, r }
 }
+// Existing crests and summits keep their sharp shape on a glacier too: the ice fills the slopes below them.
+export function crestKeep(x, z, c) {
+  const cr = crestAt(x, z, c, 1)
+  return cr ? cr.on : 0
+}
 // What stands on a crest at (x, z). on: 0..1 how much of a crest it is. crag: 0..1 broken rock, on the stretches the wind
 // keeps bare and on summits; the rest of it carries snow.
 function crestAt(x, z, c, high) {
@@ -231,7 +236,7 @@ export function capAt(x, z, c, l = null, high = null) {
 }
 
 // Metres to add to the mountain. y: how high it is there without this. coarse: seen from far off, so only the big shapes.
-export function carve(x, z, y, c, coarse = false) {
+export function carve(x, z, y, c, coarse = false, preserved = null) {
   if (c.school || !((c.features ?? 0) > 0)) return 0
   const wild = wildAt(x, z, c) * (1 - massifMask(x, z, c))
   if (wild <= 0) return 0
@@ -259,8 +264,9 @@ export function carve(x, z, y, c, coarse = false) {
     }
   }
   if (coarse !== 2) h += crestAdd(x, z, c, high, coarse)
-  if (!coarse) h += corniceAdd(x, z, c)
-  h += hornAdd(x, z, c, coarse)
+  const cornice = !coarse ? corniceAdd(x, z, c) : 0, horn = hornAdd(x, z, c, coarse)
+  h += cornice + horn
+  if (preserved) preserved.value = (cornice + horn) * wild * Math.min(1, k)
   if (!coarse) {
     // gnarled ground: roots, deadfall and rocks under the snow, worst in the thick forest
     const low = lowAt(x, z, y, l.g, c), rough = (0.3 + 0.7 * low.dense + 0.25 * steep) * (1 - 0.8 * low.meadow) * (0.4 + 1.2 * smooth(0.35, 0.65, fbm(x * 0.018, z * 0.018, c.seed + 81, 2)))

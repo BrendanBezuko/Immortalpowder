@@ -2,8 +2,9 @@
 // A park is a groomed strip with its own frame: a = metres down it, v = metres across (positive to the rider's right).
 // Generated mountains have one below the first face. On a real mountain each named park is laid on the best strip of
 // real slope near the resort: the resort and the park's name are real, the exact line and the features are ours.
-import { hash2, fbm, procBase } from './terrain.js'
+import { hash2, fbm, procBase, heightAt } from './terrain.js'
 import { demHeight, lonLatToTile } from './dem.js'
+import { bandFeatureAt, poleRail } from './elevation.js'
 import { stripsNear } from './roads.js'
 import { ROAD_GAP, ROAD_HALF, roadTop } from './roadgap.js'
 
@@ -689,7 +690,7 @@ export function parksOf(c) {
 
 // ---------- asking about a point ----------
 // Runs f(park, a, v) for the park whose strip (grown by `room` metres) holds the point.
-function parkAt(x, z, c, room = FADE) {
+function parkAt(x, z, c, room = FADE, gapRoom = room) {
   if (c.school) {
     if (Math.abs(x) >= SCHOOL.hw + room) return null
     const k = Math.floor(-z / SCHOOL.every)
@@ -702,10 +703,12 @@ function parkAt(x, z, c, room = FADE) {
     const v = -rx * p.dz + rz * p.dx
     if (Math.abs(v) < p.hw + room) return { p, a, v }
   }
-  for (const p of stripsNear(x, z, c, room)) { const q = p.local(x, z); return { p, a: q.a, v: q.v } }
+  for (const p of stripsNear(x, z, c, gapRoom)) { const q = p.local(x, z); return { p, a: q.a, v: q.v } }
   return null
 }
 export const nearPark = (x, z, c, room = 0) => !!parkAt(x, z, c, FADE + room)
+// Road gaps are narrow; natural features beside them fade out before reaching their edge.
+export const nearFeaturePark = (x, z, c, room, gapRoom) => !!parkAt(x, z, c, FADE + room, gapRoom)
 const weight = ({ p, a, v }) => p.endless ? smooth(p.hw + FADE, p.hw + 3, Math.abs(v)) : smooth(p.hw + FADE, p.hw + 3, Math.abs(v)) * smooth(-30, -4, a) * smooth(p.L + 30, p.L + 4, a)
 export function inPark(x, z, c) {
   const q = parkAt(x, z, c)
@@ -801,7 +804,7 @@ export function railAimed(o, vx, vz, vy, c, reach = vy == null ? 3.8 : 2.6) {
 // The rail whose top the point is over: { rail, s (metres along it), lat, y, tx, tz, slope }.
 export function railAt(x, z, c) {
   const q = parkAt(x, z, c, 0)
-  if (!q) return null
+  if (!q) return naturalPoleAt(x, z, c)
   let best = null, score = 1
   for (const r of q.p.near[q.p.binOf(q.a)].rails) {
     const { pts } = r
@@ -840,3 +843,16 @@ export function onWall(x, z, c) {
 // Where to drop in to ride a park from its top.
 export const parkTop = (p) => p.at(-10, p.mid)
 export const parkOutline = (p) => [p.at(0, -p.hw), p.at(0, p.hw), p.at(p.L, p.hw), p.at(p.L, -p.hw)]
+
+// Natural pole jams beside the creeks at the tree line of a real mountain.
+function naturalPoleAt(x, z, c) {
+  if (!c.dem || c.school) return null
+  const f = bandFeatureAt(x, z, c)
+  if (!f?.pole) return null
+  const p = f.pole, dx = x - p.x, dz = z - p.z
+  const a = dx * p.fx + dz * p.fz, lat = -dx * p.fz + dz * p.fx
+  if (a < 0 || a > p.length || Math.abs(lat) > 0.95) return null
+  const r = poleRail(f, c, (u, v) => heightAt(u, v, c))
+  const A = r.pts[0], B = r.pts[r.pts.length - 1], t = a / p.length
+  return { rail: r, s: r.len * t, lat, y: A.y + (B.y - A.y) * t, tx: p.fx, tz: p.fz, slope: (B.y - A.y) / r.len }
+}

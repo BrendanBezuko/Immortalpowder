@@ -82,6 +82,40 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   depth += fresh * 0.25
   hard -= fresh * 0.45
   crust *= 1 - fresh * 0.8
+  if (c.dem && !c.school && !(c.resort?.on(x, z) > 0.1)) {
+    const band = elevationSurface(x, z, c)
+    if (band) {
+      const sm = band.smooth
+      // glacier snow is deep, even and soft
+      const chosen = !!(c.conditions && c.conditions !== 'auto')
+      depth += (Math.max(depth, 0.88) - depth) * sm
+      hard += ((chosen ? B.hard : 0.2) - hard) * sm * 0.8
+      crust *= 1 - 0.9 * sm
+      if (band.basin > 0) {
+        depth += (Math.max(depth, 0.9) - depth) * band.basin * 0.7
+      }
+      let ice = band.ice
+      // fresh snow covers some of the glacier, but leaves the crevasses open
+      if (fresh > 0) ice = Math.max(band.crevasse, ice * (1 - 0.75 * Math.min(1, fresh)))
+      if (ice > 0) {
+        depth += (0.65 - depth) * ice
+        hard += (0.94 - hard) * ice
+        crust *= 1 - ice
+      }
+      if (band.creek > 0) {
+        depth += (0.65 - depth) * band.creek * 0.6
+        hard += (0.88 - hard) * band.creek * 0.85
+        crust *= 1 - band.creek
+      }
+      if (band.moraine > 0) {
+        depth += (0.1 - depth) * smoothBand(band.moraine)
+        hard += (0.65 - hard) * band.moraine
+      }
+      const shore = shoreAt(x, z, c), edge = corniceAt(x, z, c), crag = cragAt(x, z, c) * (edge?.d > 0 ? 1 - edge.on : 1)
+      if (edge) { depth += edge.on * (1 - crag) * (0.3 + Math.max(0, steep - 1.6) * 0.6); hard -= edge.on * 0.2 } // wind-packed snow, right out to its lip and down its face
+      return fin({ depth: clamp(depth) * (1 - 0.85 * shore) * (1 - 0.94 * clamp((crag - 0.1) / 0.4) * (1 - sm)), hard: clamp(hard), crust: clamp(crust), wet: ice > 0.5 ? 0 : B.wet, band })
+    }
+  }
   const shore = shoreAt(x, z, c), edge = corniceAt(x, z, c), crag = cragAt(x, z, c) * (edge?.d > 0 ? 1 - edge.on : 1) // melted back off the stones at the water's edge, blown off the rock of a crest
   if (edge) { depth += edge.on * (1 - crag) * (0.3 + Math.max(0, steep - 1.6) * 0.6); hard -= edge.on * 0.2 } // wind-packed snow, right out to its lip and down its face
   return fin({ depth: clamp(depth) * (1 - 0.85 * shore) * (1 - 0.94 * clamp((crag - 0.1) / 0.4)), hard: clamp(hard), crust: clamp(crust), wet: B.wet })
@@ -194,3 +228,5 @@ import { SHORE, lakeAt, naturalAt, moundAdd, downOf, acrossOf, icefallIce } from
 import { plastered } from './alpine.js'
 import { openWater, shoreAt } from './water.js'
 import { cragAt, corniceAt } from './relief.js'
+import { elevationSurface } from './elevation.js'
+const smoothBand = (m) => { const t = clamp((m - 0.15) / 0.6); return t * t * (3 - 2 * t) }
