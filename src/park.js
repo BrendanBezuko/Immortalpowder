@@ -4,8 +4,8 @@
 // real slope near the resort: the resort and the park's name are real, the exact line and the features are ours.
 import { hash2, fbm, procBase } from './terrain.js'
 import { demHeight, lonLatToTile } from './dem.js'
-import { stripsNear, PLOUGHED } from './roads.js'
-import { ROAD_GAP } from './roadgap.js'
+import { stripsNear } from './roads.js'
+import { ROAD_GAP, ROAD_HALF, roadTop } from './roadgap.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -48,18 +48,18 @@ export const KICK = [
 export const STEP_DOWN = { lead: 42, lift: 5, L: 9.5, H: 3.2, T: 17, W: 5.5, over: 0.4, drop: 7, LW: 13, F: 90, O: 40, D: 5 }
 export const STEP_UP = { L: 12, H: 4.8, T: 15, W: 5.5, over: 0.4, drop: -2.2, gap: 4, LW: 13, F: 84, O: 30, D: 3.5 }
 export const GAP_JUMP = { L: 11, H: 4.4, T: 18, W: 5, over: 0.3, drop: 1, gap: 3, LW: 12, F: 78, O: 28, D: 3.5 }
-const CLIFF = 9.6, ROAD_HALF = 5.7
+const CLIFF = 9.6
 function roadGapHeight(at, w, g, pitch, lift, road) { // road(at): how far the road is above the even ground there
   const { lead, L, H, T, W, LW, F, O, D, mid } = g, u = at - lead, v = Math.abs(w), out = u - L
   const bank = lift * smooth(0, lead, at) * smooth(W + 11, W + 3, v), up = mid - ROAD_HALF
   if (out <= 0) return bank + takeoff(u, L, H) * across(W, w)
-  const near = Math.abs(out - mid) <= ROAD_HALF, level = road(at) + (near ? PLOUGHED * smooth(ROAD_HALF - 1.1, ROAD_HALF, Math.abs(out - mid)) : PLOUGHED)
+  const near = Math.abs(out - mid) <= ROAD_HALF, level = road(at) + roadTop(out - mid)
   if (out < up) { // the cliff: sheer under the lip, a steep bank to either side of it
     const sheer = smooth(W + 5, W + 0.5, v), t = smooth(0, up, out)
     return (bank + (level - bank) * t) * (1 - sheer) + level * sheer
   }
   if (near) return level
-  const k = T, dig = Math.min(D, pitch * 0.4 * O), from = road(lead + L + mid + ROAD_HALF) + PLOUGHED // the landing starts at the edge of the road
+  const k = T, dig = Math.min(D, pitch * 0.4 * O), from = road(lead + L + mid + ROAD_HALF) + roadTop(ROAD_HALF) // the landing starts at the edge of the road
   const t = out - mid - ROAD_HALF, side = smooth(LW + 7, LW - 1, v), beyond = from * (1 - smooth(0, 14, t))
   const land = out < k + F ? from - (from + dig) * eased(t / (k + F - mid - ROAD_HALF)) : -dig * (1 - smooth(k + F, k + F + O, out))
   return beyond + (land - beyond) * side

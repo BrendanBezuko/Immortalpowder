@@ -454,3 +454,11 @@ grooming, riding help and keeping trees and rocks away come with it. A stream go
 of runs, lifts, buildings, parks and water.
 **Alternatives:** Real roads from OpenStreetMap: waits for the owner's approval of the download.
 **Decided by:** Owner; sizes, number (up to 8 on a real mountain) and places by Claude.
+
+### 2026-12-31 — A cornice on every ridge line, and steep apexes
+**Decision:** Cornices no longer depend on height, wind or rock: `corniceAdd` puts one of about 4 to 9 m on the lee side of every crest. It
+changes sides only where the ridge turns along the wind. Since a height map cannot overhang, `world.js` leans the drawn lip out up to
+2.6 m; what you ride on does not overhang. Peaks (`horns.js`, pure) are steep pyramids with 3 to 5 ridges. They stand on a real mountain's own
+summits above the trees, 36 to 95 m higher than the map says, and beside the way down a generated one. None where a run, a lift, a
+park or your start is, so the tops of some resorts keep their real shape.
+**Decided by:** Owner; sizes and places by Claude.

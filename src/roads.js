@@ -9,11 +9,11 @@ import { demHeight } from './dem.js'
 import { onStill } from './still.js'
 import { riverAt, BED } from './water.js'
 import { parksOf, makePark, schoolPark, SCHOOL } from './park.js'
-import { ROAD_GAP } from './roadgap.js'
+import { ROAD_GAP, ROAD_W, ROAD_HALF, roadTop } from './roadgap.js'
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-export const ROAD_W = 4.6 // half the width of the tarmac
-const STEP = 10, FIRST = 97, NEXT = 3700, EVERY = 950, FAR = 1300 // metres: between points; down the mountain to the first, the second, and from one to the next after that; how far they run to each side
+export { ROAD_W }
+const STEP = 10, FIRST = 78, NEXT = 3700, EVERY = 950, FAR = 1300 // metres: between points; down the mountain to the first, the second, and from one to the next after that; how far they run to each side
 const STRIP = { hw: 21, before: 4, name: 'Road gap' }
 export const GAP_LEN = ROAD_GAP.lead + ROAD_GAP.L + ROAD_GAP.T + ROAD_GAP.F + ROAD_GAP.O
 const ROAD_AT = STRIP.before + ROAD_GAP.lead + ROAD_GAP.L + ROAD_GAP.mid // metres down the strip to the middle of the road
@@ -164,7 +164,7 @@ function layOut(c) {
   }
   K.lines = lines
   for (const r of lines) for (let i = 1; i < r.pts.length; i++) {
-    const a = r.pts[i - 1], b = r.pts[i], R = 48
+    const a = r.pts[i - 1], b = r.pts[i], R = 60
     for (let u = Math.floor((Math.min(a.x, b.x) - R) / CELL); u <= Math.floor((Math.max(a.x, b.x) + R) / CELL); u++) for (let v = Math.floor((Math.min(a.z, b.z) - R) / CELL); v <= Math.floor((Math.max(a.z, b.z) + R) / CELL); v++) {
       const k = slot(u, v)
       if (!K.cells.has(k)) K.cells.set(k, [])
@@ -191,14 +191,14 @@ export function stripsNear(x, z, c, room = 0) {
   return s > from - room && s < from + STRIP.before + GAP_LEN + room ? generated(k, c).strips.filter(near) : NONE
 }
 // The road nearest to a point within `room` metres of its middle: { road, d: metres off its middle, y: how high it lies, m: 0..1 how much
-// of a road it is (they run out at their ends), tx, tz: the way it goes }.
-export function roadAt(x, z, c, room = 34) {
+// of a road it is (they run out at their ends), tx, tz: the way it goes, u: the same as d, but below 0 on its uphill side }.
+export function roadAt(x, z, c, room = 56) {
   if (!has(c)) return null
   let best = null
   const take = (r, i) => {
     const a = r.pts[i - 1], b = r.pts[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz, t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / l2))
     const px = x - a.x - dx * t, pz = z - a.z - dz * t, d = Math.sqrt(px * px + pz * pz)
-    if (d < room && (!best || d < best.d)) { const l = Math.sqrt(l2); best = { road: r, d, y: a.y + (b.y - a.y) * t, m: a.m + (b.m - a.m) * t, tx: dx / l, tz: dz / l } }
+    if (d < room && (!best || d < best.d)) { const l = Math.sqrt(l2); best = { road: r, d, u: -(dx * pz - dz * px) / l, y: a.y + (b.y - a.y) * t, m: a.m + (b.m - a.m) * t, tx: dx / l, tz: dz / l } }
   }
   if (c.dem) {
     const list = layOut(c).cells.get(slot(Math.floor(x / CELL), Math.floor(z / CELL)))
@@ -222,12 +222,11 @@ export const nearRoad = (x, z, c, room) => { const r = roadAt(x, z, c, ROAD_W + 
 export function roadHeight(h, x, z, c) {
   const r = roadAt(x, z, c)
   if (!r || r.m <= 0) return h
-  const flat = ROAD_W + 1.1, out = flat + 2 + Math.min(26, 1.1 * Math.abs(r.y - h)), w = smooth(out, flat, r.d) * r.m
-  return h + (r.y + PLOUGHED * smooth(ROAD_W, ROAD_W + 1, r.d) - h) * w
+  const off = Math.abs(r.y - h), out = ROAD_HALF + 2 + (r.u < 0 ? Math.min(48, 2.2 * off) : Math.min(26, 1.1 * off)), w = smooth(out, ROAD_HALF, r.d) * r.m // easier above it, where you come down on to it
+  return h + (r.y + roadTop(r.u) - h) * w
 }
 // is a stream at (x, z), standing at height y, under the bank of a road?
 export const underRoad = (x, z, y, c) => roadHeight(y - BED, x, z, c) > y
-export const PLOUGHED = 0.55
 // over a road from one side to the other: was it jumped?
 export function clearedRoad(x0, z0, x1, z1, c) {
   for (const r of roadsNear((x0 + x1) / 2, (z0 + z1) / 2, c, 60)) for (let i = 1; i < r.pts.length; i++) {

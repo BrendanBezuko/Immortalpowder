@@ -15,6 +15,8 @@ import { Parties } from './partymodel.js'
 import { riverAt, lowAt } from './water.js'
 import { FORM_H, KIT_H, YOUNG, YOUNG_H } from './trees.js'
 import { surfaceAt } from './snow.js'
+import { corniceAt } from './relief.js'
+import { LEE } from './horns.js'
 import { parksOf, schoolPark, SCHOOL, parkDig, combAt } from './park.js'
 import { buildParkSnow } from './parksnow.js'
 import { rockBase } from './boulders.js'
@@ -544,7 +546,8 @@ export class World {
         pos.set([x, (rim ? y - rimDrop : y) - drop - (far ? 0 : parkDig(x, z, cfg, step * 1.45) * (step > 1.5 ? 1.9 : 1)), z], i)
                 nor.set([-gx * il, il, -gz * il], i)
         const sf = surfaceAt(x, z, gx, gz, cfg, 0, y)
-        const steep = sf.groomed ? 0 : bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg)) // the wall of a pipe is cut snow, not rock
+        const edge = far || sf.groomed ? null : corniceAt(x, z, cfg)
+        const steep = sf.groomed ? 0 : (1 - 0.97 * (edge?.on ?? 0)) * bareRock(gx, gz) * (1 - 0.85 * plastered(x, z, cfg)) // the wall of a pipe is cut snow, not rock
         c.copy(snow)
         surf.set([(1 - sf.hard) * sf.depth, sf.crust, sf.wet > 0.5 ? 1 : 0, sf.groomed ? 0.5 + 0.499 * combAt(x, z, cfg) : sf.water ? 0 : -Math.max(steep, Math.min(1, Math.max(0, (0.34 - sf.depth) / 0.26)) * 0.9)], (i / 3) * 4)
         const stripe = 1
@@ -565,6 +568,12 @@ export class World {
           c.lerp(pines, Math.min(0.74, cfg.treeDensity * 2.2) * Math.min(1, room * 1.6) * (1 + 0.25 * low.dense) * (1 - 0.8 * low.meadow) * (0.8 + 0.2 * Math.sin(x * 0.013) * Math.cos(z * 0.017)))
         }
         if (!sf.water) c.lerp(rock, steep)
+        if (edge) { // the lip of a cornice leans out over its own face, which no height map can do, and the face is blue with shade
+          const out = Math.min(2.6, 0.5 * edge.H) * edge.on * Math.min(1, Math.max(0, (edge.d + 6) / 5.5)) * Math.min(1, Math.max(0, (LEE - edge.d) / (LEE - 0.4)))
+          pos[i] += edge.ex * out
+          pos[i + 2] += edge.ez * out
+          if (edge.d > 0) c.lerp(ice, 0.22 * edge.on)
+        }
         if (!far) {
           // by the water: wet stones in its bed and along its edge, and moss on the banks that stand over it
           const r = riverAt(x, z, cfg)

@@ -7,6 +7,7 @@ import { demHeight, treeLine } from './dem.js'
 import { pillowTops } from './pillows.js'
 import { nearPark } from './park.js'
 import { nearRoad } from './roads.js'
+import { hornsNear } from './horns.js'
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -49,6 +50,7 @@ function makeMassif(ix, iz, c) {
   if (Math.hypot(cx, cz) < REACH + 50) return null // room to start
   if (high <= 0.6 && high > 0.2) return null // below the alpine only pillow ridges
   if ((!first && (nearPark(cx, cz, c, REACH) || nearRoad(cx, cz, c, REACH))) || c.resort?.touches(cx, cz, 62)) return null // it eases off towards a run beside it
+  if (!first && hornsNear(cx, cz, c, 40).some((h) => Math.hypot(h.x - cx, h.z - cz) < h.R + 40)) return null // a peak stands there
   const pick = hash2(ix, iz, c.seed + 820)
   const kind = high <= 0.6 ? 'ridge' : pick < 0.42 ? 'rock' : pick < 0.78 ? 'spines' : 'ridge'
   let fx = 0, fz = -1, pitch = Infinity

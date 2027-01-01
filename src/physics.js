@@ -715,7 +715,7 @@ function step(p, input, cfg, dt) {
       const clean = errSpin < (p.human && p.guided ? 1.05 : 0.8) && errFlip < 0.9 && errCork < 0.9 && impact < 30
       const ev = {
         type: 'land', airTime: p.airTime, spin: p.spin, flip: p.flip, cork: p.cork, rodeo: p.rodeo, back: p.corkWay < 0, clean, impact,
-        grab: p.airTime > 0 && p.grabTime / p.airTime > 0.4,
+        grab: p.airTime > 0 && (p.grabTime / p.airTime > 0.4 || p.grabTime > 0.6), // held for a good part of it, or long enough by any count off a big jump
         grabName: bestGrab(p), surface: ls.kind,
         drop: Math.max(0, p.peak - ground),
         road: !!cfg.park && p.airTime > 0.45 && p.fromX !== undefined && clearedRoad(p.fromX, p.fromZ, p.x, p.z, cfg), // right over a road

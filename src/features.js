@@ -7,6 +7,7 @@ import { alpineAt, inMassif, massifAdd } from './alpine.js'
 import { pillowTops } from './pillows.js'
 import { nearPark } from './park.js'
 import { nearRoad } from './roads.js'
+import { hornsNear } from './horns.js'
 import { lieAt } from './relief.js'
 import { riverAt } from './water.js'
 import { lakeEdge } from './gnarl.js'
@@ -51,7 +52,7 @@ function makeNatural(ix, iz, c) {
   const cx = (ix + 0.5 + (hash2(ix, iz, c.seed + 702) - 0.5) * jit) * NCELL
   const cz = (iz + 0.5 + (hash2(ix, iz, c.seed + 703) - 0.5) * jit) * NCELL
   if (cx * cx + cz * cz < 45 * 45) return null // keep the start area clear
-  if (nearPark(cx, cz, c, NCELL / 2) || nearRoad(cx, cz, c, 42) || c.resort?.touches(cx, cz, 30)) return null // a park is shaped by its own features
+  if (nearPark(cx, cz, c, NCELL / 2) || nearRoad(cx, cz, c, 42) || hornsNear(cx, cz, c, 30).length || c.resort?.touches(cx, cz, 30)) return null // a park is shaped by its own features
   if (riverAt(cx, cz, c) || onStill(cx, cz, c, 45)) return null
   let r = hash2(ix, iz, c.seed + 701), type = NATURAL_TYPES[0]
   const allowed = c.dem ? DEM_TYPES : NATURAL_TYPES

@@ -82,7 +82,8 @@ export function surfaceAt(x, z, gx, gz, c, fresh = 0, y = 0) {
   depth += fresh * 0.25
   hard -= fresh * 0.45
   crust *= 1 - fresh * 0.8
-  const shore = shoreAt(x, z, c), crag = cragAt(x, z, c) // melted back off the stones at the water's edge, blown off the rock of a crest
+  const shore = shoreAt(x, z, c), edge = corniceAt(x, z, c), crag = cragAt(x, z, c) * (edge?.d > 0 ? 1 - edge.on : 1) // melted back off the stones at the water's edge, blown off the rock of a crest
+  if (edge) { depth += edge.on * (1 - crag) * (0.3 + Math.max(0, steep - 1.6) * 0.6); hard -= edge.on * 0.2 } // wind-packed snow, right out to its lip and down its face
   return fin({ depth: clamp(depth) * (1 - 0.85 * shore) * (1 - 0.94 * clamp((crag - 0.1) / 0.4)), hard: clamp(hard), crust: clamp(crust), wet: B.wet })
 }
 
@@ -191,4 +192,4 @@ import { roadAt, ROAD_W } from './roads.js'
 import { SHORE, lakeAt, naturalAt, moundAdd, downOf, acrossOf, icefallIce } from './features.js'
 import { plastered } from './alpine.js'
 import { openWater, shoreAt } from './water.js'
-import { cragAt } from './relief.js'
+import { cragAt, corniceAt } from './relief.js'
