@@ -1,0 +1,6 @@
+{ "trees": [
+  { "file": "spruce.glb", "forms": ["spruce", "douglas"], "height": 26 },
+  { "file": "fir.glb", "forms": ["fir"], "height": 22 },
+  { "file": "pine.glb", "forms": ["pine", "slimPine"], "height": 24 },
+  { "file": "larch.glb", "forms": ["larch"], "height": 26, "bare": true }
+] }

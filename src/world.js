@@ -712,11 +712,31 @@ export class World {
     if (!this.treeCenter || Math.hypot(px - this.treeCenter.x, pz - this.treeCenter.z) > this.range * 0.16) this.refreshProps(px, pz)
   }
 
+  // Which ordinary model stands for a tree, how tall that is, and what it is stretched by besides (for megaforest.js).
+  stand(t) {
+    const young = t.h < YOUNG && t.form !== 'juhyo', bent = t.form === 'gnarl'
+    return { kind: bent ? 'pine' : t.form, size: young ? 'young' : 'far', tall: young ? YOUNG_H : FORM_H[t.form], k: bent && !young ? FORM_H.gnarl / FORM_H.pine : 1 }
+  }
+  kitMatrix(t) {
+    const o = this.tmp, s = t.h / KIT_H[t.look]
+    o.position.set(t.x, t.y, t.z); o.scale.set(s * t.w, s, s * t.w); o.rotation.set(0, t.x * 3.1, 0); o.updateMatrix()
+    return Float32Array.from(o.matrix.elements)
+  }
+  setDetail(on, anisotropy) { // finer grain on the rock near you, and sharper snow and rock at a slant
+    for (const slot of Object.values(snowSkin)) if (slot.value && slot.value.isTexture) slot.value.anisotropy = anisotropy || 4
+    for (const m of [this.mat, this.cutMat, this.rockMat]) {
+      if (!m || !!on === ('ULTRA_DETAIL' in (m.defines || {}))) continue
+      m.defines ||= {}
+      if (on) m.defines.ULTRA_DETAIL = ''
+      else delete m.defines.ULTRA_DETAIL
+      m.needsUpdate = true
+    }
+  }
   refreshProps(px, pz) {
     const RANGE = this.range
     this.treeCenter = { x: px, z: pz }
     const o = this.tmp
-    const trees = treesInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg), used = new Map()
+    const trees = this.treeless ? [] : treesInRect(px - RANGE, pz - RANGE, px + RANGE, pz + RANGE, this.cfg), used = new Map() // (treeless: megaforest.js draws them)
     const stand = (m, matrix) => {
       const n = used.get(m) || 0
       if (!m || n >= m.instanceMatrix.count) return false

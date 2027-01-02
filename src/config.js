@@ -97,7 +97,7 @@ export const SCHEMA = [
   { key: 'weatherPace', label: 'Weather change speed', type: 'range', min: 0.25, max: 4, step: 0.25 },
   { group: 'View & sound' },
   { key: 'camera', label: 'Camera on flips and spins (V)', type: 'select', options: [['turn', 'Turns with you'], ['still', 'Stays still, only the board turns']] },
-  { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['low', 'Low (faster)'], ['mobile', 'Phone (low resolution)']], restart: true },
+  { key: 'quality', label: 'Graphics', type: 'select', options: [['high', 'High (long view, glare)'], ['ultra', 'Ultra (strong graphics card)'], ['extreme', 'Extreme (top graphics cards, huge forests)'], ['low', 'Low (faster)'], ['mobile', 'Phone (low resolution)']], restart: true },
   { key: 'look', label: 'Colour look (high graphics)', type: 'select', options: LOOK_OPTIONS },
   { key: 'motionBlur', label: 'Motion blur (0 off, high graphics)', type: 'range', min: 0, max: 1, step: 0.05 },
   { key: 'clouds', label: 'Deep clouds (0 = flat, high graphics)', type: 'range', min: 0, max: 1, step: 1 },

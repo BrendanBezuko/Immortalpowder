@@ -123,7 +123,7 @@ export class MidTerrain {
       if (l.R > 0) finer = wholeSquare(has, cx, cz, l.R, l.size)
     }
     this.outer.value.fromArray(this.cfg.dem ? finer : NONE) // the ranges round a generated mountain travel with you, valley and all
-    const t = w.treeCenter, r = w.range
+    const big = w.treeless && this.forest?.hole, t = big || w.treeCenter, r = big ? big.r : w.range
     if (t) this.treeHole.value.set(t.x - r, t.z - r, t.x + r, t.z + r)
     if (budget > 0 && !all) this.fill(this.trees, Math.floor(px / LEVELS[0].size), Math.floor(pz / LEVELS[0].size), this.treeR, budget, (x, z) => this.buildTrees(x, z), (m) => this.dropTrees(m))
   }

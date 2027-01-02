@@ -1,4 +1,6 @@
-# A snow-laden mountain spruce with real boughs. First a picture of one bough is painted needle by needle (colour, cut-out and
+# A snow-laden mountain conifer (spruce, fir, pine or bare larch) with real boughs, in three grades of detail for near, middling and far.
+#   Blender ... -P scripts/blender/spruce.py -- <out.glb> [preview.png|-] [seed] [metres tall] [spruce|fir|pine|larch] [photo of bark]
+# First a picture of one bough is painted needle by needle (colour, cut-out and
 # normals), then thousands of those boughs are hung on a trunk, drooping under their snow the way a spruce sheds it.
 import sys, os, math, random, tempfile
 sys.path.insert(0, os.path.dirname(__file__))
@@ -9,7 +11,15 @@ import numpy as np
 A = args()
 OUT, PRE, SEED = A[0], (A[1] if len(A) > 1 else ''), int(A[2]) if len(A) > 2 else 1
 TALL = float(A[3]) if len(A) > 3 else 24.0
-FULL = float(A[4]) if len(A) > 4 else 1.0  # 1 near, less for a lighter one further off
+KIND = A[4] if len(A) > 4 else 'spruce'
+# reach: how far the boughs go, of its height; shape: how it narrows; clear: bare trunk; droop, rise: how they hang; step: between whorls
+K = {
+    'spruce': dict(reach=0.17, shape=0.8, clear=(0.05, 0.1), droop=0.34, rise=-0.32, top=0.5, step=0.52, from_=0.1, needle=25, trunk=0.0125),
+    'fir': dict(reach=0.105, shape=0.72, clear=(0.02, 0.06), droop=0.26, rise=-0.3, top=0.35, step=0.42, from_=0.08, needle=23, trunk=0.0115),
+    'pine': dict(reach=0.19, shape=0.5, clear=(0.3, 0.38), droop=0.12, rise=0.16, top=0.7, step=0.8, from_=0.42, needle=44, trunk=0.0135),
+    'larch': dict(reach=0.16, shape=0.75, clear=(0.12, 0.2), droop=0.2, rise=-0.12, top=0.6, step=0.62, from_=0.15, needle=0, trunk=0.0125),  # it drops its needles for the winter
+}[KIND]
+FULL = 1.0
 BARK = A[5] if len(A) > 5 else ''  # a photo of bark, used in place of the painted one
 random.seed(SEED)
 rng = np.random.default_rng(SEED)
@@ -48,22 +58,28 @@ def bough_maps(N=1024):
         x0, y0, x1, y1 = x, y, x + math.cos(ang) * L, y + math.sin(ang) * L
         lim = lambda v: min(max(v, half * N / 2 + 6), (half + 1) * N / 2 - 6)
         x1 = lim(x1)
-        stroke(x0, y0, x1, y1, 4.5 - depth, 1.6, (0.16, 0.1, 0.06), 5 - depth)
-        n = int(L / 2.1)
+        stroke(x0, y0, x1, y1, 4.5 - depth + (0 if K["needle"] else 1.5), 1.6, (0.16, 0.1, 0.06), 5 - depth)
+        if not K['needle']:  # bare: knobbly twigs
+            for i in range(int(L / 11)):
+                t = (i + rng.random()) / max(1, int(L / 11)); a = ang + (1 if i % 2 else -1) * rng.uniform(0.6, 1.1); l = rng.uniform(14, 40) * (1.1 - 0.6 * t)
+                px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t; g = rng.uniform(0.8, 1.25)
+                stroke(px, py, lim(px + math.cos(a) * l), py + math.sin(a) * l, 2.6, 1.3, (0.2 * g, 0.125 * g, 0.07 * g), rng.uniform(0, 4))
+        n = int(L / 2.1) if K['needle'] else 0
         for i in range(n):
             t = i / n
             px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
             for s in (-1, 1):
                 a = ang + s * (0.85 - 0.35 * t + rng.normal(0, 0.16))
-                l = (25 - 8 * t) * rng.uniform(0.75, 1.15)
+                l = (K['needle'] * (1 - 0.32 * t)) * rng.uniform(0.75, 1.15)
                 g = rng.uniform(0.7, 1.3)
                 new = 1 if t > 0.82 else 0
                 c = (0.045 * g + 0.03 * new, 0.105 * g + 0.05 * new, 0.05 * g)
                 stroke(px, py, lim(px + math.cos(a) * l), py + math.sin(a) * l, 1.7, 0.7, c, rng.uniform(0, 4))
         if snow:
-            for i in range(int(L / 9)):
-                t = rng.uniform(0.02, 0.97)
-                r = rng.uniform(7, 19) * (1.1 - 0.5 * t)
+            bare = not K['needle']
+            for i in range(int(L / (16 if bare else 6.5))):
+                t = rng.uniform(0.02, 0.95)
+                r = rng.uniform(4, 8) if bare else (rng.uniform(14, 31) if rng.random() < 0.7 else rng.uniform(7, 13)) * (1.1 - 0.5 * t)
                 blob(x0 + (x1 - x0) * t + rng.normal(0, 7), y0 + (y1 - y0) * t + rng.normal(0, 7), r, half)
     def blob(cx, cy, r, half):
         lo, hi = half * N // 2 + 4, (half + 1) * N // 2 - 4
@@ -76,10 +92,10 @@ def bough_maps(N=1024):
         q = np.hypot(X - cx, Y - cy) / R
         h = 10 + r * np.sqrt(np.clip(1 - q * q, 0, 1))
         m = (q < 1) & (h > top[ya:yb, xa:xb])
-        v = 0.84 + 0.1 * np.clip(1 - q, 0, 1)
+        v = 0.87 + 0.05 * np.clip(1 - q, 0, 1)
         for k, tint in enumerate((0.97, 0.985, 1.0)): col[ya:yb, xa:xb, k][m] = (v * tint)[m]
-        nor[ya:yb, xa:xb, 0][m] = (0.5 + 0.38 * (X - cx) / r * q)[m]
-        nor[ya:yb, xa:xb, 1][m] = (0.5 + 0.38 * (Y - cy) / r * q)[m]
+        nor[ya:yb, xa:xb, 0][m] = (0.5 + 0.2 * (X - cx) / r * q)[m]
+        nor[ya:yb, xa:xb, 1][m] = (0.5 + 0.2 * (Y - cy) / r * q)[m]
         nor[ya:yb, xa:xb, 2][m] = 0.9
         alpha[ya:yb, xa:xb][m] = 1
         top[ya:yb, xa:xb][m] = h[m]
@@ -157,83 +173,98 @@ def tube(points, radii, sides, vlen=1.0):
 
 lean = Vector((random.uniform(-0.3, 0.3), random.uniform(-0.3, 0.3), 0))
 trunk_at = lambda h: Vector((lean.x * (h / TALL) ** 2 + 0.05 * math.sin(h * 0.7), lean.y * (h / TALL) ** 2 + 0.05 * math.cos(h * 0.6), h))
-RAD = TALL * 0.0125
+RAD = TALL * K['trunk']
 rad = lambda h: max(0.012, RAD * (1 - h / TALL) ** 0.85 * (1 + 0.55 * math.exp(-h * 1.6)))
-steps = [-0.5] + [TALL * (i / 34) ** 1.15 for i in range(35)]
-tube([trunk_at(max(0, h)) + Vector((0, 0, min(0, h))) for h in steps], [rad(max(0, h)) for h in steps], 18, 1.4)
-
 def card(p, d, up, length, wide, snow, curl):
     """One bough: a strip of 4 x 2 quads, bent down along its length and folded a little along its middle like a real one."""
     side = d.cross(up).normalized(); base = len(V); u0 = 0.0 if snow else 0.5; flip = random.random() < 0.5
-    for i in range(5):
-        t = i / 4
+    for i in range(SEG + 1):
+        t = i / SEG
         q = p + d * (length * t) - up * (curl * length * t * t)
         for k in (-1, 0, 1):
             V.append(q + side * (k * wide / 2) - up * (abs(k) * wide * 0.14))
             UV.append((u0 + 0.25 + 0.245 * (k if not flip else -k), 0.005 + 0.985 * t))
-    for i in range(4):
+    for i in range(SEG):
         for k in (0, 1):
             q = base + i * 3 + k
             F.append((q, q + 1, q + 4, q + 3)); M.append(1)
 
-clear = TALL * random.uniform(0.05, 0.1)
-h, turn, UP = clear, random.uniform(0, 6), Vector((0, 0, 1))
-while h < TALL * 0.985:
-    t = (h - clear) / (TALL - clear)
-    reach = TALL * 0.17 * (1 - t) ** 0.8 * (0.72 + 0.28 * min(1, t * 7)) + 0.16
-    count = max(3, int((6 - 2 * t) * (0.6 + 0.4 * FULL)))
-    turn += 2.4
-    for b in range(count):
-        az = turn + b * 2 * math.pi / count + random.uniform(-0.3, 0.3)
-        L = reach * random.uniform(0.72, 1.14)
-        if random.random() < 0.05: L *= 0.45  # one broke off under the snow
-        rise = 0.5 * t ** 1.5 - 0.32 * (1 - t) + random.uniform(-0.08, 0.08)
-        out = Vector((math.cos(az), math.sin(az), 0))
-        start = trunk_at(h + random.uniform(-0.12, 0.12) * (1 - t))
-        pts = []
-        n = 7
-        for i in range(n):
-            s = i / (n - 1)
-            pts.append(start + out * (L * s) + UP * (L * (rise * s - 0.34 * (1 - t) * s * s + 0.2 * (1 - t) * s ** 3)))
-        tube(pts, [max(0.006, 0.011 * L * (1 - s / n)) + 0.004 for s in range(n)], 5, 0.8)
-        # boughs along it, shorter towards the tip, and one on the end
-        k = max(2, int((3 + L * 3.0) * FULL))
-        for i in range(k + 1):
-            s = 0.1 + 0.9 * i / k
-            j = min(n - 2, int(s * (n - 1))); f = s * (n - 1) - j
-            p = pts[j].lerp(pts[j + 1], f); d = (pts[j + 1] - pts[j]).normalized()
-            snowy = random.random() < 0.72
-            wide = (1.35 if FULL < 0.8 else 1)
-            if i == k:
-                card(p - d * 0.15, d, (UP - d * d.z).normalized(), 0.45 + 0.24 * L, (0.32 + 0.12 * L) * wide, snowy, 0.16)
-                continue
-            for sd in (-1, 1):
-                a2 = sd * random.uniform(0.65, 1.0)
-                dd = (Matrix.Rotation(a2, 3, 'Z') @ d); dd.z -= random.uniform(0.04, 0.3) * (1 - 0.6 * t); dd.normalize()
-                l = (0.3 + 0.36 * L * (1 - 0.55 * s)) * random.uniform(0.85, 1.2)
-                card(p, dd, (UP - dd * dd.z).normalized(), l, l * 0.56 * wide, snowy, random.uniform(0.1, 0.34))
-            if FULL > 0.8 and random.random() < 0.5:  # and the ones that hang below it
-                dd = (d * 0.5 - UP * random.uniform(0.5, 0.9)).normalized()
-                card(p, dd, out.cross(dd).cross(dd).normalized() * -1, 0.3 + 0.13 * L, 0.24 + 0.07 * L, False, 0.05)
-    h += (0.52 - 0.27 * t) * (TALL / 24) ** 0.5 * random.uniform(0.85, 1.15) / (0.55 + 0.45 * FULL)
-for i in range(5):
-    az = i * 1.26
-    card(trunk_at(TALL - 0.5), Vector((math.cos(az) * 0.35, math.sin(az) * 0.35, 1)).normalized(), Vector((math.cos(az), math.sin(az), -0.3)).normalized(), 0.75, 0.3, i % 2 == 0, 0.05)
+UP = Vector((0, 0, 1))
+TREES = []
+for GRADE in range(3):
+    SEG = (4, 2, 1)[GRADE]
+    V, F, UV, M = [], [], [], []
+    random.seed(SEED + 5)  # the same tree each time
+    cuts = (34, 14, 6)[GRADE]
+    steps = [-0.5] + [TALL * (i / cuts) ** 1.15 for i in range(cuts + 1)]
+    tube([trunk_at(max(0, h)) + Vector((0, 0, min(0, h))) for h in steps], [rad(max(0, h)) for h in steps], (18, 9, 5)[GRADE], 1.4)
 
-tree = mesh('spruce', V, F, UV, [bark, bough], M)
-# light it as one round mass, not as a heap of flat cards: normals lean outward from the trunk
-me = tree.data
-nrm = []
-mat = [0] * len(me.vertices)
-for p in me.polygons:
-    for v in p.vertices: mat[v] = p.material_index
-for v in me.vertices:
-    nn = v.normal.copy()
-    if mat[v.index]:
-        if nn.z < 0: nn = -nn
-        o = Vector((v.co.x, v.co.y, 0)); o = o.normalized() if o.length > 0.01 else UP
-        nn = (nn * 0.45 + o * 0.5 + UP * 0.45).normalized()
-    nrm.append(nn)
-me.normals_split_custom_set_from_vertices(nrm)
-export(OUT, [tree])
-if PRE: preview(PRE, (0, 0, TALL * 0.47), TALL * 1.75, size=(700, 1000))
+    clear = TALL * random.uniform(*K['clear'])
+    h, turn = clear, random.uniform(0, 6)
+    while h < TALL * 0.985:
+        t = (h - clear) / (TALL - clear)
+        reach = TALL * K['reach'] * (1 - t) ** K['shape'] * (0.72 + 0.28 * min(1, t * 7)) + 0.16
+        count = max(3, int((6 - 2 * t) * (0.6 + 0.4 * FULL)))
+        turn += 2.4
+        for b in range(count):
+            az = turn + b * 2 * math.pi / count + random.uniform(-0.3, 0.3)
+            L = reach * random.uniform(0.72, 1.14)
+            if random.random() < 0.05: L *= 0.45  # one broke off under the snow
+            rise = K['top'] * t ** 1.5 + K['rise'] * (1 - t) + random.uniform(-0.08, 0.08)
+            out = Vector((math.cos(az), math.sin(az), 0))
+            start = trunk_at(h + random.uniform(-0.12, 0.12) * (1 - t))
+            pts = []
+            n = 7 if GRADE == 0 else 4
+            for i in range(n):
+                s = i / (n - 1)
+                pts.append(start + out * (L * s) + UP * (L * (rise * s - K['droop'] * (1 - t) * s * s + 0.2 * (1 - t) * s ** 3)))
+            if GRADE == 2:  # far off a whole bough is two crossed cards
+                card(pts[0], (pts[-1] - pts[0]).normalized(), UP, L * 1.08, L * 0.8 + 0.3, random.random() < 0.72, 0.12)
+                card(pts[0].lerp(pts[-1], 0.25), ((pts[-1] - pts[0]).normalized() - UP * 0.35).normalized(), UP, L * 0.75, L * 0.62 + 0.25, random.random() < 0.5, 0.1)
+                continue
+            tube(pts, [max(0.006, 0.011 * L * (1 - s / n)) + 0.004 for s in range(n)], 5 if GRADE == 0 else 3, 0.8)
+            # boughs along it, shorter towards the tip, and one on the end
+            k = max(2, int((3 + L * 3.0) * (1 if GRADE == 0 else 0.42)))
+            for i in range(k + 1):
+                s = K['from_'] + (1 - K['from_']) * i / k
+                j = min(n - 2, int(s * (n - 1))); f = s * (n - 1) - j
+                p = pts[j].lerp(pts[j + 1], f); d = (pts[j + 1] - pts[j]).normalized()
+                snowy = random.random() < 0.72
+                wide = 1 if GRADE == 0 else 1.5
+                if i == k:
+                    card(p - d * 0.15, d, (UP - d * d.z).normalized(), 0.45 + 0.24 * L, (0.32 + 0.12 * L) * wide, snowy, 0.16)
+                    continue
+                for sd in (-1, 1):
+                    a2 = sd * random.uniform(0.65, 1.0)
+                    dd = (Matrix.Rotation(a2, 3, 'Z') @ d); dd.z -= random.uniform(0.04, 0.3) * (1 - 0.6 * t); dd.normalize()
+                    l = (0.3 + 0.36 * L * (1 - 0.55 * s)) * (1 if GRADE == 0 else 1.25) * random.uniform(0.85, 1.2)
+                    card(p, dd, (UP - dd * dd.z).normalized(), l, l * 0.56 * wide, snowy, random.uniform(0.1, 0.34))
+                if GRADE == 0 and random.random() < 0.5:  # and the ones that hang below it
+                    dd = (d * 0.5 - UP * random.uniform(0.5, 0.9)).normalized()
+                    card(p, dd, out.cross(dd).cross(dd).normalized() * -1, 0.3 + 0.13 * L, 0.24 + 0.07 * L, False, 0.05)
+        h += (K['step'] - 0.5 * K['step'] * t) * (TALL / 24) ** 0.5 * random.uniform(0.85, 1.15) * (1, 1.12, 1.45)[GRADE]
+    for i in range(5):
+        az = i * 1.26
+        card(trunk_at(TALL - 0.5), Vector((math.cos(az) * 0.35, math.sin(az) * 0.35, 1)).normalized(), Vector((math.cos(az), math.sin(az), -0.3)).normalized(), 0.75, 0.3, i % 2 == 0, 0.05)
+
+    tree = mesh(f'lod{GRADE}', V, F, UV, [bark, bough], M)
+    # light it as one round mass, not as a heap of flat cards: normals lean outward from the trunk
+    me = tree.data
+    nrm = []
+    mat = [0] * len(me.vertices)
+    for p in me.polygons:
+        for v in p.vertices: mat[v] = p.material_index
+    for v in me.vertices:
+        nn = v.normal.copy()
+        if mat[v.index]:
+            if nn.z < 0: nn = -nn
+            o = Vector((v.co.x, v.co.y, 0)); o = o.normalized() if o.length > 0.01 else UP
+            nn = (nn * 0.45 + o * 0.5 + UP * 0.45).normalized()
+        nrm.append(nn)
+    me.normals_split_custom_set_from_vertices(nrm)
+    TREES.append(tree)
+    print('GRADE', GRADE, len(me.polygons) * 2)
+export(OUT, TREES)
+if PRE and PRE != '-':
+    for i, t in enumerate(TREES): t.location.x = (i - 1) * TALL * 0.42
+    preview(PRE, (0, 0, TALL * 0.47), TALL * 2.1, azimuth=-90, size=(1100, 900))

@@ -13,3 +13,4 @@ shore.magFilter = shore.minFilter = THREE.LinearFilter
 shore.needsUpdate = true
 export const addShore = (sh) => (sh.uniforms.uGnarl = { value: shore })
 export const addRock = (sh) => Object.assign(sh.uniforms, skin)
+export const setRockAnisotropy = (value) => Object.values(skin).forEach((slot) => { slot.value.anisotropy = value })

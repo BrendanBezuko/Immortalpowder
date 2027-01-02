@@ -34,7 +34,7 @@ for (const [i, j] of jobs.entries()) {
     } else {
       let photo = from
       if (/\.hei[cf]$/i.test(from)) { photo = path.join(tmp, j.out + '.jpg'); run('sips', ['-s', 'format', 'jpeg', from, '--out', photo]) }
-      made = j.kind === 'bark' ? blender('scripts/blender/spruce.py', glb, png, String(j.seed), '24', '1', photo)
+      made = j.kind === 'bark' ? blender('scripts/blender/spruce.py', glb, png, String(j.seed), '24', 'spruce', photo)
         : blender('scripts/blender/rock.py', glb, png, j.kind, String(j.seed), j.kind === 'face' ? '14' : '5', j.kind === 'face' ? '260' : '160', '1024', photo, '3')
     }
     console.log('    ' + made)

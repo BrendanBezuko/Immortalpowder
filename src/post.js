@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
-import { ResScaler } from './quality.js'
+import { qualityOf, ResScaler } from './quality.js'
 import { MotionBlur, Grade } from './lens.js'
 
 // The frame is rendered in HDR, the brightest parts (sun, glitter, sunlit snow) bleed a soft glare like they do
@@ -19,10 +19,13 @@ export class Post {
     this.grade = new Grade()
     this.quality = 'high'
     this.scaler = new ResScaler()
+    this.slowFor = 0
+    this.offered = false
+    this.onSlow = () => {}
   }
 
   get direct() {
-    return this.quality !== 'high'
+    return this.quality === 'low' || this.quality === 'mobile'
   }
 
   build(w, h) {
@@ -37,9 +40,12 @@ export class Post {
   }
 
   setQuality(q) {
-    this.quality = q === 'low' || q === 'mobile' ? q : 'high'
+    this.quality = ['low', 'mobile', 'ultra', 'extreme'].includes(q) ? q : 'high'
     this.scaler.reset()
-    this.renderer.setPixelRatio(this.direct ? 1 : Math.min(2, window.devicePixelRatio))
+    this.slowFor = 0
+    this.offered = false
+    const cap = qualityOf(this.quality).pixelRatio || 2
+    this.renderer.setPixelRatio(this.direct ? 1 : Math.min(cap, window.devicePixelRatio))
     this.renderer.shadowMap.enabled = true
     this.resize(innerWidth, innerHeight)
   }
@@ -54,8 +60,17 @@ export class Post {
 
   // call once per played frame with the real frame time
   adapt(ms) {
-    if (this.quality !== 'mobile' || !this.scaler.sample(ms)) return
-    this.renderer.setPixelRatio(this.scaler.scale)
+    if (this.quality === 'mobile') {
+      if (this.scaler.sample(ms)) this.renderer.setPixelRatio(this.scaler.scale)
+      return
+    }
+    if (this.quality !== 'ultra' && this.quality !== 'extreme') return
+    // (one quick frame among slow ones does not clear it, and a hitch such as a tab switch does not count)
+    if (ms < 250) this.slowFor = Math.max(0, this.slowFor + (ms > 33.4 ? ms : -ms * 2))
+    if (this.slowFor >= 5000 && !this.offered) {
+      this.offered = true
+      this.onSlow()
+    }
   }
 
   // glare: 0 at night or in a storm, 1 in full sun. lens: { dt, blur 0..1, grade (grade.js) }
