@@ -19,7 +19,7 @@ import { surfaceAt } from './snow.js'
 import { corniceAt } from './relief.js'
 import { LEE } from './horns.js'
 import { parksOf, schoolPark, SCHOOL, parkDig, combAt } from './park.js'
-import { buildParkSnow, layParkSnow } from './parksnow.js'
+import { buildParkSnow, layParkSnow, lowTint } from './parksnow.js'
 import { rockBase } from './boulders.js'
 import { CUT_PARS, CUT_FIND, CUT_COLOR, CUT_NORMAL, CUT_LIGHT } from './cutshader.js'
 import { Roads } from './roadmesh.js'
@@ -538,7 +538,6 @@ export class World {
     const surf = new Float32Array(n * n * 4) // soft, crust, wet, and groomed (above 0) or bare rock (below 0)
     const snow = new THREE.Color(cfg.snowColor)
     const rock = new THREE.Color(0x4f4f52)
-    const forest = new THREE.Color(0x4d5a45) // exposed ground below the snow line on real mountains
     const pines = new THREE.Color(0x3b4a40), river = new THREE.Color(0x2b4c58)
     const lakeIce = new THREE.Color(0x3f7fa8), fallIce = new THREE.Color(0x9cc4da)
     const gravel = new THREE.Color(0x4a4a44), moss = new THREE.Color(0x2c3d14)
@@ -572,8 +571,7 @@ export class World {
         if (sf.water) c.lerp(sf.fall ? fallIce : lakeIce, 0.78 + 0.2 * Math.sin(x * 0.9 + z * 0.4) * Math.cos(z * 1.1)) // water ice: dark, clear, wind-swept
         if (sf.depth < 0.34) c.lerp(cfg.dem && y > treeLine(cfg) ? groundHigh : groundLow, Math.min(1, (0.34 - sf.depth) / 0.26) * 0.9)
         if (cfg.dem && !sf.onLake) {
-          const low = Math.min(1, Math.max(0, (treeLine(cfg) - 500 - y) / 600))
-          c.lerp(forest, low * 0.55 * (0.6 + (far ? 0 : 0.4 * Math.sin(x * 0.11) * Math.cos(z * 0.13))))
+          lowTint(c, x, y, z, cfg, !!far)
         }
         if (far && far.size > 200 && !cfg.resort?.on(x, z) && !sf.pond && !sf.water && !sf.onLake) {
           // too far for trees one by one: the forest is a tone, and the runs show as cuts through it

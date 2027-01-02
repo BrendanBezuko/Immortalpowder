@@ -497,3 +497,8 @@ Roads that meet take their height from the place alone, so that they are level w
 - Only the picture of the mountain is edge-smoothed (4 samples). Each step after it used to be smoothed again, for nothing. The glare is added in the last step.
 - Anything that takes longer than a few ms while riding (roads, the snow of a road gap) is built in steps, over several frames.
 - **Decided by:** Owner ("the frame is brutal since recent updates on my m2 air"); how by Claude.
+
+## Road gaps are cliffs in powder (2027-01-01)
+- A road gap is a sheer rock wall of about 50 to 55 feet, some 32 m wide, over the road, with a small booter (about 4 feet) on its edge. Above it and below the road lies deep powder, never groomed. This replaces the 30 foot cliff with a groomed run-in. The dye, flags and the mark on the map stay.
+- The snow skins of parks take the same tint low on a mountain as the snow beside them, so they have no visible edge.
+- **Decided by:** Owner ("massive cliff over a road it's not a groomer it's powder ... i like how it's marked and there should be a small booter"); sizes by Claude.

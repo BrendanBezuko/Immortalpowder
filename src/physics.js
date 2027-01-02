@@ -589,6 +589,10 @@ function step(p, input, cfg, dt) {
     // You leave the snow with the velocity you arrived with, not the slope of the drop you are going over: a
     // pillow or a cliff edge throws you out flat instead of pasting you down its face. (The cap keeps a near
     // vertical wall from firing you straight up.)
+    // Just touched down, or off a wall: there is no velocity to have arrived with, so it is read off the snow behind you. (The slope
+    // right here may already be that of the cliff in front.)
+    const back = 0.4 / Math.max(speed, 0.1)
+    if (p.gvy == null && speed > 2) p.gvy = (p.y - heightAt(p.x - p.vx * back, p.z - p.vz * back, cfg)) / back + G * dt
     const vyL = p.gvy == null ? vyT : Math.max(vyT, Math.min(p.gvy, 0.8 * speed) - G * dt)
     const expectY = p.y + vyL * dt
     const ground = heightAt(nx, nz, cfg)

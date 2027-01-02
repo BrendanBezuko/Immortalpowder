@@ -1,7 +1,7 @@
 // Mountain roads and the road gaps over them (pure, no three.js). A road is a line of points cut into the hill as a level
-// bench, ploughed down to the tarmac. Here and there along it a strip of hill has been shaped into a road gap: a groomed
-// run-in, a lip on top of a cliff some 30 feet over the road, and a landing below it as wide and long as anyone could need.
-// Each of those strips is a small terrain park of its own (park.js), so that it is drawn, groomed and kept clear as one.
+// bench, ploughed down to the tarmac. Here and there along it a strip of hill has been shaped into a road gap: powder
+// down to the edge of a massive cliff over the road, a small booter on the edge, and powder below, as wide and long as anyone could need.
+// Each of those strips is a small terrain park of its own (park.js), so that it is drawn and kept clear as one.
 // A generated mountain has a road across it every so often. A built-in resort has its real roads, from OpenStreetMap (see
 // scripts/fetch-roads.mjs), and a gap over one only where the hill comes down to it with enough vertical and room to land. On any other
 // real mountain they are laid along the contours where there is room for a gap: those are ours, not surveyed ones.

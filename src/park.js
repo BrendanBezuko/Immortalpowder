@@ -49,21 +49,23 @@ export const KICK = [
 export const STEP_DOWN = { lead: 42, lift: 5, L: 9.5, H: 3.2, T: 17, W: 5.5, over: 0.4, drop: 7, LW: 13, F: 90, O: 40, D: 5 }
 export const STEP_UP = { L: 12, H: 4.8, T: 15, W: 5.5, over: 0.4, drop: -2.2, gap: 4, LW: 13, F: 84, O: 30, D: 3.5 }
 export const GAP_JUMP = { L: 11, H: 4.4, T: 18, W: 5, over: 0.3, drop: 1, gap: 3, LW: 12, F: 78, O: 28, D: 3.5 }
-const CLIFF = 9.6
+// the snow there lies as it fell: rolling a little, but not where you take off or come down on the road
+const rolls = (u, w) => 0.16 * (Math.sin(u * 0.43 + 1.3 * Math.sin(w * 0.21)) + Math.sin(w * 0.37 + u * 0.17 + 2))
+const edgeOf = (w, { C }) => smooth(C + 6, C, Math.abs(w)) // 1 where the cliff is as high as it gets, 0 beside it
 function roadGapHeight(at, w, g, pitch, lift, road) { // road(at): how far the road is above the even ground there
-  const { lead, L, H, T, W, LW, F, O, D, mid } = g, u = at - lead, v = Math.abs(w), out = u - L
-  const bank = lift * smooth(0, lead, at) * smooth(W + 11, W + 3, v), up = mid - ROAD_HALF
-  if (out <= 0) return bank + takeoff(u, L, H) * across(W, w)
+  const { lead, L, H, T, W, C, LW, F, O, D, mid } = g, u = at - lead, v = Math.abs(w), out = u - L
+  const bank = lift * smooth(0, lead, at) * edgeOf(w, g), up = mid - ROAD_HALF
+  if (out <= 0) return bank + takeoff(u, L, H) * across(W, w) + rolls(at, w) * smooth(0, 8, at) * Math.max(smooth(-4, -12, u), smooth(W + 1.5, W + 5, v)) * smooth(C + 7, C + 3, v)
   const near = Math.abs(out - mid) <= ROAD_HALF, level = road(at) + roadTop(out - mid)
-  if (out < up) { // the cliff: sheer under the lip, a steep bank to either side of it
-    const sheer = smooth(W + 5, W + 0.5, v), t = smooth(0, up, out)
+  if (out < up) { // the cliff: sheer all the way along, and a steep bank past either end of it
+    const sheer = smooth(C + 5, C + 1, v), t = smooth(0, up, out)
     return (bank + (level - bank) * t) * (1 - sheer) + level * sheer
   }
   if (near) return level
   const k = T, dig = Math.min(D, pitch * 0.4 * O), from = road(lead + L + mid + ROAD_HALF) + roadTop(ROAD_HALF) // the landing starts at the edge of the road
   const t = out - mid - ROAD_HALF, side = smooth(LW + 7, LW - 1, v), beyond = from * (1 - smooth(0, 14, t))
   const land = out < k + F ? from - (from + dig) * eased(t / (k + F - mid - ROAD_HALF)) : -dig * (1 - smooth(k + F, k + F + O, out))
-  return beyond + (land - beyond) * side
+  return beyond + (land - beyond) * side + rolls(at, w) * smooth(2, 14, t) * side * smooth(k + F + O, k + F, out)
 }
 const longOf = (k) => (k.lead || 0) + k.L + k.T + k.F + k.O
 // even pitch with both ends rounded off, 0 to 1
@@ -268,12 +270,13 @@ export const FEATURES = {
     id: 'road gap', len: longOf(ROAD_GAP),
     build(b, a, v) {
       const g = ROAD_GAP, lip = a + g.lead + g.L, mid = lip + g.mid, y = b.ground(mid) - g.cut, fall = b.ground(lip) - y
-      const lift = clamp(CLIFF - g.H - fall, 1.2, 7), len = longOf(g)
-      b.shape(a, a + len, (u, w) => roadGapHeight(u, w, g, b.pitch(lip + g.T, lip + g.T + g.F), lift, (q) => y - b.ground(a + q)), v, { cut: lip - a, fine: lip - a + 16, w: 24, dig: 6 })
+      const lift = clamp(g.cliff - fall, 1.2, g.most), len = longOf(g)
+      b.shape(a, a + len, (u, w) => roadGapHeight(u, w, g, b.pitch(lip + g.T, lip + g.T + g.F), lift, (q) => y - b.ground(a + q)), v, { cut: lip - a, fine: lip - a + 16, w: 24, dig: 11 })
       b.road({ a: mid, y })
-      b.prop({ t: 'cliff', a: lip, v, W: g.W + 1.4, y, top: CLIFF - 0.3 })
-      b.prop({ t: 'kicker', a: lip, v, ...g, over: CLIFF })
-      landing(b, lip, v, g.W, g.T, g.T + g.F, g.LW - 2.5)
+      // (top: how high over the road the snow on its edge lies, w metres across)
+      b.prop({ t: 'cliff', a: lip, v, W: g.C + 3, y, top: (w) => fall + lift * edgeOf(w, g) })
+      b.prop({ t: 'kicker', a: lip, v, ...g, over: fall + lift + g.H })
+      landing(b, lip, v, g.C, g.T, g.T + g.F, g.LW - 2.5)
     },
   },
   hip: hip('hip', 0),
@@ -713,6 +716,12 @@ const weight = ({ p, a, v }) => p.endless ? smooth(p.hw + FADE, p.hw + 3, Math.a
 export function inPark(x, z, c) {
   const q = parkAt(x, z, c)
   return q !== null && weight(q) > 0.6
+}
+// on the powder of a road gap, which nobody has groomed
+export function onGap(x, z, c) {
+  const q = parkAt(x, z, c)
+  if (!q) return false
+  return q.p.gap ? weight(q) > 0.6 : !!c.school && q.p.roads.some((r) => q.a > r.a - ROAD_GAP.mid - ROAD_GAP.L - ROAD_GAP.lead && q.a < r.a + ROAD_GAP.T + ROAD_GAP.F) && Math.abs(q.v) < ROAD_GAP.C + 6
 }
 // The height at a point, given what the mountain is there on its own. Where a park is cut into a real hill or built up from
 // it, the bank beside it is as wide as it is high, and more, so that it looks like the hill and can be ridden.

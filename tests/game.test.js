@@ -1420,10 +1420,21 @@ describe('gravity is all that holds you to the snow', () => {
     return { air: air / (seconds * fps), stuck: stuck / on }
   }
   it('rolls and drops throw you, instead of dragging you down their far side', () => {
-    for (const seed of [7, 42, 300]) {
-      const r = ride(seed, 60)
-      expect(r.air).toBeGreaterThan(0.2)
+    const all = [7, 42, 300, 1, 2, 3].map((seed) => ride(seed, 60)) // (one line down one mountain may happen to miss most of them)
+    expect(all.reduce((n, r) => n + r.air, 0) / all.length).toBeGreaterThan(0.25)
+    for (const r of all) {
+      expect(r.air).toBeGreaterThan(0.12)
       expect(r.stuck).toBeLessThan(0.06) // the ripples your knees soak up
+    }
+  })
+  it('touching down right at the edge of a cliff does not drag you down its face', () => {
+    const cc = { ...c, seed: 7 }, p = stripsNear(0, -100, cc, 900)[2], g = p.props.find((o) => o.t === 'kicker')
+    for (let off = 0.02; off < 0.5; off += 0.04) for (const w of [0, 8]) {
+      const q = p.at(g.a - off, w), r = createPlayer(cc, q)
+      Object.assign(r, { human: true, y: heightAt(q.x, q.z, cc), vx: p.dx * 20, vz: p.dz * 20, h: Math.atan2(p.dx, -p.dz), grounded: true, gvy: null })
+      for (let i = 0; i < 4; i++) stepPlayer(r, {}, cc, 1 / 60)
+      expect(r.grounded).toBe(false)
+      expect(r.vy).toBeGreaterThan(-30)
     }
   })
   it('gives the same air at 120 frames a second as at 60', () => {
@@ -2605,7 +2616,14 @@ describe('roads and road gaps', () => {
   }
   const check = (cc, p) => {
     const g = p.props.find((o) => o.t === 'kicker'), road = p.roads[0], y = (a, v = 0) => { const q = p.at(a, v); return heightAt(q.x, q.z, cc) }
-    expect(y(g.a - 0.1) - y(road.a)).toBeGreaterThan(9.1) // 30 feet
+    // a massive cliff, all the way across and not only under the jump, with a small booter on its edge
+    for (const v of [-14, -7, 7, 14]) expect(y(g.a - 0.1, v) - y(road.a, v)).toBeGreaterThan(13.7) // 45 feet
+    const booter = y(g.a - 0.1) - (y(g.a - 0.1, -7) + y(g.a - 0.1, 7)) / 2
+    expect(booter).toBeGreaterThan(0.6); expect(booter).toBeLessThan(1.8)
+    for (const a of [g.a - 30, g.a - 12, g.a + 40, g.a + 90]) { // powder above it and below the road: nobody grooms it
+      const q = p.at(a, 0), s = gradAt(q.x, q.z, cc), snow = surfaceAt(q.x, q.z, s.gx, s.gz, cc, 0, y(a))
+      expect([snow.kind, !!snow.groomed]).toEqual(['powder', false])
+    }
     for (const v of [-10, 0, 10]) for (const d of [-3.5, 0, 3.5]) expect(Math.abs(y(road.a + d, v) - road.y)).toBeLessThan(0.6) // the road is all but level
     const m = p.at(road.a, 0)
     expect(roadAt(m.x, m.z, cc).d).toBeLessThan(1.5)

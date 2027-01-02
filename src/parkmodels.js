@@ -217,17 +217,26 @@ export function buildParkMeshes(park, heightAt) {
         add(new THREE.BoxGeometry(o.W * 1.96, 0.05, deep * 0.5), 0xf1f5fb, place(B.x, y + 0.01, B.z, turn))
       }
     } else if (o.t === 'cliff') {
-      // the rock the road was blasted through: broken, sheer, with snow on whatever sticks out
-      const nx = 14, ny = 9, r = (i, j, k) => { const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + o.a) * 43758.5453; return s - Math.floor(s) }
-      const P = (i, j) => { const q = park.at(o.a + (j === ny ? 0.03 : 0.25 + 1.5 * r(i, j, 1) * (1 - 0.5 * j / ny)), o.v + (i / nx * 2 - 1) * o.W + (r(i, j, 2) - 0.5) * 0.7); return new THREE.Vector3(q.x, o.y - 0.4 + (j + (j && j < ny ? r(i, j, 3) - 0.5 : 0)) / ny * (o.top + 0.4), q.z) }
-      const out = new THREE.Vector3(park.dx, 0, park.dz)
+      // the rock the road was blasted through: broken, sheer, in buttresses and clefts, with snow on whatever sticks out
+      const nx = Math.round(o.W * 1.5), ny = 12, r = (i, j, k) => { const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + o.a) * 43758.5453; return s - Math.floor(s) }
+      const P = (i, j) => {
+        const w = (i / nx * 2 - 1) * o.W + (j && j < ny ? (r(i, j, 2) - 0.5) * 0.9 : 0), h = j / ny, tall = o.top(w) + 0.3
+        const out = j === ny ? 0.04 : 0.25 + (0.9 * (0.5 + 0.5 * Math.sin(w * 0.9 + o.a)) + 1.1 * r(i, j, 1)) * (1 - 0.6 * h * h)
+        const q = park.at(o.a + out, o.v + w)
+        return new THREE.Vector3(q.x, o.y - 0.4 + (j + (j && j < ny ? 0.8 * (r(i, j, 3) - 0.5) : 0)) / ny * tall, q.z)
+      }
+      const out = new THREE.Vector3(park.dx, 0, park.dz), faces = []
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (const T of [[P(i, j), P(i + 1, j), P(i + 1, j + 1)], [P(i, j), P(i + 1, j + 1), P(i, j + 1)]]) {
         const n = new THREE.Vector3().subVectors(T[1], T[0]).cross(new THREE.Vector3().subVectors(T[2], T[0])).normalize()
         if (n.dot(out) < 0) { T.reverse(); n.negate() }
-        const g = new THREE.BufferGeometry().setFromPoints(T)
+        const white = n.y > 0.5
+        faces.push({ T, c: white ? 0xeef3fa : [0x5c5d62, 0x6a6a6d, 0x525156, 0x736f6b][Math.floor(r(i, j, 4) * 4)] })
+      }
+      for (const c of new Set(faces.map((f) => f.c))) { // one piece for each colour
+        const pts = faces.filter((f) => f.c === c).flatMap((f) => f.T), g = new THREE.BufferGeometry().setFromPoints(pts)
         g.computeVertexNormals()
-        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2))
-        add(g, n.y > 0.52 ? 0xeef3fa : [0x5c5d62, 0x6a6a6d, 0x525156, 0x736f6b][Math.floor(r(i, j, 4) * 4)], new THREE.Matrix4())
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pts.length * 2), 2))
+        add(g, c, new THREE.Matrix4())
       }
     } else if (o.t === 'building') {
       // its walls stand just outside the snow on its roof, and go down into the ground all round

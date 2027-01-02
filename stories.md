@@ -351,3 +351,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 190. As a player I press 2 for a helicopter I fly myself (3 flies me to the top), and F drops me out of it on my board, on the ground or in the air.
 191. As a player with a very strong graphics card I can choose graphics levels with masses of high resolution trees and rock faces, while everyone else keeps the levels that run well for them.
 192. As a player on a MacBook Air the game runs smoothly on High without my changing anything. (Owner: "the frame is brutal since recent updates on my m2 air".)
+193. As a rider, a road gap is a massive cliff over a road, in powder and not groomed, with a small booter on its edge, and marked as it was. (Owner: "a road gap works by have a massive cliff over a road ... it's powder ... i like how it's marked and there should be a small booter".)
