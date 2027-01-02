@@ -347,3 +347,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 186. As a rider, going forward the track I leave is at most as wide as my board. (Owner: "make them at make the width of the board for realism".)
 187. As a rider, W or S presses the nose or tail and the board stays pointed the way I ride. (Owner: "when pressing w or s for a press it slightly angles the board for some reason get rid of that".)
 188. As a rider, the built-in resorts have their real roads, and a road gap only over the ones with enough vertical. (Owner: "download the real roads from OpenStreetMap"; "not every road needs to just with enough vertical".)
+189. As a player with a strong graphics card I can choose Ultra or Extreme graphics for a longer view, denser scenery, larger shadows and optional high-resolution Blender models, while existing graphics levels stay unchanged. (`quality.js`, `ultra.js`)

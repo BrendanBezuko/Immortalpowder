@@ -13,7 +13,8 @@ import { openWater } from './water.js'
 import { createPlayer, clearSpot, stepPlayer, corkAxisOf, STOP_YAW, WALK_ENTER, grindName } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk } from './scoring.js'
 import { GRABS } from './tricks.js'
-import { World, snowMaterial } from './world.js'
+import { World, snowMaterial, setSnowAnisotropy } from './world.js'
+import { setRockAnisotropy } from './rocktex.js'
 import { Crew } from './crew.js'
 import { DevMode } from './devmode.js'
 import { Sound } from './audio.js'
@@ -261,7 +262,12 @@ const clouds = new Clouds(), skyDome = new Sky(scene, clouds)
 const sound = new Sound()
 const tracks = new Tracks(scene, { cut: cut.at })
 let lookBack = 0
-const dev = new DevMode({ canvas, say: (s) => toast(s), where: () => `${state}, ${cfg.dem ? `${cfg.mountainName} (relief ${cfg.relief?.toFixed(2)})` : `generated mountain, seed ${cfg.seed}`}, ${cfg.quality}, snow ${cfg.conditions}, ${canvas.width}x${canvas.height}` })
+const dev = new DevMode({ canvas, say: (s) => toast(s), where: () => {
+  const i = renderer.info
+  const trees = world.drawnTreeCount + [...mid.trees.values()].reduce((n, m) => n + (m?.count || 0), 0)
+  return `${state}, ${cfg.dem ? `${cfg.mountainName} (relief ${cfg.relief?.toFixed(2)})` : `generated mountain, seed ${cfg.seed}`}, ${cfg.quality}, snow ${cfg.conditions}, ${canvas.width}x${canvas.height}\nGPU: ${i.render.triangles} triangles, ${i.render.calls} calls, ${trees} trees, ${i.memory.textures} textures, ${Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576)} MB JS heap`
+} })
+post.onSlow = () => toast(`Graphics are staying under 30 fps. Choose ${cfg.quality === 'extreme' ? 'Ultra' : 'High'} in Settings to step down a level`)
 
 // ---------- state ----------
 let school = null // the tutorial, while it runs
@@ -288,6 +294,7 @@ let pitch = 0, roll = 0, shake = 0, neck = 0, armYaw = 0, sink = 0, boardEdge = 
 // Crisp shadows over a wide area are a big share of the cost, so each graphics level sets its own.
 function setShadows({ shadow, shadowSpan: s }) {
   const sh = sun.shadow
+  shadow = Math.min(shadow, renderer.capabilities.maxTextureSize)
   if (sh.mapSize.x === shadow && sh.camera.right === s) return
   sh.mapSize.set(shadow, shadow)
   Object.assign(sh.camera, { left: -s, right: s, top: s, bottom: -s })
@@ -318,6 +325,11 @@ const music = new Music({ onTrack: (t) => songSays('♪ ' + t.title, `${t.artist
 function applyLive() {
   applyTouch()
   setShadows(qualityOf(cfg.quality))
+  if (qualityOf(cfg.quality).anisotropy) {
+    const aniso = Math.min(qualityOf(cfg.quality).anisotropy, renderer.capabilities.getMaxAnisotropy())
+    setSnowAnisotropy(aniso)
+    setRockAnisotropy(aniso)
+  } else { setSnowAnisotropy(4); setRockAnisotropy(8) }
   if (post.quality !== cfg.quality) post.setQuality(cfg.quality)
   camera.fov = baseFov()
   camera.updateProjectionMatrix()
@@ -350,8 +362,10 @@ const viewScale = () => qualityOf(cfg.quality).view
 function newRun() {
   fitRelief()
   runWatch.run = null
-  const q = qualityOf(cfg.quality)
-  world.setView(q.radius, q.range, q.near, q.lite)
+  const rawQuality = qualityOf(cfg.quality)
+  const q = { ...rawQuality, anisotropy: rawQuality.anisotropy ? Math.min(rawQuality.anisotropy, renderer.capabilities.getMaxAnisotropy()) : undefined }
+  world.setView(q.radius, q.range, q.near, q.lite, q)
+  if (state === 'playing') world.startUltra()
   mid.setView(q.mid.map((m) => m * cfg.viewDist), q.trees * Math.min(1.2, cfg.viewDist))
   world.rebuild(cfg)
   mid.rebuild(cfg)
@@ -365,8 +379,8 @@ function newRun() {
   player.human = true // the player has to balance; the crew do not
   origin = { x: 0, z: 0 }
   mini.setRun(cfg)
-  world.update(player.x, player.z, Infinity)
-  mid.update(player.x, player.z, true)
+  world.update(player.x, player.z)
+  mid.update(player.x, player.z)
   crew.rebuild(cfg)
   crew.reset(player)
   tracks.clear()
@@ -410,8 +424,8 @@ function dropAt(x, z) {
   combo = 0
   pitch = roll = shake = neck = trailLen = 0
   head = null
-  world.update(player.x, player.z, Infinity)
-  mid.update(player.x, player.z, true)
+  world.update(player.x, player.z)
+  mid.update(player.x, player.z)
   crew.reset(player)
   tracks.clear()
   wake.clear()
@@ -504,8 +518,8 @@ function startScout() {
 function endScout() {
   state = 'playing'
   keys.clear()
-  world.update(player.x, player.z, Infinity)
-  mid.update(player.x, player.z, true)
+  world.update(player.x, player.z)
+  mid.update(player.x, player.z)
 }
 function flyScout(dt) {
   const s = scout, on = (...k) => k.some((c) => keys.has(c)) ? 1 : 0
@@ -1043,6 +1057,7 @@ function startGame() {
   $('menu').hidden = true
   $('hud').hidden = false
   state = 'playing'
+  world.startUltra()
 }
 $('start').addEventListener('click', startGame)
 

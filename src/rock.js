@@ -51,6 +51,15 @@ export const ROCK_GLSL = /* glsl */ `
         tone += (fine.z - 0.41) * 0.55 * near; h += (fine.w - 0.57) * 0.2 * near; rockN += t3 * 0.8 * near;
       }
     #endif
+    #ifdef ULTRA_DETAIL
+      float microNear = 1.0 - smoothstep(45.0, 180.0, dist);
+      if (microNear > 0.0) {
+        vec3 t4;
+        vec4 micro = rTri(p + 11.3, w, 2.1, 0.0, t4);
+        rockN += t4 * 0.55 * microNear;
+        h += (micro.w - 0.57) * 0.055 * microNear;
+      }
+    #endif
     float broad = rN(p * 0.16 + 11.0);
     vec3 c = mix(vec3(0.028, 0.03, 0.035), vec3(0.36, 0.35, 0.335), smoothstep(0.08, 0.85, tone) * (0.75 + 0.5 * broad));
     c = mix(c, c * vec3(1.2, 0.97, 0.78), smoothstep(0.58, 0.85, rN(vec3(p.x * 0.5, p.y * 0.12, p.z * 0.5) + 19.0))); // iron, washed down the face

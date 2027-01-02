@@ -1,6 +1,8 @@
 // What each graphics level costs. "mobile" is the low-resolution mode phones start in.
 export const QUALITY = {
   high: { radius: 7, range: 235, near: 3, view: 1.7, mid: [900, 3200], trees: 1400, shadow: 4096, shadowSpan: 95, lite: false },
+  ultra: { radius: 9, range: 330, near: 4, view: 2.1, mid: [1300, 4800], trees: 2400, shadow: 6144, shadowSpan: 135, lite: false, treeRange: 900, treeBudget: 12000, cheapTreeBudget: 50000, forestScale: 1.35, undergrowth: 1.5, treeNear: 300, cellTrees: true, cellWidth: 640, cellCapacity: 4096, terrainSegs: 48, anisotropy: 12, pixelRatio: 2.25, modelLoader: true },
+  extreme: { radius: 11, range: 430, near: 5, view: 2.6, mid: [1800, 6800], trees: 3200, shadow: 8192, shadowSpan: 180, lite: false, treeRange: 4300, treeBudget: 20000, cheapTreeBudget: 200000, forestScale: 1.7, undergrowth: 2, treeNear: 1200, cellTrees: true, cellWidth: 640, cellCapacity: 4096, terrainSegs: 56, anisotropy: 16, pixelRatio: 2.75, modelLoader: true },
   low: { radius: 4, range: 140, near: 3, view: 1, mid: [480, 1900], trees: 560, shadow: 4096, shadowSpan: 95, lite: false },
   mobile: { radius: 4, range: 100, near: 1, view: 0.75, mid: [0, 0], trees: 0, shadow: 1024, shadowSpan: 45, lite: true },
 }
