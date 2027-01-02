@@ -47,6 +47,7 @@ export class Roads {
     for (const m of this.built.values()) this.drop(m)
     this.built.clear()
     this.cfg = cfg
+    this.job = null
     this.at = null
   }
   drop(g) {
@@ -59,21 +60,27 @@ export class Roads {
       this.at = { x: px, z: pz }
       const near = new Set(roadsNear(px, pz, this.cfg, REACH)), far = (r) => r.pts.reduce((d, q) => Math.min(d, Math.hypot(q.x - px, q.z - pz)), Infinity)
       for (const [r, g] of this.built) if (!near.has(r)) { this.drop(g); this.built.delete(r) }
-      this.todo = [...near].filter((r) => !this.built.has(r) && r.pts.length > 3).map((r) => [far(r), r]).sort((a, b) => a[0] - b[0]).map((q) => q[1])
+      this.todo = [...near].filter((r) => !this.built.has(r) && r !== this.job?.r && r.pts.length > 3).map((r) => [far(r), r]).sort((a, b) => a[0] - b[0]).map((q) => q[1])
       this.slice = first ? 120 : 4 // ms a frame: a town has dozens of them
     }
     const t = performance.now()
-    while (this.todo?.length && performance.now() - t < this.slice) { const r = this.todo.shift(), g = this.build(r); this.built.set(r, g); this.group.add(g) }
+    // a long road takes longer than a frame: it is built a few metres at a time, and shown once it is whole
+    while ((this.job || this.todo?.length) && performance.now() - t < this.slice) {
+      if (!this.job) { const r = this.todo.shift(); this.job = { r, steps: this.build(r) } }
+      const { value, done } = this.job.steps.next()
+      if (done) { this.built.set(this.job.r, value); this.group.add(value); this.job = null }
+    }
     this.slice = 4
   }
-  build(r) {
+  *build(r) {
     const look = r.kind === 2 ? 1 : 0
     this.mats ||= []
     const mat = (this.mats[look] ||= new THREE.MeshStandardMaterial({ map: paint(look), roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))
     const g = new THREE.Group(), pos = [], uv = [], idx = [], poles = [], n = r.pts.length, o = new THREE.Object3D()
     let along = 0
-    r.pts.forEach((p, i) => {
-      const a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(n - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, sx = -(b.z - a.z) / l, sz = (b.x - a.x) / l
+    for (let i = 0; i < n; i++) {
+      if (i % 4 === 3) yield
+      const p = r.pts[i], a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(n - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, sx = -(b.z - a.z) / l, sz = (b.x - a.x) / l
       if (i) along += Math.hypot(p.x - r.pts[i - 1].x, p.z - r.pts[i - 1].z)
       const W = ROAD_W + 0.25
       for (const k of [-1, 0, 1]) {
@@ -87,7 +94,7 @@ export class Roads {
         const x = p.x + sx * (ROAD_W + 0.9) * k, z = p.z + sz * (ROAD_W + 0.9) * k
         if (!this.keep(x, z, r)) poles.push([x, heightAt(x, z, this.cfg), z])
       }
-    })
+    }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))

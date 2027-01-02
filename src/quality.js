@@ -47,3 +47,43 @@ export class ResScaler {
     return true
   }
 }
+
+// The same for High on a computer, where a sharp screen can have four times the dots. It works out from how slow the frames are how
+// far to go, so it is there in a few seconds. It goes by the average of each batch without its slowest few, so a hitch counts for
+// nothing. (Not by the middle frame: a screen shows frames at whole ticks, so at 45 fps most of them still look on time.)
+const SMOOTH_MS = 18.5, AIM_MS = 15.5 // slower than about 54 fps is acted on, and it aims for a little better than 60
+const SETTLE = 1500, BATCH = 40, KEEP = 34, REST = 30000 // ms after a change before it counts again; frames a batch; how many of them count; ms it leaves it when that did not help
+export class RatioScaler {
+  constructor() {
+    this.reset(1)
+  }
+  // full: the dots per pixel of the screen it starts from
+  reset(full) {
+    this.full = this.ratio = full
+    this.least = full > 1 ? 1 : 0.75 * full
+    this.times = []
+    this.wait = SETTLE
+    this.before = null
+  }
+  // feed one frame time; returns true when the ratio changed
+  sample(ms) {
+    if (ms > 250) return false
+    if (this.wait > 0) { this.wait -= ms; return false }
+    this.times.push(ms)
+    if (this.times.length < BATCH) return false
+    const mid = this.times.sort((a, b) => a - b).slice(0, KEEP).reduce((n, q) => n + q, 0) / KEEP
+    this.times = []
+    const b = this.before
+    this.before = null
+    if (b && mid > b.ms * 0.93) { // the dots are not what is slow
+      this.ratio = b.ratio
+      this.wait = REST
+      return true
+    }
+    if (mid <= SMOOTH_MS || this.ratio <= this.least) return false
+    this.before = { ms: mid, ratio: this.ratio }
+    this.ratio = Math.max(this.least, this.ratio * Math.max(0.6, Math.sqrt(AIM_MS / mid)))
+    this.wait = SETTLE / 3
+    return true
+  }
+}

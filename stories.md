@@ -350,3 +350,4 @@ As a rider I want the terrain parks marked on the world map and the mini map by 
 189. As a player I press 1 and a snow sled comes to me, to drive up and around the mountain, off jumps too. F gets me off.
 190. As a player I press 2 for a helicopter I fly myself (3 flies me to the top), and F drops me out of it on my board, on the ground or in the air.
 191. As a player with a very strong graphics card I can choose graphics levels with masses of high resolution trees and rock faces, while everyone else keeps the levels that run well for them.
+192. As a player on a MacBook Air the game runs smoothly on High without my changing anything. (Owner: "the frame is brutal since recent updates on my m2 air".)

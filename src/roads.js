@@ -20,13 +20,14 @@ export const GAP_LEN = ROAD_GAP.lead + ROAD_GAP.L + ROAD_GAP.T + ROAD_GAP.F + RO
 const ROAD_AT = STRIP.before + ROAD_GAP.lead + ROAD_GAP.L + ROAD_GAP.mid // metres down the strip to the middle of the road
 
 // ---------- keeping them ----------
+// (the ground asks for this several times at every point, so the list is written out)
+const sameAs = (k, c) => k.dem === c.dem && k.resort === c.resort && k.seed === c.seed && k.relief === c.relief && k.place === c.place && k.park === c.park && k.school === c.school && k.slope === c.slope && k.bumpiness === c.bumpiness && k.cliffs === c.cliffs && k.features === c.features
 const KEYS = ['dem', 'school', 'seed', 'slope', 'bumpiness', 'cliffs', 'park', 'place', 'resort', 'relief', 'features']
 const fresh = (c) => { const k = { roads: new Map(), cells: null, strips: [] }; for (const q of KEYS) k[q] = c[q]; return k }
 let kept = [fresh({})] // the last few mountains asked about, newest first: the maps and the far hills ask with settings of their own
 function keptFor(c) {
-  const same = (k) => { for (const q of KEYS) if (k[q] !== c[q]) return false; return true }
-  if (same(kept[0]) && kept[0].roads.size < 200) return kept[0]
-  const k = kept.find((q) => same(q) && q.roads.size < 200) || fresh(c)
+  if (sameAs(kept[0], c) && kept[0].roads.size < 200) return kept[0]
+  const k = kept.find((q) => sameAs(q, c) && q.roads.size < 200) || fresh(c)
   kept = [k, ...kept.filter((q) => q !== k)].slice(0, 3)
   return k
 }
@@ -299,8 +300,12 @@ export function roadsNear(x, z, c, room = 0) {
 const NONE = []
 export function stripsNear(x, z, c, room = 0) {
   if (!has(c) || c.school) return NONE
-  const near = (p) => { const q = p.local(x, z); return q.a > -room && q.a < p.L + room && Math.abs(q.v) < p.hw + room }
-  if (c.dem) { const all = layOut(c).strips; return all.length ? all.filter(near) : NONE }
+  const near = (p) => { const u = x - p.x0, w = z - p.z0, a = u * p.dx + w * p.dz, v = w * p.dx - u * p.dz; return a > -room && a < p.L + room && Math.abs(v) < p.hw + room }
+  if (c.dem) {
+    let out = NONE // nearly always: so nothing is made until there is one
+    for (const p of layOut(c).strips) if (near(p)) { if (out === NONE) out = []; out.push(p) }
+    return out
+  }
   const s = -z, k = s < NEXT - 400 ? 0 : Math.max(1, Math.round((s - NEXT - 60) / EVERY) + 1), from = (k ? NEXT + (k - 1) * EVERY : FIRST) - ROAD_AT
   return s > from - room && s < from + STRIP.before + GAP_LEN + room ? generated(k, c).strips.filter(near) : NONE
 }
@@ -361,7 +366,7 @@ function manyRoads(h, x, z, c) {
   }
   let falling = true, prev = Infinity
   for (const [r, i] of list) {
-    const a = r.pts[i - 1], b = r.pts[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1, t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / l2)), d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t)
+    const a = r.pts[i - 1], b = r.pts[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1, t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / l2)), px = x - a.x - dx * t, pz = z - a.z - dz * t, d = Math.sqrt(px * px + pz * pz)
     // along one road, every time it comes nearer and goes away again is a bend of its own
     if (r !== road || i !== last + 1) { count(); run = null; falling = true; prev = Infinity }
     else if (!falling && d < prev - 1e-9) { count(); run = null; falling = true }

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
 const quad = (uniforms, fragmentShader, toneMapped = false) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false, toneMapped }))
@@ -60,16 +61,43 @@ export class MotionBlur extends Pass {
   dispose() { this.quad.material.dispose(); this.quad.dispose() }
 }
 
+// The soft glare round the brightest parts. Three's own bloom, except that the glare comes back as a small picture of its own for the
+// last step to add, in place of one more pass over the whole screen.
+export class Glow extends UnrealBloomPass {
+  glow(r, from) {
+    const q = this._fsQuad, to = (material, target) => { q.material = material; r.setRenderTarget(target); q.render(r) }
+    this.highPassUniforms.tDiffuse.value = from.texture
+    this.highPassUniforms.luminosityThreshold.value = this.threshold
+    to(this.materialHighPassFilter, this.renderTargetBright)
+    let last = this.renderTargetBright
+    for (let i = 0; i < this.nMips; i++) {
+      const m = this.separableBlurMaterials[i], u = m.uniforms
+      for (const [way, target] of [[UnrealBloomPass.BlurDirectionX, this.renderTargetsHorizontal[i]], [UnrealBloomPass.BlurDirectionY, this.renderTargetsVertical[i]]]) {
+        u.colorTexture.value = last.texture
+        u.direction.value = way
+        to(m, target)
+        last = target
+      }
+    }
+    const u = this.compositeMaterial.uniforms
+    u.bloomStrength.value = this.strength
+    u.bloomRadius.value = this.radius
+    to(this.compositeMaterial, this.renderTargetsHorizontal[0])
+    return this.renderTargetsHorizontal[0].texture
+  }
+}
+
 // The last step, to the screen: the tone curve every material uses when there is no post-processing, then the grading, in
 // one go. grade.js decides how much of each.
 export class Grade extends Pass {
   constructor() {
     super()
-    this.u = { tMap: { value: null }, uSat: { value: 1 }, uContrast: { value: 0 }, uLift: { value: 0 }, uShadow: { value: new THREE.Vector3() }, uHigh: { value: new THREE.Vector3() }, uVignette: { value: 0 } }
+    this.glow = null
+    this.u = { tMap: { value: null }, tGlow: { value: null }, uSat: { value: 1 }, uContrast: { value: 0 }, uLift: { value: 0 }, uShadow: { value: new THREE.Vector3() }, uHigh: { value: new THREE.Vector3() }, uVignette: { value: 0 } }
     this.quad = quad(this.u, /* glsl */ `
-      varying vec2 vUv; uniform sampler2D tMap; uniform float uSat; uniform float uContrast; uniform float uLift; uniform vec3 uShadow; uniform vec3 uHigh; uniform float uVignette;
+      varying vec2 vUv; uniform sampler2D tMap; uniform sampler2D tGlow; uniform float uSat; uniform float uContrast; uniform float uLift; uniform vec3 uShadow; uniform vec3 uHigh; uniform float uVignette;
       void main(){
-        gl_FragColor = vec4(texture2D(tMap, vUv).rgb, 1.0);
+        gl_FragColor = vec4(texture2D(tMap, vUv).rgb + texture2D(tGlow, vUv).rgb, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         vec3 c = clamp(gl_FragColor.rgb, 0.0, 1.0);
@@ -89,6 +117,7 @@ export class Grade extends Pass {
     u.uShadow.value.fromArray(g.shadow); u.uHigh.value.fromArray(g.high)
   }
   render(r, write, read) {
+    this.u.tGlow.value = this.glow
     this.u.tMap.value = read.texture
     draw(this, r, write)
   }

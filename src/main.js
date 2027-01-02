@@ -334,6 +334,7 @@ function applyLive() {
   world.setDetail(fine.detail, aniso)
   setRockAnisotropy(aniso || 8)
   if (post.quality !== cfg.quality) post.setQuality(cfg.quality)
+  post.setAuto(cfg.smooth !== 'off')
   camera.fov = baseFov()
   camera.updateProjectionMatrix()
   boardMat.map.userData.paint(cfg.boardColor)
@@ -1278,6 +1279,7 @@ function resize() {
   camera.updateProjectionMatrix()
 }
 addEventListener('resize', resize)
+post.setAuto(cfg.smooth !== 'off')
 post.setQuality(cfg.quality)
 resize()
 newRun()

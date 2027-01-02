@@ -491,3 +491,9 @@ Roads that meet take their height from the place alone, so that they are level w
 - The forest there is drawn by `src/megaforest.js`: squares of land worked out once, nearest first, a few milliseconds a frame; near trees pick one of three grades by distance, far squares are drawn whole. They are the same trees the physics knows.
 - Shadows are thrown by the lighter grades: the full ones would cost as much again and look the same.
 - High resolution rock faces wait until they can match what the rider collides with.
+
+## Smooth on an ordinary laptop (2027-01-01)
+- On High the resolution now comes down by itself while frames are slow, to no less than one dot a pixel, and the setting "When High runs slow" turns that off. Ultra and Extreme stay at full sharpness.
+- Only the picture of the mountain is edge-smoothed (4 samples). Each step after it used to be smoothed again, for nothing. The glare is added in the last step.
+- Anything that takes longer than a few ms while riding (roads, the snow of a road gap) is built in steps, over several frames.
+- **Decided by:** Owner ("the frame is brutal since recent updates on my m2 air"); how by Claude.

@@ -19,7 +19,7 @@ import { surfaceAt } from './snow.js'
 import { corniceAt } from './relief.js'
 import { LEE } from './horns.js'
 import { parksOf, schoolPark, SCHOOL, parkDig, combAt } from './park.js'
-import { buildParkSnow } from './parksnow.js'
+import { buildParkSnow, layParkSnow } from './parksnow.js'
 import { rockBase } from './boulders.js'
 import { CUT_PARS, CUT_FIND, CUT_COLOR, CUT_NORMAL, CUT_LIGHT } from './cutshader.js'
 import { Roads } from './roadmesh.js'
@@ -489,10 +489,18 @@ export class World {
       disposePark(g)
     }
     for (const p of parksOf(cfg)) this.park.add(this.standPark(p))
-    this.gapAt = null
+    this.gapAt = this.gapJob = null
   }
   // the road gaps near you, each a small park of its own, stood up one at a time as you come towards them
   updateGaps(px, pz) {
+    if (this.gapJob) { // a few ms a frame, or all of it at once if you are nearly there already
+      const { p, g, steps } = this.gapJob, until = Math.hypot(p.x0 - px, p.z0 - pz) < 150 ? Infinity : performance.now() + 3
+      do {
+        const { value, done } = steps.next()
+        if (done) { g.add(value); this.park.add(g); this.gapJob = null }
+      } while (this.gapJob && performance.now() < until)
+      return
+    }
     if (this.gapAt && Math.hypot(px - this.gapAt.x, pz - this.gapAt.z) < 25) return
     const near = new Set(stripsNear(px, pz, this.cfg, 420)), have = new Set()
     for (const g of [...this.park.children]) if (g.userData.gap) {
@@ -501,9 +509,9 @@ export class World {
     }
     const next = [...near].filter((p) => !have.has(p)).sort((a, b) => Math.hypot(a.x0 - px, a.z0 - pz) - Math.hypot(b.x0 - px, b.z0 - pz))[0]
     if (!next) return void (this.gapAt = { x: px, z: pz })
-    const g = this.standPark(next)
+    const on = (x, z) => heightAt(x, z, this.cfg), g = buildParkMeshes(next, on)
     g.userData.gap = next
-    this.park.add(g)
+    this.gapJob = { p: next, g, steps: layParkSnow(next, this.cfg, this.mat, on) }
   }
   standPark(p) {
     const on = (x, z) => heightAt(x, z, this.cfg), g = buildParkMeshes(p, on)

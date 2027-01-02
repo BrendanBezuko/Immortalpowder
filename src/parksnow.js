@@ -25,7 +25,12 @@ function columns(s) {
   return Array.from({ length: n + 1 }, (_, i) => -e + (2 * e * i) / n)
 }
 
-export function buildParkSnow(park, cfg, mat, heightAt) {
+export function buildParkSnow(...what) {
+  const steps = layParkSnow(...what)
+  for (;;) { const { value, done } = steps.next(); if (done) return value }
+}
+// The same in small steps, for one that is laid while you ride: it takes longer than a frame.
+export function* layParkSnow(park, cfg, mat, heightAt) {
   const bins = new Map(), mid = park.at(park.L / 2, 0), comb = 0.5 + 0.499 * combAt(mid.x, mid.z, cfg), white = new THREE.Color(cfg.snowColor)
   const at = (a, v, q) => (a > 1 && a < park.L - 1 && Math.abs(v) < park.hw + 2.5 ? parkSurface(park, a, v) : heightAt(q.x, q.z))
   for (const s of park.shapes) {
@@ -38,6 +43,7 @@ export function buildParkSnow(park, cfg, mat, heightAt) {
       bins.set(first, b)
       const base = b.n
       for (let i = from; i <= to; i++) {
+        yield
         const { u, split } = rows[i], a = s.a0 + u
         // which way the snow faces is read off the shape itself, from this side of a lip only
         const lo = split ? 0 : rows[i + 1]?.split ? -0.12 : -0.12, hi = rows[i + 1]?.split ? 0 : 0.12
