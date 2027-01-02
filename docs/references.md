@@ -61,7 +61,7 @@ Most models are generated in code (`src/models.js`). The ones that are not are l
 - `public/textures/rock_a.jpg`, `rock_b.jpg`, `rock_c.jpg` (1024 px, channels packed; see `src/rock.js`): tone, height and normals of rock_face_03 (polyhaven.com/a/rock_face_03) and cliff_side (polyhaven.com/a/cliff_side). The colour is set in the shader.
 
 ## Optional high-end models
-- `public/models/ultra/spruce_a.glb`, `boulder_t.glb`: original Blender models supplied by the project owner for the Ultra/Extreme model loader.
+- `public/models/ultra/*.glb`: spruce, fir, pine and larch in three grades of detail, made by `scripts/blender/spruce.py` (needles, bark and snow are painted by the script). Only loaded on the ultra and extreme graphics levels.
 
 ## Sounds (public domain and CC0), cut by `scripts/make-sounds.py` into `public/sounds/`
 - `wind`, `gale`: Storm Arwen 2022, CC0: https://opengameart.org/content/storm-arwen-2022

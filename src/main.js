@@ -13,7 +13,8 @@ import { openWater } from './water.js'
 import { createPlayer, clearSpot, stepPlayer, corkAxisOf, STOP_YAW, WALK_ENTER, grindName } from './physics.js'
 import { scoreLanding, scoreButter, scoreGrind, scorePark, airCallout, speedInk } from './scoring.js'
 import { GRABS } from './tricks.js'
-import { World, snowMaterial, setSnowAnisotropy } from './world.js'
+import { World, snowMaterial } from './world.js'
+import { MegaForest } from './megaforest.js'
 import { setRockAnisotropy } from './rocktex.js'
 import { Crew } from './crew.js'
 import { DevMode } from './devmode.js'
@@ -227,6 +228,8 @@ const cut = new SnowCut(renderer)
 const world = new World(scene, cut)
 const far = new FarTerrain(scene)
 const mid = new MidTerrain(scene, world, () => snowMaterial(world.shared))
+const mega = new MegaForest(scene, world) // the ultra and extreme levels
+mid.forest = mega
 far.mat.uniforms.uHole = mid.outer
 const crew = new Crew(scene, cut)
 const powder = new Powder(scene)
@@ -266,7 +269,7 @@ const tracks = new Tracks(scene, { cut: cut.at })
 let lookBack = 0
 const dev = new DevMode({ canvas, say: (s) => toast(s), where: () => {
   const i = renderer.info
-  const trees = world.drawnTreeCount + [...mid.trees.values()].reduce((n, m) => n + (m?.count || 0), 0)
+  const trees = mega.drawn + [...mid.trees.values()].reduce((n, m) => n + (m?.count || 0), 0)
   return `${state}, ${cfg.dem ? `${cfg.mountainName} (relief ${cfg.relief?.toFixed(2)})` : `generated mountain, seed ${cfg.seed}`}, ${cfg.quality}, snow ${cfg.conditions}, ${canvas.width}x${canvas.height}\nGPU: ${i.render.triangles} triangles, ${i.render.calls} calls, ${trees} trees, ${i.memory.textures} textures, ${Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576)} MB JS heap`
 } })
 post.onSlow = () => toast(`Graphics are staying under 30 fps. Choose ${cfg.quality === 'extreme' ? 'Ultra' : 'High'} in Settings to step down a level`)
@@ -327,11 +330,9 @@ const music = new Music({ onTrack: (t) => songSays('♪ ' + t.title, `${t.artist
 function applyLive() {
   applyTouch()
   setShadows(qualityOf(cfg.quality))
-  if (qualityOf(cfg.quality).anisotropy) {
-    const aniso = Math.min(qualityOf(cfg.quality).anisotropy, renderer.capabilities.getMaxAnisotropy())
-    setSnowAnisotropy(aniso)
-    setRockAnisotropy(aniso)
-  } else { setSnowAnisotropy(4); setRockAnisotropy(8) }
+  const fine = qualityOf(cfg.quality), aniso = Math.min(fine.anisotropy || 0, renderer.capabilities.getMaxAnisotropy())
+  world.setDetail(fine.detail, aniso)
+  setRockAnisotropy(aniso || 8)
   if (post.quality !== cfg.quality) post.setQuality(cfg.quality)
   camera.fov = baseFov()
   camera.updateProjectionMatrix()
@@ -364,13 +365,13 @@ const viewScale = () => qualityOf(cfg.quality).view
 function newRun() {
   fitRelief()
   runWatch.run = null
-  const rawQuality = qualityOf(cfg.quality)
-  const q = { ...rawQuality, anisotropy: rawQuality.anisotropy ? Math.min(rawQuality.anisotropy, renderer.capabilities.getMaxAnisotropy()) : undefined }
-  world.setView(q.radius, q.range, q.near, q.lite, q)
-  if (state === 'playing') world.startUltra()
+  const q = qualityOf(cfg.quality)
+  world.setView(q.radius, q.range, q.near, q.lite)
+  if (mega.on !== (q.forest || null)) mega.setView(q.forest, Math.min(q.anisotropy || 8, renderer.capabilities.getMaxAnisotropy()))
   mid.setView(q.mid.map((m) => m * cfg.viewDist), q.trees * Math.min(1.2, cfg.viewDist))
   world.rebuild(cfg)
   mid.rebuild(cfg)
+  mega.rebuild(cfg)
   far.rebuild(cfg)
   camera.near = 0.15
   camera.far = cfg.dem ? 45000 : 16000
@@ -382,8 +383,9 @@ function newRun() {
   player.human = true // the player has to balance; the crew do not
   origin = { x: 0, z: 0 }
   mini.setRun(cfg)
-  world.update(player.x, player.z)
-  mid.update(player.x, player.z)
+  world.update(player.x, player.z, Infinity)
+  mid.update(player.x, player.z, true)
+  mega.update(player.x, player.z, 330)
   crew.rebuild(cfg)
   crew.reset(player)
   tracks.clear()
@@ -428,8 +430,9 @@ function dropAt(x, z) {
   combo = 0
   pitch = roll = shake = neck = trailLen = 0
   head = null
-  world.update(player.x, player.z)
-  mid.update(player.x, player.z)
+  world.update(player.x, player.z, Infinity)
+  mid.update(player.x, player.z, true)
+  mega.update(player.x, player.z, 330)
   crew.reset(player)
   tracks.clear()
   wake.clear()
@@ -561,8 +564,9 @@ function startScout() {
 function endScout() {
   state = 'playing'
   keys.clear()
-  world.update(player.x, player.z)
-  mid.update(player.x, player.z)
+  world.update(player.x, player.z, Infinity)
+  mid.update(player.x, player.z, true)
+  mega.update(player.x, player.z, 330)
 }
 function flyScout(dt) {
   const s = scout, on = (...k) => k.some((c) => keys.has(c)) ? 1 : 0
@@ -574,6 +578,7 @@ function flyScout(dt) {
   s.y = Math.max(ground + 3, s.y + (ground + s.alt - s.y) * Math.min(1, 5 * dt))
   world.update(s.x, s.z)
   mid.update(s.x, s.z)
+  mega.update(s.x, s.z)
   camera.position.set(s.x, s.y, s.z)
   camera.rotation.set(s.pitch, -s.yaw, 0, 'YXZ')
   camera.updateMatrixWorld()
@@ -1106,7 +1111,6 @@ function startGame() {
   $('menu').hidden = true
   $('hud').hidden = false
   state = 'playing'
-  world.startUltra()
 }
 $('start').addEventListener('click', startGame)
 
@@ -1354,6 +1358,7 @@ function frame(now) {
     tracks.mesh.visible = cfg.tracks > 0
     world.update(p.x, p.z)
     mid.update(p.x, p.z)
+    mega.update(p.x, p.z)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.y < heightAt(p.x, p.z, cfg) - 80) newRun()
     if (Math.hypot(p.x - origin.x, p.z - origin.z) > nextMilestone) {
       const mark = nextMilestone
@@ -1477,7 +1482,8 @@ function frame(now) {
     camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z, cfg) + 2.5) // on a steep face the orbit would dip into the slope
     camera.lookAt(p.x, p.y + 1.3, p.z)
     rig.visible = hands.visible = hollow.visible = contact.visible = false
-    post.render(glare, lens)
+    mega.draw(camera)
+  post.render(glare, lens)
     return
   }
 
@@ -1485,7 +1491,8 @@ function frame(now) {
     flyScout(dt)
     el.look.hidden = true
     rig.visible = hands.visible = hollow.visible = contact.visible = false
-    post.render(glare, lens)
+    mega.draw(camera)
+  post.render(glare, lens)
     return
   }
 
@@ -1789,6 +1796,7 @@ function frame(now) {
   layTrack(p, bare)
   cutSnow(p, onSnow, bare, pressed)
   if (import.meta.env.DEV && window.__view) { const v = window.__view; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]) } // dev: look at a spot from anywhere
+  mega.draw(camera)
   post.render(glare, lens)
   dev.drawn()
   if (offNow) { offNow = false; getOff() }
@@ -1826,5 +1834,5 @@ function cutSnow(p, onSnow, bare, pressed) {
 frame()
 
 // dev server only: lets a test session move the rider to a feature and look at it
-if (import.meta.env.DEV) window.__game = { sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, wake, crew, cut, camera, world, mid, far, scene, post, renderer }
+if (import.meta.env.DEV) window.__game = { mega, renderer, world, post, sound, dropAt, get state() { return state }, get school() { return school }, get player() { return player }, cfg, weather, get hour() { return hour }, set hour(h) { hour = h }, newRun, hollow, wake, crew, cut, camera, world, mid, far, scene, post, renderer }
 if (import.meta.hot) import.meta.hot.dispose(() => location.reload())

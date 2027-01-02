@@ -485,3 +485,9 @@ runs across the slope, and no other road, lake, house, run or park where you lan
 pin. Resorts with no such place have roads and no gaps. Made-up roads remain only on places without downloaded data.
 Roads that meet take their height from the place alone, so that they are level with each other (`manyRoads` in `roads.js`).
 **Decided by:** Owner (real roads, gaps only with enough vertical); the numbers and leaving out tracks by Claude.
+
+## Ultra and extreme graphics (2027-01-01)
+- High, Low and Phone stay as they were, and High stays what a computer starts with. Ultra and Extreme are chosen in the settings; if they stay under 30 frames a second the game says so and never switches by itself.
+- The forest there is drawn by `src/megaforest.js`: squares of land worked out once, nearest first, a few milliseconds a frame; near trees pick one of three grades by distance, far squares are drawn whole. They are the same trees the physics knows.
+- Shadows are thrown by the lighter grades: the full ones would cost as much again and look the same.
+- High resolution rock faces wait until they can match what the rider collides with.

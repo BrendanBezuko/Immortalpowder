@@ -1,5 +1,5 @@
-# A snow-laden mountain conifer (spruce, fir or pine) with real boughs, in three grades of detail for near, middling and far.
-#   Blender ... -P scripts/blender/spruce.py -- <out.glb> [preview.png|-] [seed] [metres tall] [spruce|fir|pine] [photo of bark]
+# A snow-laden mountain conifer (spruce, fir, pine or bare larch) with real boughs, in three grades of detail for near, middling and far.
+#   Blender ... -P scripts/blender/spruce.py -- <out.glb> [preview.png|-] [seed] [metres tall] [spruce|fir|pine|larch] [photo of bark]
 # First a picture of one bough is painted needle by needle (colour, cut-out and
 # normals), then thousands of those boughs are hung on a trunk, drooping under their snow the way a spruce sheds it.
 import sys, os, math, random, tempfile
@@ -17,6 +17,7 @@ K = {
     'spruce': dict(reach=0.17, shape=0.8, clear=(0.05, 0.1), droop=0.34, rise=-0.32, top=0.5, step=0.52, from_=0.1, needle=25, trunk=0.0125),
     'fir': dict(reach=0.105, shape=0.72, clear=(0.02, 0.06), droop=0.26, rise=-0.3, top=0.35, step=0.42, from_=0.08, needle=23, trunk=0.0115),
     'pine': dict(reach=0.19, shape=0.5, clear=(0.3, 0.38), droop=0.12, rise=0.16, top=0.7, step=0.8, from_=0.42, needle=44, trunk=0.0135),
+    'larch': dict(reach=0.16, shape=0.75, clear=(0.12, 0.2), droop=0.2, rise=-0.12, top=0.6, step=0.62, from_=0.15, needle=0, trunk=0.0125),  # it drops its needles for the winter
 }[KIND]
 FULL = 1.0
 BARK = A[5] if len(A) > 5 else ''  # a photo of bark, used in place of the painted one
@@ -57,8 +58,13 @@ def bough_maps(N=1024):
         x0, y0, x1, y1 = x, y, x + math.cos(ang) * L, y + math.sin(ang) * L
         lim = lambda v: min(max(v, half * N / 2 + 6), (half + 1) * N / 2 - 6)
         x1 = lim(x1)
-        stroke(x0, y0, x1, y1, 4.5 - depth, 1.6, (0.16, 0.1, 0.06), 5 - depth)
-        n = int(L / 2.1)
+        stroke(x0, y0, x1, y1, 4.5 - depth + (0 if K["needle"] else 1.5), 1.6, (0.16, 0.1, 0.06), 5 - depth)
+        if not K['needle']:  # bare: knobbly twigs
+            for i in range(int(L / 11)):
+                t = (i + rng.random()) / max(1, int(L / 11)); a = ang + (1 if i % 2 else -1) * rng.uniform(0.6, 1.1); l = rng.uniform(14, 40) * (1.1 - 0.6 * t)
+                px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t; g = rng.uniform(0.8, 1.25)
+                stroke(px, py, lim(px + math.cos(a) * l), py + math.sin(a) * l, 2.6, 1.3, (0.2 * g, 0.125 * g, 0.07 * g), rng.uniform(0, 4))
+        n = int(L / 2.1) if K['needle'] else 0
         for i in range(n):
             t = i / n
             px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
@@ -70,9 +76,10 @@ def bough_maps(N=1024):
                 c = (0.045 * g + 0.03 * new, 0.105 * g + 0.05 * new, 0.05 * g)
                 stroke(px, py, lim(px + math.cos(a) * l), py + math.sin(a) * l, 1.7, 0.7, c, rng.uniform(0, 4))
         if snow:
-            for i in range(int(L / 9)):
-                t = rng.uniform(0.02, 0.97)
-                r = rng.uniform(7, 19) * (1.1 - 0.5 * t)
+            bare = not K['needle']
+            for i in range(int(L / (16 if bare else 6.5))):
+                t = rng.uniform(0.02, 0.95)
+                r = rng.uniform(4, 8) if bare else (rng.uniform(14, 31) if rng.random() < 0.7 else rng.uniform(7, 13)) * (1.1 - 0.5 * t)
                 blob(x0 + (x1 - x0) * t + rng.normal(0, 7), y0 + (y1 - y0) * t + rng.normal(0, 7), r, half)
     def blob(cx, cy, r, half):
         lo, hi = half * N // 2 + 4, (half + 1) * N // 2 - 4
@@ -85,10 +92,10 @@ def bough_maps(N=1024):
         q = np.hypot(X - cx, Y - cy) / R
         h = 10 + r * np.sqrt(np.clip(1 - q * q, 0, 1))
         m = (q < 1) & (h > top[ya:yb, xa:xb])
-        v = 0.84 + 0.1 * np.clip(1 - q, 0, 1)
+        v = 0.87 + 0.05 * np.clip(1 - q, 0, 1)
         for k, tint in enumerate((0.97, 0.985, 1.0)): col[ya:yb, xa:xb, k][m] = (v * tint)[m]
-        nor[ya:yb, xa:xb, 0][m] = (0.5 + 0.38 * (X - cx) / r * q)[m]
-        nor[ya:yb, xa:xb, 1][m] = (0.5 + 0.38 * (Y - cy) / r * q)[m]
+        nor[ya:yb, xa:xb, 0][m] = (0.5 + 0.2 * (X - cx) / r * q)[m]
+        nor[ya:yb, xa:xb, 1][m] = (0.5 + 0.2 * (Y - cy) / r * q)[m]
         nor[ya:yb, xa:xb, 2][m] = 0.9
         alpha[ya:yb, xa:xb][m] = 1
         top[ya:yb, xa:xb][m] = h[m]
@@ -212,8 +219,8 @@ for GRADE in range(3):
                 s = i / (n - 1)
                 pts.append(start + out * (L * s) + UP * (L * (rise * s - K['droop'] * (1 - t) * s * s + 0.2 * (1 - t) * s ** 3)))
             if GRADE == 2:  # far off a whole bough is two crossed cards
-                card(pts[0], (pts[-1] - pts[0]).normalized(), UP, L * 1.08, L * 0.62 + 0.25, random.random() < 0.72, 0.12)
-                if b % 2: card(pts[0].lerp(pts[-1], 0.25), ((pts[-1] - pts[0]).normalized() - UP * 0.35).normalized(), UP, L * 0.7, L * 0.5 + 0.2, False, 0.1)
+                card(pts[0], (pts[-1] - pts[0]).normalized(), UP, L * 1.08, L * 0.8 + 0.3, random.random() < 0.72, 0.12)
+                card(pts[0].lerp(pts[-1], 0.25), ((pts[-1] - pts[0]).normalized() - UP * 0.35).normalized(), UP, L * 0.75, L * 0.62 + 0.25, random.random() < 0.5, 0.1)
                 continue
             tube(pts, [max(0.006, 0.011 * L * (1 - s / n)) + 0.004 for s in range(n)], 5 if GRADE == 0 else 3, 0.8)
             # boughs along it, shorter towards the tip, and one on the end

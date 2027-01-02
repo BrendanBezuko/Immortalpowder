@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import { SPECIES } from '../src/trees.js'
 import { QUALITY } from '../src/quality.js'
-import { lodIndex, parseUltraManifest, visibleCells } from '../src/ultra.js'
+import { BLEND, gradeAt, readManifest, ringOrder } from '../src/ultra.js'
 
 describe('high-end graphics data', () => {
   it('keeps existing levels unchanged and makes each added level a superset', () => {
@@ -11,23 +13,33 @@ describe('high-end graphics data', () => {
       expect(QUALITY.ultra[key]).toBeGreaterThan(QUALITY.high[key])
       expect(QUALITY.extreme[key]).toBeGreaterThan(QUALITY.ultra[key])
     }
-    expect(QUALITY.extreme.treeBudget).toBeGreaterThanOrEqual(20000)
-    expect(QUALITY.extreme.cheapTreeBudget).toBeGreaterThanOrEqual(200000)
-    expect(QUALITY.extreme.treeRange).toBeGreaterThan(QUALITY.ultra.treeRange)
+    expect(QUALITY.extreme.forest.range).toBeGreaterThan(QUALITY.ultra.forest.range)
   })
 })
 
-describe('ultra manifest and cell helpers', () => {
-  it('accepts valid entries and drops missing or broken entries', () => {
-    expect(parseUltraManifest(null)).toEqual({ trees: [], rocks: [] })
-    expect(parseUltraManifest({ trees: [{ file: '../bad.glb', species: ['spruce'], height: 20 }, { file: 'spruce_a.glb', species: ['spruce', 3], height: 24, lod: ['spruce_b.glb', '../x.glb'] }, {}], rocks: [{ file: 'cliff.glb', size: 12, kind: 'face' }, { file: 'x.glb', size: 3, kind: 'unknown' }] })).toEqual({
-      trees: [{ file: 'spruce_a.glb', species: ['spruce'], height: 24, lod: ['spruce_b.glb'] }],
-      rocks: [{ file: 'cliff.glb', size: 12, kind: 'face' }],
-    })
+describe('the big forest', () => {
+  it('takes the good entries of the list of models and leaves out broken ones', () => {
+    expect(readManifest(null)).toEqual([])
+    expect(readManifest({ trees: 'x' })).toEqual([])
+    const good = { file: 'spruce.glb', forms: ['spruce'], height: 26 }
+    expect(readManifest({ trees: [good, {}, null, { ...good, file: '../x.glb' }, { ...good, height: 0 }, { ...good, forms: [] }, { ...good, forms: [3] }] })).toEqual([good])
   })
-  it('selects distance LODs and rejects cells outside the frustum', () => {
-    expect([lodIndex(4, [10, 30]), lodIndex(20, [10, 30]), lodIndex(40, [10, 30])]).toEqual([0, 1, 2])
-    const cells = [{ id: 1, bounds: [0, 0, 1, 1] }, { id: 2, bounds: [2, 2, 3, 3] }]
-    expect(visibleCells(cells, (bounds) => bounds[0] === 0).map((cell) => cell.id)).toEqual([1])
+  it('lists only models that are there, for forms the game has', () => {
+    const list = JSON.parse(fs.readFileSync('public/models/ultra/manifest.json')), forms = new Set(Object.values(SPECIES).map((q) => q.form))
+    expect(readManifest(list)).toHaveLength(list.trees.length)
+    for (const e of list.trees) { expect(fs.existsSync('public/models/ultra/' + e.file)).toBe(true); for (const f of e.forms) expect(forms.has(f)).toBe(true) }
+  })
+  it('draws a tree coarser the further it is, and fades from one grade into the next without a jump', () => {
+    const cuts = [70, 220, 600]
+    expect([5, 100, 400, 900].map((d) => gradeAt(d, cuts)[0])).toEqual([0, 1, 2, 3])
+    expect(gradeAt(70 * (1 - BLEND) - 0.01, cuts)[1]).toBe(0)
+    expect(gradeAt(69.99, cuts)[1]).toBeGreaterThan(0.99)
+    expect(gradeAt(599, cuts)[1]).toBe(0) // the last one has nothing to fade into
+  })
+  it('works outwards from where you are', () => {
+    const r = ringOrder(5)
+    expect(r[0]).toEqual([0, 0, 0])
+    for (let i = 1; i < r.length; i++) expect(r[i][2]).toBeGreaterThanOrEqual(r[i - 1][2])
+    expect(new Set(r.map((q) => q[0] + ',' + q[1])).size).toBe(r.length)
   })
 })

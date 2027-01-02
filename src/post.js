@@ -65,7 +65,8 @@ export class Post {
       return
     }
     if (this.quality !== 'ultra' && this.quality !== 'extreme') return
-    this.slowFor = ms < 33.34 ? this.slowFor + ms : 0
+    // (one quick frame among slow ones does not clear it, and a hitch such as a tab switch does not count)
+    if (ms < 250) this.slowFor = Math.max(0, this.slowFor + (ms > 33.4 ? ms : -ms * 2))
     if (this.slowFor >= 5000 && !this.offered) {
       this.offered = true
       this.onSlow()
