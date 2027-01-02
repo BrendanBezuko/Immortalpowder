@@ -53,6 +53,7 @@ import { seatOf } from './seat.js'
 import { Wake } from './wakemesh.js'
 import { startTumble, stepTumble } from './tumble.js'
 import { qualityOf } from './quality.js'
+import { Garage } from './garage.js'
 import { Touch, mergePads } from './touch.js'
 import { windLabel } from './wind.js'
 import { KeyHelp } from './keyhelp.js'
@@ -229,6 +230,7 @@ const mid = new MidTerrain(scene, world, () => snowMaterial(world.shared))
 far.mat.uniforms.uHole = mid.outer
 const crew = new Crew(scene, cut)
 const powder = new Powder(scene)
+const garage = new Garage(scene)
 const wake = new Wake(scene, world.shared.uTime)
 // How high open water stands at a point, waves and all, or null on land. Where the water is does not change: remembered.
 let shores = new Map()
@@ -375,6 +377,7 @@ function newRun() {
   camera.updateProjectionMatrix()
   dev.moved()
   adrift.visible = false
+  garage.clear()
   player = createPlayer(cfg)
   player.human = true // the player has to balance; the crew do not
   origin = { x: 0, z: 0 }
@@ -416,7 +419,8 @@ function dropAt(x, z) {
   adrift.visible = false
   player = createPlayer(cfg, clearSpot(x, z, cfg))
   player.human = true
-  if (was.walking) Object.assign(player, { walking: true, h: was.h, vx: 0, vz: 0 })
+  if (was.ride) garage.leave(cfg)
+  else if (was.walking) Object.assign(player, { walking: true, h: was.h, vx: 0, vz: 0 })
   look.yaw = 0
   footY = null
   origin = { x: player.x, z: player.z }
@@ -456,6 +460,45 @@ function floatBoard(dt) {
 }
 // Out of a hole: set down at the nearest spot with a clear line downhill, facing down it, with everything else as it was.
 let stuckTold = false
+// On to the sled or into the helicopter: it comes to you, wherever you stand.
+function callUp(kind) {
+  const p = player
+  if (school) return void flash('First finish the lesson, or leave it')
+  if (p.ride === kind) return
+  if (p.swim || p.skim) return void flash('Get to land first')
+  if (!p.grounded || p.grind || p.crashT > 0) return void flash('Not in mid air: land first')
+  garage.board(kind, p, cfg)
+  Object.assign(p, { ride: kind, walking: true, grounded: true, vx: 0, vy: 0, vz: 0, charge: 0, edge: 0, press: 0, pressEnd: 0, butter: 0, stop: 0, bal: 0, landDip: 0 })
+  look.yaw = look.pitch = 0
+  flash(kind === 'sled' ? 'Snow sled: W gas, F to get off' : 'Helicopter: Space up, W forward, F to jump out, 3 flies you to the top')
+}
+function getOff() {
+  const to = garage.leave(cfg), was = player
+  player = createPlayer(cfg, { x: to.x, z: to.z })
+  player.human = true
+  Object.assign(player, { h: to.h, vx: to.vx, vy: to.vy, vz: to.vz, walking: !to.air })
+  if (to.air) Object.assign(player, { y: to.y, grounded: false })
+  player.landT = was.landT
+  footY = null
+  neck = 0
+  look.yaw = look.pitch = 0
+  if (to.air) flash('Drop in!')
+}
+// One frame of driving: the machine moves, and you with it.
+let offNow = false
+function drive(p, input, dt) {
+  input.lower = keys.has('ShiftLeft') || keys.has('ShiftRight')
+  for (const ev of garage.step(input, cfg, dt)) {
+    if (ev.type === 'land' || ev.type === 'touchdown') { if (ev.impact > 1.5) { sound.land(Math.min(1, ev.impact / 12)); shake = Math.max(shake, Math.min(1, ev.impact / 16)) } }
+    else if (ev.type === 'crash') { sound.crash(); shake = 1; flash('Crash!') }
+    else if (ev.type === 'hit' || ev.type === 'bump') shake = Math.max(shake, 0.35)
+    else if (ev.type === 'splash') { powder.splash(p.x, p.y, p.z, 1); flash('That was water') }
+    else if (ev.type === 'arrived') flash('The top. F to step out')
+  }
+  const s = garage.machine
+  Object.assign(p, { x: s.x, z: s.z, y: s.y - (p.ride === 'sled' ? 0.42 : 1.35), vx: s.vx, vy: s.vy, vz: s.vz, h: s.h, grounded: s.grounded, surf: s.surf || p.surf, skid: 0, airTime: 0 })
+  garage.spray(powder, floor, dt)
+}
 function getOut() {
   const roomy = (x, z) => { const q = clearSpot(x, z, cfg); return Math.hypot(q.x - x, q.z - z) < 0.5 && !openWater(x, z, cfg) && !lakeAt(x, z, cfg)?.open }
   const to = wayOut(player.x, player.z, cfg, roomy)
@@ -557,7 +600,7 @@ canvas.addEventListener('pointermove', (e) => {
     scout.yaw += dx
     scout.pitch = Math.max(-1.45, Math.min(0.6, scout.pitch - dy))
   } else if (state === 'playing') {
-    if (player.walking) player.h += dx
+    if (player.walking && !player.ride) player.h += dx
     else look.yaw = Math.max(-2.9, Math.min(2.9, look.yaw + dx))
     look.pitch = Math.max(-1.1, Math.min(1.1, look.pitch - dy))
     if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 60) teach({ ev: { type: 'did', what: 'look' } })
@@ -568,7 +611,7 @@ const letGo = (e) => {
   const g = look.held
   if (!g || g.id !== e.pointerId) return
   look.held = null
-  if (e.type !== 'pointerup' || g.moved || state !== g.in || !(state === 'scout' || (state === 'playing' && player.walking))) return
+  if (e.type !== 'pointerup' || g.moved || state !== g.in || !(state === 'scout' || (state === 'playing' && player.walking && !player.ride))) return
   const hit = spotUnder(e.clientX, e.clientY)
   if (!hit) return
   const above = state === 'scout'
@@ -847,6 +890,7 @@ addEventListener('keydown', (e) => {
     if (state !== 'playing') jumpPressed = false
     return
   }
+  if (e.code === 'KeyV' && player.ride) return void (e.repeat || (garage.inside[player.ride] = !garage.inside[player.ride]))
   if (e.code === 'KeyV') {
     if (e.repeat) return
     cfg.camera = cfg.camera === 'still' ? 'turn' : 'still'
@@ -887,6 +931,11 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'KeyR') return void newRun()
+  if (state === 'playing' && !e.repeat) {
+    if (e.code === 'Digit1') return void callUp('sled')
+    if (e.code === 'Digit2') return void callUp('heli')
+    if (e.code === 'Digit3' && player.ride === 'heli') return void (garage.toTop(cfg), flash('Flying to the top. Any key takes over'))
+  }
   if (e.code === 'KeyT' && !e.repeat) return void startScout()
   if (e.code === 'KeyF' && state === 'playing' && !e.repeat) walkPressed = true
   if (e.code === 'Space') {
@@ -1273,11 +1322,13 @@ function frame(now) {
     hour = (hour + (cfg.dayLength > 0 ? (dt * 24) / (cfg.dayLength * 60) : 0)) % 24
     const input = readInput(pad)
     if (suppressJump) input.jumpPressed = false
-    for (const ev of stepPlayer(p, input, cfg, dt)) handle(ev)
+    if (p.ride) drive(p, input, dt) // (getting off is at the end of the frame: it makes a new player)
+    else for (const ev of stepPlayer(p, input, cfg, dt)) handle(ev)
+    offNow = !!p.ride && input.walkPressed
     if (dev.on) dev.tick(dt, { p, input, ms: clockT.getDelta() * 1000, floor: floor(p.x, p.z), eye: camera.position.y - floor(camera.position.x, camera.position.z) })
     if (input.outPressed) getOut()
     // stuck in a hole: say how to get out, once each time
-    const stuck = stuckTick(p, dt, !!(input.brake || input.halt))
+    const stuck = !p.ride && stuckTick(p, dt, !!(input.brake || input.halt))
     if (stuck && !stuckTold) flash(p.swim ? (touchOn ? 'Swim for the bank, or tap Get out' : 'W swims to the bank · U pulls you out') : touchOn ? 'Stuck? Tap Get out' : 'Stuck? U pulls you out · F to walk')
     stuckTold = stuck
     $('touch-out').hidden = !stuck
@@ -1337,7 +1388,8 @@ function frame(now) {
   sound.update(p.wallV ?? Math.hypot(p.vx, p.vz), p.skid, p.grounded, blow, p.surf ? p.surf.hard : 0.3, p.scrape)
   if ((around.wait -= dt) < 0) around = { wait: 0.4, cave: p.y - heightAt(p.x, p.z, cfg) < 6 ? inCave(p.x, p.z, cfg) : 0, trees: Math.min(1, treesInRect(p.x - 16, p.z - 16, p.x + 16, p.z + 16, cfg).length / 9) }
   sound.storm({ dt, blow, wind: wx.wind, snow: wx.snow, pelt: wx.pelt, drift: wx.drift, side: -toRight(Math.cos(windDir), Math.sin(windDir)), inside: around.cave, trees: around.trees, front: wx.front, speed: Math.hypot(p.vx, p.vz), loud: cfg.stormVolume * (state === 'playing' ? 1 : 0.4) })
-  if (p.walking && p.grounded && state === 'playing') { if ((strode += Math.hypot(p.vx, p.vz) * dt) > 0.7) { strode = 0; sound.step() } }
+  sound.engine(state === 'playing' && p.ride, p.ride === 'heli' ? garage.machine.rotor : garage.machine?.rpm, p.ride === 'heli' ? garage.machine.power : garage.machine?.throttle)
+  if (p.walking && !p.ride && p.grounded && state === 'playing') { if ((strode += Math.hypot(p.vx, p.vz) * dt) > 0.7) { strode = 0; sound.step() } }
   // a real gale shoves you about
   buffet += ((calmEyes.matches || around.cave > 0.5 ? 0 : Math.min(1, Math.max(0, blow - 13) / 24)) - buffet) * Math.min(1, dt * 2)
   // ---------- the parties outside the lodges ----------
@@ -1414,7 +1466,8 @@ function frame(now) {
   stormFront.update(wx.front, wx.wall, camera.position, { x: Math.cos(windDir), z: Math.sin(windDir) }, wxTime, scene.fog.color)
 
   clouds.update(renderer, cfg.clouds > 0 && !post.direct, skyDome, camera.position)
-  const lens = { dt, blur: calmEyes.matches ? 0 : cfg.motionBlur, grade: gradeFor(cfg.look, sunDir(hour)[1], wx) }
+  const lens = { dt, blur: calmEyes.matches ? 0 : cfg.motionBlur * (p.ride ? 0.2 : 1), // (the blur cannot tell that the machine keeps pace with you)
+    grade: gradeFor(cfg.look, sunDir(hour)[1], wx) }
 
   if (state === 'menu' || state === 'map') {
     el.look.hidden = true
@@ -1522,6 +1575,8 @@ function frame(now) {
     roll + Math.sin(t * 35) * 0.04 * shake + (p.chatter || 0) * Math.sin(t * 70) * 0.012 + (tumble ? tumble.roll * reel : 0) + p.bal * 0.1 + buffet * (Math.sin(t * 2.3) * 0.022 + Math.sin(t * 7.1 + 1) * 0.009 + Math.sin(t * 17.3) * 0.003),
     'YXZ'
   )
+  garage.draw(dt)
+  if (p.ride) garage.look(camera, floor, dt)
   if (out) { // lean about the line of the pipe, and stand out from its wall
     bankAxis.set(lean3.dx, 0, lean3.dz)
     camera.quaternion.premultiply(corkQ.setFromAxisAngle(bankAxis, -banked))
@@ -1586,7 +1641,7 @@ function frame(now) {
   rig.position.y = -EYE + 0.2 + grab.lift
   rig.rotation.x = 0
   rig.rotation.z = (-p.bal * 0.12 + boardEdge) * stance
-  rig.visible = lookBack < 0.35 && state !== 'menu' && state !== 'map' && !p.swim // (in the water you have let it go)
+  rig.visible = !p.ride && lookBack < 0.35 && state !== 'menu' && state !== 'map' && !p.swim // (in the water you have let it go)
   hands.visible = false // arms stay out of view (owner's call); the grab still shows in the board and the callout
   rig.rotation.y = -boardRel - stopAmt * STOP_YAW + (p.grounded ? -p.steerVis * 0.25 * (1 - Math.abs(stopAmt)) : 0)  // (a press by itself never turns the board: it stays pointed the way you ride)
   if (walkAmt > 0.001) {
@@ -1705,7 +1760,7 @@ function frame(now) {
   if (!look.held) {
     const ease = Math.exp(-5 * dt)
     if (state === 'playing') look.yaw *= ease
-    if (state === 'playing' && !p.walking) look.pitch *= ease
+    if (state === 'playing' && (!p.walking || p.ride)) look.pitch *= ease
   }
   if (Math.abs(look.yaw) + Math.abs(look.pitch) > 0.002) {
     lookQ.copy(camera.quaternion)
@@ -1727,7 +1782,7 @@ function frame(now) {
   }
   if (seat.water) seatU.uSeatCol.value.copy(WATER_COL)
   else seatU.uSeatCol.value.copy(SNOW_BASE.set(cfg.snowColor)).multiplyScalar(0.93)
-  if (state === 'playing' && p.walking && mouse.over && !look.held) {
+  if (state === 'playing' && p.walking && !p.ride && mouse.over && !look.held) {
     camera.updateMatrixWorld()
     markSpot(spotUnder(mouse.x, mouse.y))
   } else pickMark.visible = false
@@ -1736,6 +1791,7 @@ function frame(now) {
   if (import.meta.env.DEV && window.__view) { const v = window.__view; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]) } // dev: look at a spot from anywhere
   post.render(glare, lens)
   dev.drawn()
+  if (offNow) { offNow = false; getOff() }
 }
 // The track is laid where the board is seen on the snow, the way it is seen to lie, once everything is in its place.
 function layTrack(p, bare) {
@@ -1746,8 +1802,8 @@ function layTrack(p, bare) {
   tmpV.set(0, 0, -1).applyQuaternion(tmpQ)
   const at = p.h + p.butter + p.stop * STOP_YAW
   // on foot you break a narrow trail instead of a board track
-  const shape = p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, at, p.edge, lookBack > 0.02 ? at : Math.atan2(tmpV.x, -tmpV.z)) : null
-  if (shape && !tumble && !p.swim && !p.onRock && !(p.surf && p.surf.deep) && bare > 0.15) tracks.add(seen.x, seen.z, shape.rx, shape.rz, shape.hw * seen.k, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop), 0.6 * Math.abs(p.press)), { side: -p.edge * 0.9, feet: p.walking, top: floor, roof: !!roofAt(p.x, p.z, p.y, cfg), soft: bare })
+  const shape = p.ride === 'heli' ? null : p.walking ? (speed > 0.3 ? { rx: -p.vz / speed, rz: p.vx / speed, hw: p.ride ? 0.3 : 0.2 } : null) : p.grounded ? trackShape(p.vx, p.vz, at, p.edge, lookBack > 0.02 ? at : Math.atan2(tmpV.x, -tmpV.z)) : null
+  if (shape && !tumble && !p.swim && !p.onRock && !(p.surf && p.surf.deep) && bare > 0.15) tracks.add(seen.x, seen.z, shape.rx, shape.rz, shape.hw * seen.k, cfg, snowFx(p.surf && p.surf.kind), Math.max(Math.abs(p.edge), Math.abs(p.stop), 0.6 * Math.abs(p.press)), { side: -p.edge * 0.9, feet: p.walking && !p.ride, top: floor, roof: !!roofAt(p.x, p.z, p.y, cfg), soft: bare })
   else tracks.lift()
 }
 // Presses the board and every track near you into the snow, for the snow to be drawn with (cutshader.js).

@@ -239,6 +239,25 @@ export class Sound {
     s.stop(t + 0.04)
   }
 
+  // the sled's engine or the helicopter: rev 0..1, load how hard it pulls. null when there is none
+  engine(kind, rev = 0, load = 0) {
+    if (!this.ctx || (!kind && !this.motor)) return
+    const t = this.ctx.currentTime
+    if (!this.motor) {
+      const g = this.ctx.createGain(), f = this.ctx.createBiquadFilter(), chop = this.ctx.createGain(), a = this.ctx.createOscillator(), b = this.ctx.createOscillator(), lfo = this.ctx.createOscillator(), deep = this.ctx.createGain()
+      a.type = 'sawtooth'; b.type = 'square'; lfo.type = 'sine'
+      f.type = 'lowpass'; g.gain.value = 0
+      a.connect(f); b.connect(f); lfo.connect(deep).connect(chop.gain); f.connect(chop).connect(g).connect(this.master)
+      a.start(); b.start(); lfo.start()
+      this.motor = { g, f, a, b, lfo, deep, chop }
+    }
+    const m = this.motor, to = (p, v) => p.setTargetAtTime(v, t, 0.06), heli = kind === 'heli', hz = heli ? 52 + rev * 30 : 42 + rev * 135
+    to(m.g.gain, kind ? (heli ? 0.1 * rev : 0.05 + 0.06 * load) : 0)
+    if (!kind) return
+    to(m.a.frequency, hz); to(m.b.frequency, hz * 0.503)
+    to(m.f.frequency, heli ? 260 + 200 * load : 320 + 900 * rev + 700 * load)
+    to(m.lfo.frequency, heli ? 4 + rev * 9 : 14 + rev * 30); to(m.deep.gain, heli ? 0.75 : 0.25); to(m.chop.gain, heli ? 0.5 : 0.75)
+  }
   step() {
     if (this.ctx) this.shot('step' + (1 + Math.floor(Math.random() * 6)), { vol: 0.35 + Math.random() * 0.15, rate: 0.85 + Math.random() * 0.3, out: this.master })
   }

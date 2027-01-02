@@ -3,6 +3,7 @@ import { grabName } from './tricks.js'
 // The controls on the screen: which keys do something right now, lit while they are down. Text only depends on what
 // you are doing (keysFor), so it can be tested; KeyHelp draws it, and labels the thumb stick on a phone.
 export function modeOf(p) {
+  if (p.ride) return p.ride
   if (p.swim) return 'swim'
   if (p.walking) return 'walk'
   if (p.grind) return 'rail'
@@ -23,6 +24,8 @@ export function keysFor(mode) {
     pipe: [['A D', 'Carve'], ['W', 'Straight at the wall: out on the deck'], ['S', 'At an angle: pump, back in'], ['Space', 'Hold: crouch, let go: pop'], ['C', 'Look back'], ['U', 'Stuck: get out']],
     rail: [['A D', 'Balance'], ['W', 'Nose press'], ['S', 'Tail press · skims water'], ['Space', 'Hold, let go: hop']],
     swim: [['W', 'Swim'], ['A D', 'Turn'], ['S', 'Back up'], ['U', 'Get out']],
+    sled: [['W', 'Gas'], ['S', 'Brake, back up'], ['A D', 'Steer'], ['Space', 'Lean back'], ['F', 'Get off'], ['V', 'Seat or behind'], ['2', 'Helicopter']],
+    heli: [['W S', 'Forward, back'], ['A D', 'Turn'], ['Space', 'Up'], ['Shift', 'Down'], ['F', 'Out: you drop in on your board'], ['3', 'Fly me to the top'], ['V', 'Cockpit or behind']],
     walk: [['W S', 'Run'], ['A D', 'Turn'], ['F', 'Strap in'], ['T', 'Look round, go'], ['Mouse', 'Drag: look'], ['Click', 'Go there']],
   }[mode]
 }
@@ -35,11 +38,13 @@ export function stickFor(mode, set = 0) {
   if (mode === 'toRail') return { up: 'Nose press', down: 'Tail press', left: 'Boardslide', right: 'Boardslide', tr: 'Corners: nose / tail slide' }
   if (mode === 'rail') return { up: 'Nose press', down: 'Tail press', left: 'Balance', right: 'Balance' }
   if (mode === 'press') return { left: 'Butter', right: 'Butter' }
+  if (mode === 'sled') return { up: 'Gas', down: 'Brake, back up', left: 'Steer', right: 'Steer' }
+  if (mode === 'heli') return { up: 'Forward', down: 'Back', left: 'Turn', right: 'Turn' }
   if (mode === 'swim') return { up: 'Swim', down: 'Back up', left: 'Turn', right: 'Turn' }
   return { up: 'Run', down: 'Back' }
 }
 const CODE = { A: ['KeyA', 'ArrowLeft'], D: ['KeyD', 'ArrowRight'], W: ['KeyW', 'ArrowUp'], S: ['KeyS', 'ArrowDown'] }
-const codes = (k) => CODE[k] || (k === 'Space' ? ['Space'] : ['Key' + k])
+const codes = (k) => CODE[k] || (k === 'Space' ? ['Space'] : k === 'Shift' ? ['ShiftLeft', 'ShiftRight'] : /\d/.test(k) ? ['Digit' + k] : ['Key' + k])
 
 export class KeyHelp {
   constructor(root, stick, jump) {
