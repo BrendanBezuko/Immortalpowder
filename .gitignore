@@ -100,3 +100,4 @@ Thumbs.db
 
 # photos to model from: they can hold a place and a date, and may not be ours to publish
 refs/
+__pycache__/

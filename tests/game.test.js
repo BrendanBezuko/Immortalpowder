@@ -2683,8 +2683,8 @@ describe('roads and road gaps', () => {
     expect(got.map((r) => [r.k, r.pts.length])).toEqual([[0, 3], [2, 2]]) // one road, one track off it, and the 20 m stub is gone
     expect(packLine(P([10, 5], [12, 5], [30, 9]))).toEqual([10, 5, 20, 4])
     const have = PRESETS.map((p) => new URL(`../public/resorts/${slugOf(p)}.json`, import.meta.url)).filter((u) => existsSync(u)).map((u) => JSON.parse(readFileSync(u)))
-    const done = have.filter((d) => d.roads) // the others keep made-up ones until theirs are fetched
-    expect(done.length).toBeGreaterThan(40)
+    const done = have.filter((d) => d.roads)
+    expect(done.length).toBe(have.length)
     for (const d of done) for (const r of d.roads) { expect([0, 1, 2]).toContain(r.k); expect(r.p.length).toBeGreaterThanOrEqual(4) }
     expect(done.filter((d) => d.roads.some((r) => r.k < 2)).length).toBeGreaterThan(done.length * 0.8)
   })
